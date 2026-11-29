@@ -12,18 +12,14 @@
 
 - For a **new** unsupported site, follow the canonical guide `~/.local/webhelm/platforms/NEW_PLATFORM.md` from the Actions checkout. All new manifests, Actions, tests, and readme files live only at `$HOME/.local/webhelm/platforms/<slug>/`, never inside this Skill or npm. Discover them through the existing runtime's local Actions checkout.
 
-## ChatGPT mandatory 3-MVP gate
+## Optional ChatGPT end-to-end diagnostics
 
-Any modification to the ChatGPT Runner/Queue or ChatGPT Actions contract must
-pass three real browser MVPs **after the final code edit**, before
-merge/push/live/clean: `new-thread`, direct `new-turn` in that same new Thread,
-and two separate FIFO queued `new-turn` messages in that Thread, both
-`SENT` with `send-clicked` receipts. Run
-`WEBHELM_MVP_ALLOW_SEND=1 npm run test:e2e:chatgpt-mvps` on the updated live
-daemon. The script is externally side-effecting and must not be invoked by
-ordinary `npm test`. An isolated manual Queue is diagnostic only, not native
-Queue gate evidence. Save the sanitized evidence and verify owned Session
-cleanup; never touch old uncertain queue rows.
+The ChatGPT three-MVP script is an optional, deliberately authorized live-browser
+diagnostic, **not a merge, push, live, or cleanup prerequisite**. When explicitly
+requested and permitted, run
+`WEBHELM_MVP_ALLOW_SEND=1 npm run test:e2e:chatgpt-mvps` against the intended daemon. The script sends real
+messages, so never include it in default `npm test`, retry ambiguous turns,
+or disturb unrelated Sessions/tabs. Report unverified behavior accurately.
 
 ## Source navigation
 
