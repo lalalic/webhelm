@@ -1013,3 +1013,17 @@ test('daemon-provided active and pending tab IDs cannot be double-allocated',asy
   const originals=[oldId,first.tabId,second.tabId];
   assert.equal(new Set(originals).size,3);
 });
+
+test("native New Tab with managed opener stays outside the rightmost workspace", async () => {
+  const chrome = fakeChrome();
+  const manager = new WorkspaceManager(chrome);
+  const workspace = await manager.create("WebHelm", 2);
+  const lease = await manager.acquire("WebHelm", "https://example.com/");
+  const child = await chrome.tabs.create({url: "chrome://newtab/", openerTabId: lease.tabId, active: true});
+  await chrome.tabs.group({groupId: workspace.groupId, tabIds: [child.id]});
+  const result = await manager.inheritWorkspaceForCreatedTab(child);
+  assert.equal(result.releasedUnexpected, true);
+  assert.equal((await chrome.tabs.get(child.id)).groupId, -1);
+  assert.equal(manager.isOwnedTab(await chrome.tabs.get(child.id)), false);
+  assert.equal((await chrome.tabs.get(lease.tabId)).groupId, workspace.groupId);
+});

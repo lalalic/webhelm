@@ -138,7 +138,8 @@ chrome.webNavigation.onCreatedNavigationTarget.addListener((details) => {
 
 chrome.tabs.onUpdated.addListener((_tabId, changeInfo, tab) => {
   if (changeInfo.url || Object.prototype.hasOwnProperty.call(changeInfo, "groupId")) scheduleBadge();
-  if (!Object.prototype.hasOwnProperty.call(changeInfo, "groupId")) return;
+  if (!Object.prototype.hasOwnProperty.call(changeInfo, "groupId") &&
+      !/^chrome:\/\/(?:newtab|new-tab-page)(?:[/?#]|$)/.test(changeInfo.url || "")) return;
   manager.inheritWorkspaceForCreatedTab(tab).then(scheduleBadge).catch((error) => {
     console.warn("WebHelm failed to reconcile tab group ownership", error);
   });

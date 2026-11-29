@@ -372,6 +372,24 @@ export class WorkspaceManager {
     const groups = await this.chrome.tabGroups.query({});
     const groupsById = new Map(groups.map((candidate) => [candidate.id, candidate]));
 
+    // Chrome can give a browser-created New Tab an opener in the active
+    // managed group. A New Tab page is not a site-created child session.
+    // Use the latest snapshot because group and URL events can arrive separately.
+    tab = tabsById.get(tabId) || tab;
+    if (/^chrome:\/\/(?:newtab|new-tab-page)(?:[/?#]|$)/.test(this.tabUrl(tab))) {
+      if (this.isOwnedTab(tab) || this.designCompanionTabIds.has(tabId)) return null;
+      const group = groupsById.get(tab.groupId);
+      if (group?.title && (await this.configuredWorkspace(group.title)).entry) {
+        const current = await this.chrome.tabs.get(tabId);
+        if (current.groupId === group.id && !this.isOwnedTab(current) &&
+            !this.designCompanionTabIds.has(tabId)) {
+          await this.chrome.tabs.ungroup([tabId]);
+          return { workspace: group.title, groupId: group.id, tabId, releasedUnexpected: true };
+        }
+      }
+      return null;
+    }
+
     let ancestor = Number.isInteger(openerTabId) ? tabsById.get(openerTabId) : null;
     const visited = new Set();
     let inherited = null;
