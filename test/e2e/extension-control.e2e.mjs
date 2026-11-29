@@ -320,13 +320,13 @@ try {
   // subsequently navigate away or stop without removing the registered site.
   const registeredOrigin='https://example.invalid';
   const firstSite=await request({op:'exec',session_id:main.session_id,
-    code:"await cdp('Page.navigate',{url:'https://example.invalid/account?token=not-saved'})"});
+    code:"await goto_url('https://example.invalid/account?token=not-saved',{wait:false})"});
   assert.equal(firstSite.ok,true,JSON.stringify(firstSite));
   // A Custom-Workspace Session visiting the same HTTPS site must not expose
   // Keep Alive, and must be rejected by the Service Worker even if invoked
   // directly (UI hiding alone is insufficient).
   const customSite=await request({op:'exec',session_id:custom.session_id,
-    code:"await cdp('Page.navigate',{url:'https://example.invalid/custom'})"});
+    code:"await goto_url('https://example.invalid/custom',{wait:false})"});
   assert.equal(customSite.ok,true,JSON.stringify(customSite));
   await waitFor(async()=>{
     const state=await rpc(workerSid,'workspace.control.status');
