@@ -7,7 +7,7 @@ import vm from 'node:vm';
 import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { invokePlatformAction } from './platforms.mjs';
-import { observeNetwork } from './network-observer.mjs';
+import { validateExtensionCommand, diagnosticEvent, loadUserHelpers } from './user-helpers.mjs';
 import {createSiteKeepaliveScheduler} from './site-keepalive.mjs';
 import { PlatformQueueRegistry } from './queue-registry.mjs';
 import { idleUrlFromIdentity, sameIdleUrl, staleSession, withinDeadline, SessionDeadlineError, endedDesignSessions } from './session-lifecycle.mjs';
@@ -15,7 +15,7 @@ import { stopMatchingSessions } from './session-control.mjs';
 import { ensureManagedChrome } from './chrome.mjs';
 import { ensureExtensionLoaded } from './extension-manager.mjs';
 import { createManagedChromeGuard } from './managed-chrome-guard.mjs';
-import { PROFILE_DIR, RUNTIME_DIR, assertProfileConsistency } from './config-paths.mjs';
+import { PROFILE_DIR, RUNTIME_DIR, LOCAL_ROOT, assertProfileConsistency } from './config-paths.mjs';
 import { DemoCapture, requireMediaCommands } from './demo-capture.mjs';
 import { DemoEngine } from './demo-engine.mjs';
 
@@ -205,15 +205,14 @@ const managedChromeGuard=createManagedChromeGuard(guardManagedChrome,{
 });
 
 function adoptPopup(info){if(info?.type!=='page'||!info.openerId)return;const owner=targets.get(info.openerId);if(owner){owner.targets.add(info.targetId);targets.set(info.targetId,owner)}}
-async function attach(s,targetId,b=null){b ||= await connectBrowser();const {sessionId}=await b.send('Target.attachToTarget',{targetId,flatten:true});s.targets.add(targetId);s.attachments.set(targetId,sessionId);targets.set(targetId,s);for(const d of ['Page','DOM','Runtime','Network'])await b.send(`${d}.enable`,{},sessionId);for(const dispose of s.eventDisposers?.get(targetId)||[])dispose();const removers=[];for(const method of ['Page.loadEventFired','Page.domContentEventFired','Page.javascriptDialogOpening','Page.javascriptDialogClosed','Runtime.exceptionThrown','Network.requestWillBeSent','Network.responseReceived'])removers.push(b.on(method,(params,owner)=>{if(owner===sessionId){if(s.events.length>=500)s.events.shift();s.events.push({method,params,session_id:sessionId,target_id:targetId})}}));s.eventDisposers?.set(targetId,removers);return sessionId}
+async function attach(s,targetId,b=null){b ||= await connectBrowser();const {sessionId}=await b.send('Target.attachToTarget',{targetId,flatten:true});s.targets.add(targetId);s.attachments.set(targetId,sessionId);targets.set(targetId,s);for(const d of ['Page','DOM','Runtime','Network'])await b.send(`${d}.enable`,{},sessionId);for(const dispose of s.eventDisposers?.get(targetId)||[])dispose();const removers=[];for(const method of ['Page.loadEventFired','Page.domContentEventFired','Page.javascriptDialogOpening','Page.javascriptDialogClosed','Runtime.exceptionThrown','Network.requestWillBeSent','Network.responseReceived','Network.loadingFailed','Network.loadingFinished'])removers.push(b.on(method,(params,owner)=>{if(owner===sessionId){if(s.events.length>=500)s.events.shift();const safe=diagnosticEvent(method,params);if(safe)s.events.push({method,params:safe,target_id:targetId})}}));s.eventDisposers?.set(targetId,removers);return sessionId}
 function sidFor(s,targetId=s.targetId){const sid=s.attachments.get(targetId);if(!sid)throw new Error(`target ${targetId} is not attached to this session`);return sid}
 async function evaluate(s,expression,targetId=s.targetId,awaitPromise=true){if(s.poisoned || s.closing)throw Error('Session execution expired or closing');if(!s.targets.has(targetId))throw Error('cannot evaluate a target outside the active WebHelm session');const b=await connectBrowser();if(s.poisoned || s.closing)throw Error('Session execution expired or closing');const r=await b.send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise,userGesture:true},sidFor(s,targetId));if(r.exceptionDetails)throw new Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result?.value}
 async function cdp(s,method,params={},targetId=s.targetId){if(s.poisoned || s.closing)throw Error('Session execution expired or closing');if(method==='Target.createTarget')throw Error('Target.createTarget is disabled; use new_tab(url)');if(method==='Target.attachToTarget'||method==='Target.detachFromTarget')throw Error('direct target attachment changes are disabled in WebHelm sessions');if(['Target.closeTarget','Target.activateTarget'].includes(method)&&!s.targets.has(params.targetId))throw Error('cannot operate on a tab outside the active WebHelm session');return connectBrowser().then(browser=>{if(s.poisoned || s.closing)throw Error('Session execution expired or closing');if(method.startsWith('Target.')||method.startsWith('Browser.')||method.startsWith('ServiceWorker.'))return browser.send(method,params);return browser.send(method,params,sidFor(s,targetId));})}
-function makeHelpers(s, observers=null){
+function makeHelpers(s){
  const h={
   js:(expression,target_id)=>evaluate(s,expression,target_id||s.targetId),
-  cdp:(method,params={})=>cdp(s,method,params),
-  async goto_url(url){await cdp(s,'Page.navigate',{url});await h.wait_for_load();return h.page_info()},
+  async goto_url(url,{wait=true}={}){await cdp(s,'Page.navigate',{url});if(wait)await h.wait_for_load();return h.page_info()},
   async current_tab(){const info=await cdp(s,'Target.getTargetInfo',{targetId:s.targetId});return info.targetInfo},
   async new_tab(url='about:blank') {
     const browser=await connectBrowser();
@@ -242,6 +241,7 @@ function makeHelpers(s, observers=null){
     return leaseMutex(s.workspace).run(async()=>{
       const browser=await connectBrowser();
       if(s.poisoned || s.closing)throw Error('Session execution expired or closing');
+      await removeInitScripts(s,tid);
       if(s.leasedTabs.has(tid))await navigateIdle(browser,s,tid,s.idleUrls.get(tid));
       else await browser.send('Target.closeTarget',{targetId:tid}); // Popup without pool slot.
       const attachment=s.attachments.get(tid);
@@ -277,13 +277,60 @@ function makeHelpers(s, observers=null){
   async wait(seconds){return delay(seconds*1000)},
   async sleep(milliseconds){return delay(milliseconds)},
   async type_text(text){return cdp(s,'Input.insertText',{text:String(text)})},
-  async upload_file(selector, filename){
-    if (!fs.existsSync(filename)) throw Error(`upload file does not exist: ${filename}`);
+  async press_key(key){
+    const codes={Escape:27,ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40,Enter:13,Tab:9,Backspace:8,Delete:46};
+    if(!Object.hasOwn(codes,key))throw Error('unsupported key');
+    const p={key,code:key,windowsVirtualKeyCode:codes[key]};
+    await cdp(s,'Input.dispatchKeyEvent',{...p,type:'keyDown'});
+    await cdp(s,'Input.dispatchKeyEvent',{...p,type:'keyUp'});
+  },
+  async upload_file(selector, filename,{deep=false,sha256}={}){
+    const files=(Array.isArray(filename)?filename:[filename]).map(f=>path.resolve(f));
+    if(!files.length||files.some(f=>!fs.statSync(f).isFile()))throw Error('invalid upload files');
     const root=await cdp(s,'DOM.getDocument',{depth:-1});
-    const {nodeId}=await cdp(s,'DOM.querySelector',{nodeId:root.root.nodeId,selector});
-    if (!nodeId) throw Error(`upload input not found: ${selector}`);
-    await cdp(s,'DOM.setFileInputFiles',{nodeId,files:[path.resolve(filename)]});
-    return {uploaded:true};
+    let {nodeId}=await cdp(s,'DOM.querySelector',{nodeId:root.root.nodeId,selector});
+    let searchId;
+    try {
+      if(!nodeId&&deep){
+        const search=await cdp(s,'DOM.performSearch',{query:selector});
+        searchId=search.searchId;
+        if(search.resultCount!==1)throw Error('file input search must match exactly one element');
+        const found=await cdp(s,'DOM.getSearchResults',{searchId,fromIndex:0,toIndex:1});
+        nodeId=found.nodeIds?.[0];
+      }
+      if(!nodeId)throw Error('upload input not found: '+selector);
+      if(sha256!==undefined){
+        if(files.length!==1||!/^([a-f0-9]{64})$/i.test(sha256))throw Error('invalid upload hash');
+        const observed=crypto.createHash('sha256').update(fs.readFileSync(files[0])).digest('hex');
+        if(observed!==sha256.toLowerCase())throw Error('upload_media_hash_mismatch');
+      }
+      await cdp(s,'DOM.setFileInputFiles',{nodeId,files});
+      return {uploaded:true};
+    } finally {if(searchId)await cdp(s,'DOM.discardSearchResults',{searchId}).catch(()=>{});}
+  },
+  async add_init_script(source){
+    const target=s.targetId;
+    const r=await cdp(s,'Page.addScriptToEvaluateOnNewDocument',{source:String(source)},target);
+    if(!r.identifier)throw Error('init script registration not confirmed');
+    if(!s.initScripts.has(target))s.initScripts.set(target,new Set());
+    s.initScripts.get(target).add(r.identifier);
+    return {registered:true};
+  },
+  async list_frames(){
+    const result=await cdp(s,'Page.getFrameTree');
+    const out=[];
+    const visit=t=>{if(t?.frame)out.push({id:t.frame.id,url:t.frame.url});for(const c of t?.childFrames||[])visit(c);};
+    visit(result.frameTree);
+    return out;
+  },
+  async js_in_frame(frameId,expression){
+    const target=s.targetId;
+    if(!(await h.list_frames()).some(f=>f.id===frameId)||target!==s.targetId)
+      throw Error('frame outside active Session target');
+    const world=await cdp(s,'Page.createIsolatedWorld',{frameId,worldName:'webhelm-frame'},target);
+    const r=await cdp(s,'Runtime.evaluate',{expression:String(expression),contextId:world.executionContextId,returnByValue:true,awaitPromise:true},target);
+    if(r.exceptionDetails)throw Error(r.exceptionDetails.text||'frame evaluation failed');
+    return r.result?.value;
   },
   async list_tabs(){
     const {targetInfos=[]}=await connectBrowser().then(b=>b.send('Target.getTargets'));
@@ -301,27 +348,15 @@ function makeHelpers(s, observers=null){
     if (!s.targets.has(tid)) throw Error('cannot activate a tab outside the active WebHelm session');
     return cdp(s,'Target.activateTarget',{targetId:tid});
   },
-  // Available only to Platform Actions; the runner always closes observers.
-  async observe_network(options){
-    if(!observers||observers.closed)throw Error('observe_network requires an active Platform Action');
-    const target=s.targetId, browser=await connectBrowser();
-    if(observers.closed||s.closing||s.poisoned||target!==s.targetId)throw Error('network observer target unavailable');
-    const attachment=sidFor(s,target);
-    await browser.send('Network.enable',{maxTotalBufferSize:16000000,maxResourceBufferSize:2000000,maxPostDataSize:32768},attachment);
-    if(observers.closed||s.closing||s.poisoned||target!==s.targetId)throw Error('network observer target unavailable');
-    const observer=observeNetwork(browser,attachment,options);
-    observers.items.add(observer);
-    return observer;
-  },
-  events(){const e=s.events.splice(0);return e},
+  events(){const e=s.events.filter(e=>e.target_id===s.targetId);s.events=s.events.filter(e=>e.target_id!==s.targetId);return e},
   async current_url(){return (await h.page_info()).url},
   async title(){return (await h.page_info()).title}
  };
  // Revoke even helper references retained by unresolved async VM scripts.
  // A rejected async VM execution does not cancel browser operations it
  // already started. Keep their tab ownership until those operations settle.
- const effectHelpers=new Set(['js','cdp','goto_url','new_tab','close_tab','fill_input',
-   'click','capture_screenshot','snapshot','type_text','upload_file','switch_tab','activate_tab','observe_network']);
+ const effectHelpers=new Set(['js','goto_url','new_tab','close_tab','fill_input','press_key','add_init_script','list_frames','js_in_frame',
+   'click','capture_screenshot','snapshot','type_text','upload_file','switch_tab','activate_tab']);
  for(const [name,helper] of Object.entries(h)){
    if(typeof helper!=='function')continue;
    h[name]=(...args)=>{
@@ -336,6 +371,44 @@ function makeHelpers(s, observers=null){
  Object.defineProperty(h,'target_id',{get:()=>s.targetId});
  Object.defineProperty(h,'targetId',{get:()=>s.targetId});
  return h;
+}
+
+async function makeExtendedHelpers(s){
+  const h=makeHelpers(s);
+  const custom=await loadUserHelpers(path.join(LOCAL_ROOT,'helpers'),h,async(execute,args)=>{
+    if(s.poisoned||s.closing)throw Error('Session execution expired or closing');
+    const target=s.targetId;
+    let active=true;
+    const check=()=>{
+      if(!active||s.poisoned||s.closing||s.targetId!==target||!s.targets.has(target))
+        throw Error('user helper capability expired');
+    };
+    const broker=Object.freeze({
+      async cdp(method,params={}){
+        check();params=JSON.parse(JSON.stringify(params));validateExtensionCommand(method,params);
+        s.pendingEffects++;
+        try {
+          const result=await cdp(s,method,params,target);
+          check();return result;
+        } finally{s.pendingEffects--;}
+      },
+      events(){check();return h.events();},
+    });
+    s.pendingEffects++;
+    try{return await execute(broker,...args);}
+    finally{active=false;s.pendingEffects--;}
+  });
+  Object.assign(h,custom);
+  return h;
+}
+async function removeInitScripts(s,target){
+  const ids=s.initScripts?.get(target);
+  if(!ids)return;
+  // Cleanup uses the internal transport even while a Session is closing.
+  const browser=await connectBrowser();
+  for(const identifier of ids)
+    await browser.send('Page.removeScriptToEvaluateOnNewDocument',{identifier},sidFor(s,target));
+  s.initScripts.delete(target);
 }
 
 function demoTransport(s) {
@@ -590,7 +663,7 @@ async function createSession(req={}) {
   const sid=crypto.randomBytes(8).toString('hex');
   const s={session_id:sid, workspace:req.workspace||await defaultWorkspaceName(), targetId:null,
     rootTargetId:null, workspaceSupported:false,targets:new Set(), attachments:new Map(), eventDisposers:new Map(),
-    leasedTabs:new Map(), idleUrls:new Map(), mutex:new Mutex(), events:[], namespace:null,context:null,
+    leasedTabs:new Map(), idleUrls:new Map(), initScripts:new Map(), mutex:new Mutex(), events:[], namespace:null,context:null,
     inFlight:0, pendingEffects:0, closing:false, poisoned:false, last_used_at:Date.now(), snapshotGeneration:0, snapshotTargetId:null};
   let targetId,lease;
   try {
@@ -608,7 +681,7 @@ async function createSession(req={}) {
     await attach(s,targetId);
     if(req.url && req.url!=='about:blank')await browser.send('Page.navigate',{url:req.url},sidFor(s,targetId));
     else if (lease) await browser.send('Page.navigate',{url:'about:blank'},sidFor(s,targetId));
-    const h=makeHelpers(s);
+    const h=await makeExtendedHelpers(s);
     s.namespace={...h,helpers:h,session_id:sid};
     s.context=vm.createContext(s.namespace);
     sessions.set(sid,s);
@@ -775,6 +848,7 @@ async function closeSessionOwned(s){
       const browser=await connectBrowser();
       // Return managed tabs to their original Extension pool; keep their CDP targets.
       for(const tid of [...s.targets]){
+        if(s.attachments.has(tid))await removeInitScripts(s,tid);
         if(s.leasedTabs.has(tid)){
           await navigateIdle(browser,s,tid,s.idleUrls.get(tid));
         } else {
@@ -993,8 +1067,7 @@ async function runPlatform(req) {
     result=await session.mutex.run(async()=>{
       if(session.poisoned||session.closing)throw Error('Session expired while waiting for platform action');
       const logs=[];
-      const observers={closed:false,items:new Set()};
-      const helpers=makeHelpers(session,observers);
+      const helpers=await makeExtendedHelpers(session);
       try {
         const actionTimeoutMs=Math.max(50,Math.min(300000,Number(process.env.WEBHELM_PLATFORM_TIMEOUT_MS)||180000));
         const value=await withinDeadline(Promise.resolve().then(()=>invokePlatformAction(platform,action,{
@@ -1008,7 +1081,7 @@ async function runPlatform(req) {
       } catch(error) {
         if(error instanceof SessionDeadlineError)session.poisoned=true;
         return {ok:false,stdout:logs.join('\n').slice(-40000),stderr:'',error:`${error.name}: ${error.message}`};
-      } finally { observers.closed=true;for(const observer of observers.items)observer.close(); observers.items.clear(); }
+      }
     });
   } finally {
     session.inFlight--;session.last_used_at=Date.now();

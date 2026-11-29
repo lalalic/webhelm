@@ -7,6 +7,7 @@ import net from 'node:net';
 import assert from 'node:assert/strict';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {stageExtension,EXTENSION_ID} from '../../runtime/extension-manager.mjs';
+import {chromeLaunchArgs,chromeMajorFromVersion} from '../../runtime/chrome.mjs';
 
 const repo=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const RUNTIME_VERSION=JSON.parse(fs.readFileSync(path.join(repo,'package.json'),'utf8')).version;
@@ -63,10 +64,16 @@ const env={...process.env,WEBHELM_CONFIG_ROOT:path.join(root,'config'),
   WEBHELM_QUEUE_PAUSED:'1',
   WEBHELM_PLATFORM_DIR:mockPlatforms,WEBHELM_SITE_HEARTBEAT_POLL_MS:'1000'};
 const browserPath=process.env.WEBHELM_TEST_CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const chrome=spawn(browserPath,[
-  `--user-data-dir=${path.join(root,'chrome')}`,`--remote-debugging-port=${port}`,
-  '--no-first-run','--no-default-browser-check','--headless=new','--disable-gpu','about:blank'],
+const chromeMajor=chromeMajorFromVersion(spawnSync(browserPath,['--version'],{encoding:'utf8'}).stdout.trim());
+const launchArgs=chromeLaunchArgs(path.join(root,'chrome'),port,extension.path,chromeMajor);
+const chrome=spawn(browserPath,[...launchArgs.slice(0,-1),'--headless=new','--disable-gpu','about:blank'],
   {stdio:['ignore',browserLog,browserLog]});
+const helpersDir=path.join(env.WEBHELM_LOCAL_ROOT,'helpers');
+fs.mkdirSync(helpersDir,{recursive:true});
+fs.writeFileSync(path.join(helpersDir,'diagnostics.mjs'),
+  "export default {name:'layout_diagnostics',async execute(sdk){return sdk.cdp('Page.getLayoutMetrics')}};");
+fs.writeFileSync(path.join(helpersDir,'policy-test.mjs'),
+  "export default {name:'policy_test',async execute(sdk){try{await sdk.cdp('Target.createTarget',{url:'about:blank'});return false}catch(e){return /prohibited/.test(e.message)}}};");
 let daemon, ws, seq=0;
 const pending=new Map();
 async function waitFor(fn,label,retries=80){
@@ -132,8 +139,10 @@ try {
     return (await res.json()).webSocketDebuggerUrl;
   },'isolated Chrome');
   await connect(wsUrl);
-  const loaded=await cdp('Extensions.loadUnpacked',{path:extension.path});
-  assert.equal(loaded.id,EXTENSION_ID);
+  if(chromeMajor>138){
+    const loaded=await cdp('Extensions.loadUnpacked',{path:extension.path});
+    assert.equal(loaded.id,EXTENSION_ID);
+  }
 
   const worker=await waitFor(async()=>(await cdp('Target.getTargets')).targetInfos.find(
     target=>target.type==='service_worker' && target.url.includes(EXTENSION_ID)), 'Extension worker');
@@ -156,6 +165,12 @@ try {
   await waitFor(async()=>fs.existsSync(env.WEBHELM_SOCKET) && (await request({op:'ping'})).ok, 'daemon');
   const first=await Promise.race([request({op:'start'}),sleep(15000).then(()=>{throw Error('Isolated daemon Session did not start');})]);
   assert.equal(first.workspace,'WebHelm');
+  const helperProof=await request({op:'exec',session_id:first.session_id,
+    code:"console.log(typeof cdp, typeof helpers.cdp, !!(await layout_diagnostics()).cssLayoutViewport, await policy_test())"});
+  assert.equal(helperProof.ok,true,JSON.stringify(helperProof));
+  assert.equal(helperProof.stdout,'undefined undefined true true');
+  console.log('PRIVATE CDP PASS: default CDP absent, local diagnostics helper works, forbidden lifecycle command rejected');
+
   workerSid=await attach(worker.targetId);
   const badgeText=()=>evaluate(workerSid,'chrome.action.getBadgeText({})');
   assert.equal(await waitFor(async()=>await badgeText()==='1'?'1':null,'badge one Session'),'1');
@@ -320,13 +335,13 @@ try {
   // subsequently navigate away or stop without removing the registered site.
   const registeredOrigin='https://example.invalid';
   const firstSite=await request({op:'exec',session_id:main.session_id,
-    code:"await cdp('Page.navigate',{url:'https://example.invalid/account?token=not-saved'})"});
+    code:"await goto_url('https://example.invalid/account?token=not-saved',{wait:false})"});
   assert.equal(firstSite.ok,true,JSON.stringify(firstSite));
   // A Custom-Workspace Session visiting the same HTTPS site must not expose
   // Keep Alive, and must be rejected by the Service Worker even if invoked
   // directly (UI hiding alone is insufficient).
   const customSite=await request({op:'exec',session_id:custom.session_id,
-    code:"await cdp('Page.navigate',{url:'https://example.invalid/custom'})"});
+    code:"await goto_url('https://example.invalid/custom',{wait:false})"});
   assert.equal(customSite.ok,true,JSON.stringify(customSite));
   await waitFor(async()=>{
     const state=await rpc(workerSid,'workspace.control.status');

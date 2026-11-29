@@ -36,10 +36,11 @@ JS
 The shell trap releases your Session even if `exec` fails. The Session's JavaScript context persists between `exec` calls. Browser helpers include:
 
 - **Inspect/navigation:** `snapshot`, `page_info`, `goto_url`, `wait_for_load`, `wait_for_element`.
-- **Interact:** `click`, `fill_input`, `type_text`, `upload_file`, `js`, `cdp`.
-- **Tabs/media:** `new_tab`, `current_tab`, `list_tabs`, `switch_tab`, `close_tab`, `capture_screenshot`, `wait`.
+- **Interact:** `click`, `fill_input`, `type_text`, `upload_file`, `js`, `press_key`.
+- **Frames and navigation:** `goto_url(url, {wait:false})`, `list_frames()`, `js_in_frame(frameId, expression)`, `add_init_script(source)`.
+- **Tabs/media:** `new_tab`, `current_tab`, `list_tabs`, `switch_tab`, `activate_tab`, `close_tab`, `capture_screenshot`, `wait`.
 
-Helpers are asynchronous; use `await`. Obtain element references from `snapshot()` and refresh them after navigation. Open tabs with `new_tab` instead of raw CDP target creation. During long waits without browser operations, call `webhelm session heartbeat SESSION_ID` at least every 60 seconds.
+Helpers are asynchronous; use `await`. Obtain element references from `snapshot()` and refresh them after navigation. Open tabs with `new_tab`; switch without activation using `switch_tab`. Raw CDP is not available to Session code. `upload_file(selector, fileOrFiles, {deep:true})` supports file selection in shadow DOM when the selector identifies exactly one input. During long waits without browser operations, call `webhelm session heartbeat SESSION_ID` at least every 60 seconds.
 
 ## Demo recording
 
@@ -88,3 +89,21 @@ Use `--session-id` for Actions requiring a caller-owned Session, `--auto-session
 ## Safety
 
 Preserve the existing signed-in Chrome and other agents' Sessions. Do not use `session stop --all` for routine cleanup, export authentication data, or perform unapproved external writes (messages, uploads, purchases or publication). Check the Action result and verify observable outcomes before reporting success.
+
+### Local user helpers
+
+Raw CDP is not a built-in Session or Action helper. User-installed JavaScript
+modules under `~/.local/webhelm/helpers/` can export a default object with
+`name` and `async execute(sdk, ...args)`. These are trusted local Node modules,
+not a sandbox for untrusted code. The supplied SDK exposes only Runtime-checked
+`sdk.cdp(method, params)` and bounded, current-tab `sdk.events()`. It rejects
+ownership-changing, browser-global, credential and unknown commands. A helper
+cannot change the selected target through the SDK. Capabilities expire when
+the helper returns or the Session closes. Built-in names cannot be shadowed.
+Install only reviewed code.
+
+For example a helper named `network_diagnostics` can return
+`sdk.events().filter(event => event.method.startsWith('Network.'))` to inspect
+bounded request/response metadata (a draining snapshot, not a streaming subscription). No headers, request/response bodies or
+full request URLs are included. Use built-in tab allocation, navigation, file
+upload and activation for their corresponding operations.

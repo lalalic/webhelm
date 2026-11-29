@@ -245,11 +245,12 @@ Options:
 
 The JavaScript context persists across exec calls. Browser helpers are async:
   snapshot, page_info, goto_url, wait_for_load, wait_for_element,
-  fill_input, click, js, cdp, new_tab, current_tab, list_tabs,
-  switch_tab, close_tab, upload_file, type_text, capture_screenshot,
-  wait.
+  fill_input, click, js, new_tab, current_tab, list_tabs,
+  switch_tab, activate_tab, close_tab, upload_file, type_text, press_key,
+  add_init_script, list_frames, js_in_frame, capture_screenshot, events, wait.
 Read 'snapshot()' before using element references and refresh after navigation.
-Use 'new_tab()' rather than raw CDP target creation.
+Raw CDP is private; use the semantic helpers. Reviewed local helper modules
+can be installed in ~/.local/webhelm/helpers/ (see Skill and developer docs).
 Output: JSON with execution status and captured result/stdout.
 
 Example:
