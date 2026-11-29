@@ -36,6 +36,15 @@ npx --yes webhelm@latest session stop SESSION_ID
 Use `npx skills add lalalic/webhelm --skill webhelm` to install agent guidance.
 The Extension is bundled with the npm Runtime and staged by WebHelm Daemon at `~/.local/webhelm/extension`. The Skill lives **in this repo** at `skills/webhelm/SKILL.md`. No Chrome Web Store publication or manual Extension installation is required.
 
+### Browser helpers and local extensions
+
+Use semantic built-in browser helpers for navigation, input, tab allocation,
+file selection, frame evaluation and page initialization. Raw CDP is internal
+to the Runtime. Reviewed local user helper modules can provide additional
+diagnostics through a Runtime-enforced, current-tab broker. See
+[Browser helper development](docs/browser-helpers.md) for the API, migration
+table, policy boundary and test requirements.
+
 ### Automatic npm Runtime upgrades (macOS)
 
 `webhelm setup` installs two independent LaunchAgents: the offline Chrome health

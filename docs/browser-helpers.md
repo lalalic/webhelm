@@ -1,0 +1,81 @@
+# Browser helpers and user extensions
+
+## Public versus private
+
+Session Exec and Platform Actions receive the semantic browser helper API.
+The daemon owns the browser connection, target attachments, lease allocation,
+Tab Groups, Session lifecycle, and the private CDP transport. The public
+helper namespace does not expose a default `cdp()` function.
+
+| Operation | Public helper |
+| --- | --- |
+| Insert focused text | `type_text(text)` |
+| Press a supported key | `press_key(key)` |
+| Navigate | `goto_url(url, {wait: true})` (false skips the load wait) |
+| Select files | `upload_file(selector, fileOrFiles, {deep, sha256})` |
+| Activate the current owned tab | `activate_tab()` |
+| List frames of current page | `list_frames()` |
+| Evaluate in a frame | `js_in_frame(frameId, expression)` |
+| Register page initialization | `add_init_script(source)` |
+| Read bounded current-tab event metadata | `events()` |
+
+File selection accepts one path or an array. Optional deep search requires
+an unambiguous input; optional SHA-256 verifies a single file immediately
+before selection. Do not retry uncertain uploads blindly. Initialization
+scripts belong to the target lease and are removed on release. Frame access
+is limited to the selected page's frame tree. Tab creation, switching and
+closing use the existing owned-tab helpers, never raw target commands.
+
+## Local user helper API
+
+Install reviewed local modules in `~/.local/webhelm/helpers/` (or the
+configured WebHelm local root's helpers directory). Each direct regular
+`.mjs` file exports a default definition:
+
+```js
+export default {
+  name: 'layout_metrics',
+  async execute(sdk) {
+    return sdk.cdp('Page.getLayoutMetrics');
+  }
+};
+```
+
+Call `await layout_metrics()` in Session Exec or
+`await helpers.layout_metrics()` in a Platform Action. Modules are discovered
+when a Session is created and when an Action runs. Names cannot shadow built-in
+helpers or reserved namespace fields. Existing Sessions retain their original
+helper bindings; start a new Session to pick up edits.
+
+The broker exposes `sdk.cdp(method, params)` and `sdk.events()`. The latter
+drains bounded current-tab diagnostic metadata; it is not a callback
+subscription or full network trace. Request/response payloads, headers and
+full URLs are excluded. The broker is scoped to the selected owned target
+and revoked when the invocation returns or the Session closes. Browser
+commands count as pending effects while in flight.
+
+## Runtime policy
+
+The central policy is in `runtime/user-helpers.mjs`. It denies browser-wide,
+ownership-changing and sensitive protocol domains/methods and rejects
+unrecognized commands by default. Target/session/context overrides are
+not accepted. Extension calls are always routed to the captured owned
+attachment, never the browser-wide connection. Add reviewed diagnostic
+methods to the allowlist only after evaluating their scope and data exposure.
+Do not expose the raw WebSocket or move the enforcement into extension code.
+
+Local Node modules and Platform Actions execute as trusted installed code.
+The broker enforces the capabilities supplied by WebHelm; it is not a
+security sandbox for arbitrary hostile Node code. Install only reviewed
+modules. The existing Session JavaScript execution context is not a general
+OS security boundary.
+
+## Validation and release
+
+Run Runtime and Actions tests, then real Chrome acceptance on an owned
+temporary profile. Verify that default CDP is absent, an approved helper
+works, prohibited target operations are rejected and leases are returned.
+Check the npm package contains only Runtime files. For changes affecting
+ChatGPT delivery, the mandatory real MVP1–3 gate in AGENTS.md also applies.
+Record baseline failures separately from changes introduced by the hotfix.
+Do not claim site flows were live-verified from mocked unit tests.

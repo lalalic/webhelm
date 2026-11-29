@@ -38,9 +38,9 @@ The shell trap releases your Session even if `exec` fails. The Session's JavaScr
 - **Inspect/navigation:** `snapshot`, `page_info`, `goto_url`, `wait_for_load`, `wait_for_element`.
 - **Interact:** `click`, `fill_input`, `type_text`, `upload_file`, `js`, `press_key`.
 - **Frames and navigation:** `goto_url(url, {wait:false})`, `list_frames()`, `js_in_frame(frameId, expression)`, `add_init_script(source)`.
-- **Tabs/media:** `new_tab`, `current_tab`, `list_tabs`, `switch_tab`, `close_tab`, `capture_screenshot`, `wait`.
+- **Tabs/media:** `new_tab`, `current_tab`, `list_tabs`, `switch_tab`, `activate_tab`, `close_tab`, `capture_screenshot`, `wait`.
 
-Helpers are asynchronous; use `await`. Obtain element references from `snapshot()` and refresh them after navigation. Open tabs with `new_tab` instead of raw CDP target creation. During long waits without browser operations, call `webhelm session heartbeat SESSION_ID` at least every 60 seconds.
+Helpers are asynchronous; use `await`. Obtain element references from `snapshot()` and refresh them after navigation. Open tabs with `new_tab`; switch without activation using `switch_tab`. Raw CDP is not available to Session code. `upload_file(selector, fileOrFiles, {deep:true})` supports file selection in shadow DOM when the selector identifies exactly one input. During long waits without browser operations, call `webhelm session heartbeat SESSION_ID` at least every 60 seconds.
 
 ## Demo recording
 
@@ -102,8 +102,8 @@ cannot change the selected target through the SDK. Capabilities expire when
 the helper returns or the Session closes. Built-in names cannot be shadowed.
 Install only reviewed code.
 
-For example a helper named `observe_network` can return
+For example a helper named `network_diagnostics` can return
 `sdk.events().filter(event => event.method.startsWith('Network.'))` to inspect
-bounded request/response metadata. No headers, request/response bodies or
+bounded request/response metadata (a draining snapshot, not a streaming subscription). No headers, request/response bodies or
 full request URLs are included. Use built-in tab allocation, navigation, file
 upload and activation for their corresponding operations.
