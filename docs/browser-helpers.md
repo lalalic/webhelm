@@ -12,6 +12,7 @@ helper namespace does not expose a default `cdp()` function.
 | Insert focused text | `type_text(text)` |
 | Press a supported key | `press_key(key)` |
 | Navigate | `goto_url(url, {wait: true})` (false skips the load wait) |
+| Navigate and observe one JSON response | `wait_for_response({url, navigate, timeout_ms, max_bytes})` |
 | Select files | `upload_file(selector, fileOrFiles, {deep, sha256})` |
 | Activate the current owned tab | `activate_tab()` |
 | List frames of current page | `list_frames()` |
@@ -25,6 +26,20 @@ before selection. Do not retry uncertain uploads blindly. Initialization
 scripts belong to the target lease and are removed on release. Frame access
 is limited to the selected page's frame tree. Tab creation, switching and
 closing use the existing owned-tab helpers, never raw target commands.
+
+## One-shot JSON response observation
+
+`await wait_for_response({url, navigate, timeout_ms:15000})` arms a
+one-shot observer on the selected owned tab **before** navigating to
+`navigate`. Both URLs must have the same HTTPS origin (loopback HTTP is
+allowed for tests). The observer matches the exact URL path and, when
+specified in `url`, exact query; it accepts only a fresh GET with HTTP
+200 and JSON MIME type, after loading finishes. Returns
+`{status, url, json}` or `null` for timeout/unavailable/invalid response.
+Limits: 30 seconds and 8 MiB decoded JSON maximum; `max_bytes` can lower
+the body limit. No headers, cookies, raw CDP, other tabs or persistent
+capture are exposed. Treat returned JSON as untrusted and avoid logging
+private payloads. The general extension broker remains unchanged.
 
 ## Local user helper API
 

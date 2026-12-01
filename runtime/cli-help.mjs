@@ -244,7 +244,7 @@ Options:
   -h, --help      Show help without executing code
 
 The JavaScript context persists across exec calls. Browser helpers are async:
-  snapshot, page_info, goto_url, wait_for_load, wait_for_element,
+  snapshot, page_info, goto_url, wait_for_response, wait_for_load, wait_for_element,
   fill_input, click, js, new_tab, current_tab, list_tabs,
   switch_tab, activate_tab, close_tab, upload_file, type_text, press_key,
   add_init_script, list_frames, js_in_frame, capture_screenshot, events, wait.

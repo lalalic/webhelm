@@ -35,7 +35,7 @@ JS
 
 The shell trap releases your Session even if `exec` fails. The Session's JavaScript context persists between `exec` calls. Browser helpers include:
 
-- **Inspect/navigation:** `snapshot`, `page_info`, `goto_url`, `wait_for_load`, `wait_for_element`.
+- **Inspect/navigation:** `snapshot`, `page_info`, `goto_url`, `wait_for_response({url, navigate, timeout_ms})`, `wait_for_load`, `wait_for_element`.
 - **Interact:** `click`, `fill_input`, `type_text`, `upload_file`, `js`, `press_key`.
 - **Frames and navigation:** `goto_url(url, {wait:false})`, `list_frames()`, `js_in_frame(frameId, expression)`, `add_init_script(source)`.
 - **Tabs/media:** `new_tab`, `current_tab`, `list_tabs`, `switch_tab`, `activate_tab`, `close_tab`, `capture_screenshot`, `wait`.

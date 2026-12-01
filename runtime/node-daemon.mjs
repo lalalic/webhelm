@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { invokePlatformAction } from './platforms.mjs';
 import { validateExtensionCommand, diagnosticEvent, loadUserHelpers } from './user-helpers.mjs';
+import { observeJsonResponse, responseOptions } from './network-response.mjs';
 import {createSiteKeepaliveScheduler} from './site-keepalive.mjs';
 import { PlatformQueueRegistry } from './queue-registry.mjs';
 import { idleUrlFromIdentity, sameIdleUrl, staleSession, withinDeadline, SessionDeadlineError, endedDesignSessions } from './session-lifecycle.mjs';
@@ -213,6 +214,14 @@ function makeHelpers(s){
  const h={
   js:(expression,target_id)=>evaluate(s,expression,target_id||s.targetId),
   async goto_url(url,{wait=true}={}){await cdp(s,'Page.navigate',{url});if(wait)await h.wait_for_load();return h.page_info()},
+  async wait_for_response(options){
+    responseOptions(options);
+    const target=s.targetId;
+    const browser=await connectBrowser();
+    const owned=()=>!s.poisoned&&!s.closing&&s.targetId===target&&s.targets.has(target);
+    if(!owned())return null;
+    return observeJsonResponse(browser,sidFor(s,target),options,owned);
+  },
   async current_tab(){const info=await cdp(s,'Target.getTargetInfo',{targetId:s.targetId});return info.targetInfo},
   async new_tab(url='about:blank') {
     const browser=await connectBrowser();
@@ -355,7 +364,7 @@ function makeHelpers(s){
  // Revoke even helper references retained by unresolved async VM scripts.
  // A rejected async VM execution does not cancel browser operations it
  // already started. Keep their tab ownership until those operations settle.
- const effectHelpers=new Set(['js','goto_url','new_tab','close_tab','fill_input','press_key','add_init_script','list_frames','js_in_frame',
+ const effectHelpers=new Set(['js','goto_url','wait_for_response','new_tab','close_tab','fill_input','press_key','add_init_script','list_frames','js_in_frame',
    'click','capture_screenshot','snapshot','type_text','upload_file','switch_tab','activate_tab']);
  for(const [name,helper] of Object.entries(h)){
    if(typeof helper!=='function')continue;
