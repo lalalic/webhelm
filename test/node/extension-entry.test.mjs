@@ -6,7 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {stageExtension,extensionVersion,EXTENSION_HOME,EXTENSION_ID,ensureExtensionLoaded} from '../../runtime/extension-manager.mjs';
-import {chromeMajorFromVersion,chromeLaunchArgs} from '../../runtime/chrome.mjs';
+import {chromeMajorFromVersion,chromeLaunchArgs,chromeMajor} from '../../runtime/chrome.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const source=path.join(root,'runtime/extension');
 
@@ -106,6 +106,40 @@ test('Chrome 138 uses startup compatibility flags, Chrome 156 uses CDP only',()=
   assert.ok(modern.includes('--remote-debugging-port=9222'));
   assert.equal(chromeMajorFromVersion('Google Chrome for Testing 138.0.7204.183'),138);
   assert.throws(()=>chromeMajorFromVersion('unknown browser'),/Cannot determine/);
+});
+
+test('macOS version detection reads resolved bundle plist without executing Chrome',()=>{
+  const executable='/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing';
+  const calls=[];
+  for(const version of ['138.0.7204.184','158.0.8127.108']){
+    assert.equal(chromeMajor('/custom/chrome',{platform:'darwin',realpath:p=>{
+      assert.equal(p,'/custom/chrome');return executable;
+    },exec:(file,args,options)=>{
+      calls.push(file);
+      assert.equal(file,'/usr/libexec/PlistBuddy');
+      assert.deepEqual(args,['-c','Print :CFBundleShortVersionString','/Applications/Google Chrome for Testing.app/Contents/Info.plist']);
+      assert.equal(options.timeout,5000);return version+'\n';
+    }}),Number(version.split('.')[0]));
+  }
+  assert.deepEqual(calls,['/usr/libexec/PlistBuddy','/usr/libexec/PlistBuddy']);
+});
+
+test('macOS missing or malformed bundle metadata fails without launching Chrome',()=>{
+  const path='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+  for(const exec of [()=>{throw Error('plist unavailable');},()=> '158bad',()=> '4.1.2']){
+    let count=0;
+    assert.throws(()=>chromeMajor(path,{platform:'darwin',realpath:p=>p,exec:(file,...args)=>{
+      count++;assert.equal(file,'/usr/libexec/PlistBuddy');return exec(file,...args);
+    }}));
+    assert.equal(count,1);
+  }
+  assert.throws(()=>chromeMajor('/tmp/chrome',{platform:'darwin',realpath:p=>p,exec:()=>assert.fail('must not execute')}),/application bundle/);
+});
+
+test('non-macOS retains executable version probing',()=>{
+  assert.equal(chromeMajor('/usr/bin/chromium',{platform:'linux',exec:(file,args)=>{
+    assert.equal(file,'/usr/bin/chromium');assert.deepEqual(args,['--version']);return 'Chromium 138.0.7204.184\n';
+  }}),138);
 });
 
 test('Chrome-reported canonical extension path avoids redundant reload',async t=>{

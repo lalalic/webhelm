@@ -106,8 +106,22 @@ export function chromeMajorFromVersion(versionText){
   if(!Number.isSafeInteger(major)||major<50)throw Error(`Cannot determine managed Chrome version: ${versionText}`);
   return major;
 }
-function chromeMajor(chromePath){
-  return chromeMajorFromVersion(execFileSync(chromePath,['--version'],{encoding:'utf8',timeout:5000}).trim());
+export function chromeMajor(chromePath,{platform=process.platform,exec=execFileSync,realpath=fs.realpathSync}={}){
+  const options={encoding:'utf8',timeout:5000};
+  if(platform==='darwin'){
+    // Launching Chrome --version can initialize its Framework and crash during
+    // an application auto-update. Read the selected bundle instead, including
+    // symlinked custom executable paths. Never spawn Chrome as a fallback.
+    const executable=realpath(chromePath);
+    const contents=path.dirname(path.dirname(executable));
+    if(path.basename(path.dirname(executable))!=='MacOS'||path.basename(contents)!=='Contents'||!path.dirname(contents).endsWith('.app'))
+      throw Error('Managed Chrome executable must be inside a macOS application bundle');
+    const plist=path.join(contents,'Info.plist');
+    const version=exec('/usr/libexec/PlistBuddy',['-c','Print :CFBundleShortVersionString',plist],options).trim();
+    if(!/^\d+(?:\.\d+)+$/.test(version))throw Error('Cannot determine managed Chrome bundle version');
+    return chromeMajorFromVersion('Chrome '+version);
+  }
+  return chromeMajorFromVersion(exec(chromePath,['--version'],options).trim());
 }
 export function chromeLaunchArgs(profile,port,extensionPath,major){
   const args=[`--user-data-dir=${profile}`,`--remote-debugging-port=${port}`,'--enable-features=WebMCP'];
@@ -131,13 +145,16 @@ export async function ensureManagedChrome(){
     if(override)return {mode:'override',reused:true,endpoint:override,profile_dir:PROFILE};
     const port=await choosePort();
     const chrome=browserExecutable();
+    const major=chromeMajor(chrome);
     const extension=stageExtension();
-    const log=fs.openSync(path.join(ROOT,'managed-chrome.log'),'a');
     fs.mkdirSync(PROFILE,{recursive:true});
-    const child=spawn(chrome,chromeLaunchArgs(PROFILE,port,extension.path,chromeMajor(chrome)),
-      {detached:true,stdio:['ignore',log,log]});
-    child.unref();
-    fs.closeSync(log);
+    const log=fs.openSync(path.join(ROOT,'managed-chrome.log'),'a');
+    let child;
+    try{
+      child=spawn(chrome,chromeLaunchArgs(PROFILE,port,extension.path,major),
+        {detached:true,stdio:['ignore',log,log]});
+      child.unref();
+    }finally{fs.closeSync(log);}
     for(let tries=0;tries<100;tries++){
       if(await endpointLive(port)){
         const state={chrome_path:chrome,pid:child.pid,port,profile_dir:PROFILE};

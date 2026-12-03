@@ -7,7 +7,7 @@ import net from 'node:net';
 import assert from 'node:assert/strict';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {stageExtension,EXTENSION_ID} from '../../runtime/extension-manager.mjs';
-import {chromeLaunchArgs,chromeMajorFromVersion} from '../../runtime/chrome.mjs';
+import {chromeLaunchArgs,chromeMajor as detectChromeMajor} from '../../runtime/chrome.mjs';
 
 const repo=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const RUNTIME_VERSION=JSON.parse(fs.readFileSync(path.join(repo,'package.json'),'utf8')).version;
@@ -64,7 +64,7 @@ const env={...process.env,WEBHELM_CONFIG_ROOT:path.join(root,'config'),
   WEBHELM_QUEUE_PAUSED:'1',
   WEBHELM_PLATFORM_DIR:mockPlatforms,WEBHELM_SITE_HEARTBEAT_POLL_MS:'1000'};
 const browserPath=process.env.WEBHELM_TEST_CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const chromeMajor=chromeMajorFromVersion(spawnSync(browserPath,['--version'],{encoding:'utf8'}).stdout.trim());
+const chromeMajor=detectChromeMajor(browserPath);
 const launchArgs=chromeLaunchArgs(path.join(root,'chrome'),port,extension.path,chromeMajor);
 const chrome=spawn(browserPath,[...launchArgs.slice(0,-1),'--headless=new','--disable-gpu','about:blank'],
   {stdio:['ignore',browserLog,browserLog]});
