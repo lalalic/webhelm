@@ -275,7 +275,8 @@ Options:
 Lists tools registered in the selected main frame of an existing CLI-owned
 Session. Does not navigate or invoke tools. Output: JSON with session_id,
 target_id and tools (names, descriptions, input schemas and annotations).
-An empty tools array means no tools were discovered. Unavailable discovery
+An empty tools array means no tools were discovered or Chrome does not
+support WebMCP. Other unavailable discovery
 exits nonzero.
 
 Example:

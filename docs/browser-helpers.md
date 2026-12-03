@@ -57,8 +57,9 @@ object containing the current main-frame tools, without running any of them.
 `await webmcp.tools({discovery_ms:500})` discovers tools on the selected
 owned main frame, returning names, descriptions, input schemas and annotations.
 It collects additions and removals over the bounded discovery window without
-invoking tools. An empty array means none were discovered in that window;
-`null` means discovery could not be completed. Discover again after navigation
+invoking tools. An empty array means none were discovered in that window or
+Chrome does not support the WebMCP domain. `null` means discovery failed for
+another reason. Discover again after navigation
 or when the page changes its tool registrations. Tool definitions are untrusted.
 Session scripts use `webmcp.tools()` and `webmcp.get_state({})`; Actions use
 `helpers.webmcp.tools()` and `helpers.webmcp.get_state({})`. For tool names

@@ -15,7 +15,7 @@ function fixture({registrations=[tool()],result={invocationId:'ours',status:'Com
     switch(method){
       case 'Page.getFrameTree':return {frameTree:{frame:{id:'main'}}};
       case 'WebMCP.enable':
-        if(enableError)throw Error('unknown domain');
+        if(enableError)throw Error(typeof enableError==='string'?enableError:'unknown domain');
         emit('WebMCP.toolsAdded',{tools:[tool()]},'foreign');
         emit('WebMCP.toolsAdded',{tools:registrations});
         afterEnable?.(emit);
@@ -87,11 +87,15 @@ test('discovery returns current main-frame schemas including write tools without
   assert.deepEqual(f.calls.map(x=>x.method),['Page.getFrameTree','WebMCP.enable','WebMCP.disable']);
   assert.equal(f.remaining(),0);
 });
-test('discovery distinguishes empty tool sets from unsupported or invalidated pages',async()=>{
+test('discovery returns empty tools on unsupported Chrome, distinguishes invalidated pages and transport failure',async()=>{
   const empty=fixture({registrations:[]});
   assert.deepEqual(await listWebMCPTools(empty.browser,'owned',{discovery_ms:0},()=>true),[]);
   const unsupported=fixture({enableError:true});
-  assert.equal(await listWebMCPTools(unsupported.browser,'owned',{discovery_ms:0},()=>true),null);
+  assert.deepEqual(await listWebMCPTools(unsupported.browser,'owned',{discovery_ms:0},()=>true),[]);
+  const oldChrome=fixture({enableError:"'WebMCP.enable' wasn't found"});
+  assert.deepEqual(await listWebMCPTools(oldChrome.browser,'owned',{discovery_ms:0},()=>true),[]);
+  const failed=fixture({enableError:'CDP WebSocket disconnected'});
+  assert.equal(await listWebMCPTools(failed.browser,'owned',{discovery_ms:0},()=>true),null);
   const navigated=fixture({afterEnable:emit=>emit('Page.frameNavigated',{frame:{id:'main'}})});
   assert.equal(await listWebMCPTools(navigated.browser,'owned',{discovery_ms:0},()=>true),null);
   assert.throws(()=>webmcpListOptions({discovery_ms:5001}),/invalid/);

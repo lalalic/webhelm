@@ -91,7 +91,18 @@ async function withWebMCP(browser, sessionId, {name,input,discovery_ms,timeout_m
       });
       // Subscribe before enabling: Chrome sends existing registrations as events.
       enabled=true;
-      await browser.send('WebMCP.enable',{},sessionId);
+      try {
+        await browser.send('WebMCP.enable',{},sessionId);
+      } catch(error) {
+        // Older Chrome reports an absent CDP domain as method not found.
+        // Do not disguise transport failures or revoked ownership as no tools.
+        const unsupported=/unknown (?:domain|method|command)|(?:method|command).*not found|(?:WebMCP\.enable).*wasn't found|not supported/i.test(error?.message||'');
+        if(unsupported){
+          enabled=false;
+          return name===undefined&&active()&&!invalidated?[]:null;
+        }
+        throw error;
+      }
       async function waitUntil(condition,ms){
         const end=Date.now()+ms;
         while(active()&&!invalidated&&!condition()&&Date.now()<end){
