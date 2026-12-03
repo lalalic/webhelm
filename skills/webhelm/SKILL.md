@@ -40,7 +40,7 @@ The shell trap releases your Session even if `exec` fails. The Session's JavaScr
 - **Frames and navigation:** `goto_url(url, {wait:false})`, `list_frames()`, `js_in_frame(frameId, expression)`, `add_init_script(source)`.
 - **Tabs/media:** `new_tab`, `current_tab`, `list_tabs`, `switch_tab`, `activate_tab`, `close_tab`, `capture_screenshot`, `wait`.
 
-Helpers are asynchronous; use `await`. Obtain element references from `snapshot()` and refresh them after navigation. Open tabs with `new_tab`; switch without activation using `switch_tab`. Raw CDP is not available to Session code. `upload_file(selector, fileOrFiles, {deep:true})` supports file selection in shadow DOM when the selector identifies exactly one input. During long waits without browser operations, call `webhelm session heartbeat SESSION_ID` at least every 60 seconds.
+Helpers are asynchronous; use `await`. Obtain element references directly with `webhelm session snapshot SESSION_ID` (JSON) or `snapshot()` within a script, and refresh them after navigation. Open tabs with `new_tab`; switch without activation using `switch_tab`. Raw CDP is not available to Session code. `upload_file(selector, fileOrFiles, {deep:true})` supports file selection in shadow DOM when the selector identifies exactly one input. During long waits without browser operations, call `webhelm session heartbeat SESSION_ID` at least every 60 seconds.
 
 ## Demo recording
 
@@ -90,7 +90,15 @@ Use `--session-id` for Actions requiring a caller-owned Session, `--auto-session
 
 Preserve the existing signed-in Chrome and other agents' Sessions. Do not use `session stop --all` for routine cleanup, export authentication data, or perform unapproved external writes (messages, uploads, purchases or publication). Check the Action result and verify observable outcomes before reporting success.
 
-### Local user helpers
+### WebMCP tools
+
+Run `webhelm session tools SESSION_ID` for JSON discovery from the CLI.
+Discover tools in the current page with `await webmcp.tools()`, then invoke
+a named read-only tool with `await webmcp[tool.name](input)`. Actions use the
+same namespace under `helpers.webmcp`. An empty list means no tools were
+discovered; `null` means unavailable. Rediscover after navigation.
+
+## Local user helpers
 
 Raw CDP is not a built-in Session or Action helper. User-installed JavaScript
 modules under `~/.local/webhelm/helpers/` can export a default object with
@@ -107,3 +115,7 @@ For example a helper named `network_diagnostics` can return
 bounded request/response metadata (a draining snapshot, not a streaming subscription). No headers, request/response bodies or
 full request URLs are included. Use built-in tab allocation, navigation, file
 upload and activation for their corresponding operations.
+
+### Experimental ChatGPT identity
+
+`webhelm chatgpt identify MARKER` uses an owned temporary Session and exact structured Neo tool-call matching in bounded Recents. Use a fresh unique marker in a standalone tool call. Never assume identification if the receipt is inconclusive.

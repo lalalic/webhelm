@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { invokePlatformAction } from './platforms.mjs';
 import { validateExtensionCommand, diagnosticEvent, loadUserHelpers } from './user-helpers.mjs';
 import { observeJsonResponse, responseOptions } from './network-response.mjs';
+import { createWebMCPNamespace, listWebMCPTools, webmcpListOptions, readWebMCPTool, webmcpReadOptions } from './webmcp.mjs';
 import {createSiteKeepaliveScheduler} from './site-keepalive.mjs';
 import { PlatformQueueRegistry } from './queue-registry.mjs';
 import { idleUrlFromIdentity, sameIdleUrl, staleSession, withinDeadline, SessionDeadlineError, endedDesignSessions } from './session-lifecycle.mjs';
@@ -366,17 +367,28 @@ function makeHelpers(s){
  // already started. Keep their tab ownership until those operations settle.
  const effectHelpers=new Set(['js','goto_url','wait_for_response','new_tab','close_tab','fill_input','press_key','add_init_script','list_frames','js_in_frame',
    'click','capture_screenshot','snapshot','type_text','upload_file','switch_tab','activate_tab']);
+ const guardHelper=(helper,hasEffect)=>(...args)=>{
+   if(s.poisoned || s.closing)throw Error('Session execution expired or closing');
+   if(!hasEffect)return helper(...args);
+   s.pendingEffects++;
+   try{
+     return Promise.resolve(helper(...args)).finally(()=>{s.pendingEffects--;});
+   }catch(error){s.pendingEffects--;throw error;}
+ };
  for(const [name,helper] of Object.entries(h)){
-   if(typeof helper!=='function')continue;
-   h[name]=(...args)=>{
-     if(s.poisoned || s.closing)throw Error('Session execution expired or closing');
-     if(!effectHelpers.has(name))return helper(...args);
-     s.pendingEffects++;
-     try{
-       return Promise.resolve(helper(...args)).finally(()=>{s.pendingEffects--;});
-     }catch(error){s.pendingEffects--;throw error;}
-   };
+   if(typeof helper==='function')h[name]=guardHelper(helper,effectHelpers.has(name));
  }
+ const webmcpOperation=async(operation,options)=>{
+   const target=s.targetId;
+   const browser=await connectBrowser();
+   const owned=()=>!s.poisoned&&!s.closing&&s.targetId===target&&s.targets.has(target);
+   if(!owned())return null;
+   return operation(browser,sidFor(s,target),options,owned);
+ };
+ h.webmcp=createWebMCPNamespace({
+   list:guardHelper((options)=>webmcpOperation(listWebMCPTools,webmcpListOptions(options)),true),
+   read:guardHelper((name,input,options)=>webmcpOperation(readWebMCPTool,webmcpReadOptions(name,input,options)),true),
+ });
  Object.defineProperty(h,'target_id',{get:()=>s.targetId});
  Object.defineProperty(h,'targetId',{get:()=>s.targetId});
  return h;

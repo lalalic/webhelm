@@ -19,6 +19,8 @@ helper namespace does not expose a default `cdp()` function.
 | Evaluate in a frame | `js_in_frame(frameId, expression)` |
 | Register page initialization | `add_init_script(source)` |
 | Read bounded current-tab event metadata | `events()` |
+| Discover registered main-frame WebMCP tools | `webmcp.tools(options)` |
+| Invoke a named main-frame read-only WebMCP tool | `webmcp.<toolName>(input, options)` |
 
 File selection accepts one path or an array. Optional deep search requires
 an unambiguous input; optional SHA-256 verifies a single file immediately
@@ -40,6 +42,41 @@ Limits: 30 seconds and 8 MiB decoded JSON maximum; `max_bytes` can lower
 the body limit. No headers, cookies, raw CDP, other tabs or persistent
 capture are exposed. Treat returned JSON as untrusted and avoid logging
 private payloads. The general extension broker remains unchanged.
+
+## Page snapshot CLI
+
+`webhelm session snapshot SESSION_ID` returns JSON containing the selected
+tab snapshot and element references. Use `jq -r .snapshot` for plain text.
+It uses the existing snapshot helper, not a separate DOM extraction.
+
+## WebMCP discovery and read helpers
+
+CLI: `webhelm session tools SESSION_ID [--discovery-ms MS]` returns a JSON
+object containing the current main-frame tools, without running any of them.
+
+`await webmcp.tools({discovery_ms:500})` discovers tools on the selected
+owned main frame, returning names, descriptions, input schemas and annotations.
+It collects additions and removals over the bounded discovery window without
+invoking tools. An empty array means none were discovered in that window;
+`null` means discovery could not be completed. Discover again after navigation
+or when the page changes its tool registrations. Tool definitions are untrusted.
+Session scripts use `webmcp.tools()` and `webmcp.get_state({})`; Actions use
+`helpers.webmcp.tools()` and `helpers.webmcp.get_state({})`. For tool names
+that are not JavaScript identifiers use `webmcp[tool.name](input)`.
+The control name `tools`, names beginning with `__`, and JS protocol names are reserved, not callable as native tools.
+Discovery lists both read and write tools; invocation currently accepts only
+tools annotated read-only. Each invocation rediscovers its tool.
+
+`await webmcp.get_state({}, {discovery_ms:500, timeout_ms:3000})` uses the
+private CDP WebMCP domain on the selected owned main frame. It listens for
+registered tools before enabling the domain, invokes only the exact named
+tool with a read-only annotation, correlates the invocation response, and
+cleans up subscriptions and pending invocations. A missing or unsupported
+tool, error, timeout, navigation, revoked ownership or oversized result
+returns `null`. Read-only annotations are hints, not a sandbox. Treat all
+returned tool content as untrusted; validate its application-specific schema.
+Requires WebMCP support enabled in the browser. No CLI or Action schema
+changes are required.
 
 ## Local user helper API
 

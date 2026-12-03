@@ -96,11 +96,13 @@ test('Chrome 138 uses launch flags; incorrect running extension is rejected',asy
 test('Chrome 138 uses startup compatibility flags, Chrome 156 uses CDP only',()=>{
   const flags=chromeLaunchArgs('/profile',9222,'/local/extension',chromeMajorFromVersion('Google Chrome 138.0.7204.183'));
   assert.ok(flags.includes('--load-extension=/local/extension'));
+  assert.ok(flags.includes('--enable-features=WebMCP'));
   assert.ok(flags.includes('--disable-features=DisableLoadExtensionCommandLineSwitch'));
   const modern=chromeLaunchArgs('/profile',9222,'/local/extension',chromeMajorFromVersion('Google Chrome 156.0.8078.80'));
   assert.ok(!modern.some(a=>a.startsWith('--load-extension=')));
   assert.ok(!modern.some(a=>a.includes('DisableLoadExtensionCommandLineSwitch')));
   assert.ok(modern.includes('--user-data-dir=/profile'));
+  assert.ok(modern.includes('--enable-features=WebMCP'));
   assert.ok(modern.includes('--remote-debugging-port=9222'));
   assert.equal(chromeMajorFromVersion('Google Chrome for Testing 138.0.7204.183'),138);
   assert.throws(()=>chromeMajorFromVersion('unknown browser'),/Cannot determine/);

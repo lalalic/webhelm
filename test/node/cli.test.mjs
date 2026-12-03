@@ -95,7 +95,7 @@ test('retired migrate CLI is unavailable and absent from help',()=>{
 test('every supported CLI command has detailed side-effect-free help',()=>{
   const topics = [
     'help','setup','status','ensure','capacity','session','session start',
-    'session list','session exec','session heartbeat','session stop','design',
+    'session list','chatgpt identify','session tools','session snapshot','session exec','session heartbeat','session stop','design',
     'design start','design attach','design status','design stop','platform',
     'platform list','platform profile','platform source','platform run',
     'platform sync','platform publish',
@@ -132,4 +132,35 @@ test('help avoids setup, network and executing Actions even without a checkout',
     assert.match(response.stdout,/Usage:/);
   }
   assert.equal(existsSync(empty),false);
+});
+
+test('session tools validates arguments before IPC',()=>{
+  for(const args of [['session','tools'],['session','tools','abc','--discovery-ms','5001'],['session','tools','abc','--discovery-ms','x'],['session','tools','abc','--other']]){
+    const result=run(...args);
+    assert.equal(result.status,1);
+    assert.match(result.stderr,/usage: webhelm session tools|--discovery-ms must be/);
+  }
+});
+
+test('session snapshot validates arguments before IPC',()=>{
+  for(const args of [['session','snapshot'],['session','snapshot','abc','--other']]){
+    const result=run(...args);
+    assert.equal(result.status,1);
+    assert.match(result.stderr,/usage: webhelm session snapshot/);
+  }
+});
+
+test('chatgpt identify rejects invalid markers and extra arguments before IPC',()=>{
+  for(const args of [['chatgpt','identify'],['chatgpt','identify','short'],['chatgpt','identify','abcdefghijklmnop','--other']]){
+    const result=run(...args);
+    assert.equal(result.status,1);
+    assert.match(result.stderr,/usage: webhelm chatgpt identify/);
+  }
+});
+
+test('chatgpt identify has its own detailed help',()=>{
+  const result=run('chatgpt','identify','--help');
+  assert.equal(result.status,0);
+  assert.match(result.stdout,/first ten ordinary visible Recents/);
+  assert.match(result.stdout,/Inconclusive exits nonzero/);
 });

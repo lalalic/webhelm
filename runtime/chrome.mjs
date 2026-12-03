@@ -110,7 +110,7 @@ function chromeMajor(chromePath){
   return chromeMajorFromVersion(execFileSync(chromePath,['--version'],{encoding:'utf8',timeout:5000}).trim());
 }
 export function chromeLaunchArgs(profile,port,extensionPath,major){
-  const args=[`--user-data-dir=${profile}`,`--remote-debugging-port=${port}`];
+  const args=[`--user-data-dir=${profile}`,`--remote-debugging-port=${port}`,'--enable-features=WebMCP'];
   // Chrome 138 can load unpacked extensions with a compatibility flag.
   // Chrome 139+ must rely on Extensions.loadUnpacked through CDP instead:
   // passing --load-extension can leave a stale, non-running extension entry.

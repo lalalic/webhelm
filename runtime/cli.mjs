@@ -74,7 +74,7 @@ async function requireCliSession(sessionId) {
 async function main(args = process.argv.slice(2)) {
   const [group, command] = args;
   if (!group || ['--help', '-h', 'help'].includes(group) || has(args, '--help') || has(args, '-h') ||
-      ((group === 'session' || group === 'platform' || group === 'design' || group === 'demo') && (!command || command === 'help'))) {
+      ((group === 'session' || group === 'platform' || group === 'design' || group === 'demo' || group === 'chatgpt') && (!command || command === 'help'))) {
     const topics = group === 'help'
       ? args.slice(1).filter(item => !['--help', '-h'].includes(item))
       : ['--help', '-h'].includes(group) ? [] : args.filter(item => !['--help', '-h', 'help'].includes(item));
@@ -151,6 +151,21 @@ async function main(args = process.argv.slice(2)) {
     }
     throw Error('unknown design command: '+String(command||''));
   }
+  if (group === 'chatgpt' && command === 'identify') {
+    const id=args[2];
+    if(args.length!==3||!/^[A-Za-z0-9_-]{16,128}$/.test(id||''))
+      throw Error('usage: webhelm chatgpt identify MARKER (unique 16–128 characters)');
+    await ensureActions();
+    actionPath('chatgpt','identify');
+    const response=await request({op:'platform-run',platform:'chatgpt',action:'identify',
+      config:{id},auto_session:true,url:'https://chatgpt.com/',workspace:CLI_WORKSPACE});
+    const result=response.result;
+    if(!result?.ok)throw Error(result?.error||'ChatGPT identification failed');
+    if(result.cleanup?.release_error)throw Error('ChatGPT identity session release failed');
+    emit(result.value);
+    if(result.value?.status!=='identified')process.exitCode=1;
+    return;
+  }
   if (group === 'session') {
     if (command === 'start') return emit(await request({op:'start', workspace:CLI_WORKSPACE, url:arg(args,'--url')}));
     if (command === 'list') {
@@ -166,6 +181,31 @@ async function main(args = process.argv.slice(2)) {
       if (has(args,'--all')) return emit(await request({op:'stop-workspace',workspace:CLI_WORKSPACE}));
       await requireCliSession(args[2]);
       return emit(await request({op:'stop',session_id:args[2]}));
+    }
+    if (command === 'snapshot') {
+      const sessionId=args[2];
+      if(!sessionId||sessionId.startsWith('--')||args.length!==3)
+        throw Error('usage: webhelm session snapshot SESSION_ID');
+      await requireCliSession(sessionId);
+      const result=await request({op:'exec',session_id:sessionId,code:'await helpers.snapshot()'});
+      if(!result.ok)throw Error(result.error||'Session snapshot failed');
+      if(typeof result.value!=='string')throw Error('Session snapshot unavailable');
+      return emit({session_id:sessionId,target_id:result.target_id,snapshot:result.value});
+    }
+    if (command === 'tools') {
+      const sessionId=args[2];
+      if(!sessionId||sessionId.startsWith('--')||args.length!==3&&
+        !(args.length===5&&args[3]==='--discovery-ms'))
+        throw Error('usage: webhelm session tools SESSION_ID [--discovery-ms MS]');
+      const discovery_ms=args.length===5&&/^\d+$/.test(args[4])?Number(args[4]):args.length===3?500:NaN;
+      if(!Number.isInteger(discovery_ms)||discovery_ms<0||discovery_ms>5000)
+        throw Error('--discovery-ms must be an integer from 0 to 5000');
+      await requireCliSession(sessionId);
+      const result=await request({op:'exec',session_id:sessionId,
+        code:'await helpers.webmcp.tools('+JSON.stringify({discovery_ms})+')'});
+      if(!result.ok)throw Error(result.error||'WebMCP discovery failed');
+      if(!Array.isArray(result.value))throw Error('WebMCP discovery unavailable in this Session');
+      return emit({session_id:sessionId,target_id:result.target_id,tools:result.value});
     }
     if (command === 'exec') {
       await requireCliSession(args[2]);

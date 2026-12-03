@@ -17,6 +17,9 @@ Commands:
   webhelm capacity                         Report available browser capacity (JSON)
   webhelm session start [--url URL]        Start a persistent browser Session
   webhelm session list                    List CLI-owned Sessions
+  webhelm chatgpt identify MARKER         Resolve calling ChatGPT conversation (experimental)
+  webhelm session tools ID                Discover native WebMCP tools (JSON)
+  webhelm session snapshot ID             Capture current page snapshot (JSON)
   webhelm session exec ID [--code-file F]  Run JavaScript in a Session
   webhelm session heartbeat ID            Keep a Session alive during idle waits
   webhelm session stop ID|--all           Stop a Session or explicitly stop all CLI Sessions
@@ -189,6 +192,8 @@ Usage:
 Subcommands:
   start [--url URL]           Start a Session and receive a session_id
   list                        List active CLI-owned Sessions
+  tools ID [--discovery-ms MS] Discover current-page WebMCP tools
+  snapshot ID                 Capture current page and element references
   exec ID [--code-file FILE]  Run JavaScript in a persistent Session
   heartbeat ID                Refresh the idle timer for a Session
   stop ID                     Stop one Session and release its tab
@@ -228,6 +233,53 @@ Does not create a Session.
 
 Example:
   webhelm session list`,
+  chatgpt: `webhelm chatgpt — ChatGPT convenience commands
+
+Usage:
+  webhelm chatgpt identify MARKER
+
+Read-only caller identification using a unique tool-call marker.
+Run webhelm chatgpt identify --help for details.`,
+  'chatgpt identify': `webhelm chatgpt identify — identify a conversation from a tool-call marker
+
+Usage:
+  webhelm chatgpt identify MARKER
+
+MARKER must be a fresh unique 16–128 character token (letters, digits,
+hyphens or underscores). Use the exact standalone command in a Neo shell
+tool call. Opens an owned temporary Session, examines recent conversation
+records for the exact structured call and releases the Session.
+Returns only identity evidence (JSON). Inconclusive exits nonzero.
+Experimental: current coverage is the first ten ordinary visible Recents
+rows; no guarantee that an in-flight call has been persisted.`,
+  'session snapshot': `webhelm session snapshot — inspect the current page
+
+Usage:
+  webhelm session snapshot SESSION_ID
+
+Runs the existing snapshot helper on the selected tab of a CLI-owned Session.
+Returns JSON with session_id, target_id and snapshot text, including element
+references. Refresh references after navigation or another snapshot. Does not
+navigate or click.
+
+Example:
+  webhelm session snapshot SESSION_ID | jq -r '.snapshot'`,
+  'session tools': `webhelm session tools — discover native WebMCP tools
+
+Usage:
+  webhelm session tools SESSION_ID [--discovery-ms MS]
+
+Options:
+  --discovery-ms MS   Discovery window (0–5000 ms; default 500)
+
+Lists tools registered in the selected main frame of an existing CLI-owned
+Session. Does not navigate or invoke tools. Output: JSON with session_id,
+target_id and tools (names, descriptions, input schemas and annotations).
+An empty tools array means no tools were discovered. Unavailable discovery
+exits nonzero.
+
+Example:
+  webhelm session tools SESSION_ID --discovery-ms 2000`,
   'session exec': `webhelm session exec — run JavaScript in an existing Session
 
 Usage:
@@ -399,7 +451,7 @@ Example:
 export const helpTopics = Object.freeze(Object.keys(sections).filter(Boolean));
 export function cliHelp(topics=[]) {
   const parts = topics.filter(Boolean);
-  const key = parts.length>1 && ['session','platform','design'].includes(parts[0])
+  const key = parts.length>1 && ['session','platform','design','chatgpt'].includes(parts[0])
     ? parts.slice(0,2).join(' ') : (parts[0] || '');
   if (!Object.hasOwn(sections,key)) throw Error(`unknown help topic: ${parts.join(' ')}`);
   return sections[key];
