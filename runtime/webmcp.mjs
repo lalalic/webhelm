@@ -1,4 +1,4 @@
-// One-shot WebMCP discovery and read on the owned main frame. Keep CDP private to Runtime.
+// One-shot WebMCP discovery and invocation on the owned main frame. Keep CDP private to Runtime.
 // Tool output is untrusted data; consumers must validate their own schemas.
 const locks = new WeakMap();
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -122,9 +122,9 @@ async function withWebMCP(browser, sessionId, {name,input,discovery_ms,timeout_m
         if(Buffer.byteLength(serialized)>MAX_OUTPUT)return null;
         return JSON.parse(serialized);
       }
-      // A readOnly annotation is a provider hint, not a security guarantee.
-      // Only a specifically requested, registered read tool may be invoked.
-      if(!active()||invalidated||tools.get(name)?.annotations?.readOnly!==true)return null;
+      // Invoke only the explicitly named, currently registered main-frame tool.
+      // Annotations describe effects; the caller authorizes any mutation.
+      if(!active()||invalidated||!tools.has(name))return null;
       ({invocationId}=await browser.send('WebMCP.invokeTool',{frameId,toolName:name,input},sessionId));
       if(typeof invocationId!=='string')return null;
       await waitUntil(()=>responses.has(invocationId),timeout_ms);

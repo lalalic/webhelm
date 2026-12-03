@@ -45,6 +45,10 @@ try{
         name:'get_state',description:'Read state',inputSchema:{type:'object',properties:{}},
         annotations:{readOnlyHint:true},execute:()=>({content:[{type:'text',text:JSON.stringify({conversationId:'test-id'})}]})
       });
+      document.modelContext.registerTool({
+        name:'set_state',description:'Change button',inputSchema:{type:'object',properties:{text:{type:'string'}},required:['text']},
+        execute:({text})=>{document.querySelector('button').textContent=text;return {content:[{type:'text',text:'updated'}]};}
+      });
     </script>`);
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -52,7 +56,7 @@ try{
   session=(await handle({op:'start',url:origin+'/page'})).session_id;
   const discovered=await handle({op:'exec',session_id:session,code:'await (async()=>{await wait_for_load(); return webmcp.tools({discovery_ms:500})})()'});
   assert.equal(discovered.ok,true,JSON.stringify(discovered));
-  assert.equal(discovered.value.length,1);
+  assert.equal(discovered.value.length,2);
   assert.equal(discovered.value[0].name,'get_state');
   assert.equal(discovered.value[0].annotations.readOnly,true);
   assert.deepEqual(discovered.value[0].inputSchema,{type:'object',properties:{}});
@@ -79,6 +83,11 @@ try{
   assert.equal(r.ok,true,JSON.stringify(r));
   console.log(JSON.stringify({output:r.value}));
   assert.deepEqual(r.value,{content:[{type:'text',text:JSON.stringify({conversationId:'test-id'})}]});
+  const write=await handle({op:'exec',session_id:session,code:'await webmcp.set_state({text:"Native write verified"})'});
+  assert.equal(write.ok,true,JSON.stringify(write));
+  assert.deepEqual(write.value,{content:[{type:'text',text:'updated'}]});
+  const button=await handle({op:'exec',session_id:session,code:'await js("document.querySelector(\'button\').textContent")'});
+  assert.equal(button.value,'Native write verified');
   const missing=await handle({op:'exec',session_id:session,code:'await helpers.webmcp.missing({}, {discovery_ms:50})'});
   assert.equal(missing.ok,true,JSON.stringify(missing));assert.equal(missing.value,null);
   console.log('Real Chrome: WebMCP discovery/invocation and absent-tool fallback passed.');

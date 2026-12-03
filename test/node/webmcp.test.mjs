@@ -39,8 +39,8 @@ test('WebMCP read correlates current main frame, owned CDP session and invocatio
   assert.deepEqual(f.calls[2].params,{frameId:'main',toolName:'get_state',input:{}});
   assert.ok(f.calls.every(x=>x.owner==='owned'));assert.equal(f.remaining(),0);
 });
-test('missing, subframe, non-readonly and unsupported tools never invoke',async()=>{
-  for(const settings of [{registrations:[]},{registrations:[tool('subframe')]},{registrations:[tool('main',false)]},{enableError:true}]){
+test('missing, subframe and unsupported tools never invoke',async()=>{
+  for(const settings of [{registrations:[]},{registrations:[tool('subframe')]},{enableError:true}]){
     const f=fixture(settings);
     assert.equal(await readWebMCPTool(f.browser,'owned',opts,()=>true),null);
     assert.ok(!f.calls.some(x=>x.method==='WebMCP.invokeTool'));assert.equal(f.remaining(),0);
@@ -116,4 +116,12 @@ test('WebMCP namespace discovers tools and dispatches arbitrary names without ex
   assert.equal(webmcp.__list,undefined);
   assert.deepEqual(calls,[['list',{discovery_ms:10}],['read','get-state',{id:1},{}],['read','get_state',{}, {timeout_ms:10}]]);
   assert.equal(await Promise.resolve(webmcp),webmcp);
+});
+
+test('explicit invocation accepts registered write and unannotated tools',async()=>{
+  for(const registration of [tool('main',false),{name:'get_state',frameId:'main'}]){
+    const f=fixture({registrations:[registration]});
+    assert.deepEqual(await readWebMCPTool(f.browser,'owned',opts,()=>true),{conversationId:'id'});
+    assert.equal(f.calls.filter(x=>x.method==='WebMCP.invokeTool').length,1);
+  }
 });
