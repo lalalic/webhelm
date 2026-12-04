@@ -46,6 +46,27 @@ export function publicPackSources(root=defaultPublicRoot()){
  }
  return out;
 }
+export function removePublicPack(name,{root=defaultPublicRoot()}={}){
+ if(!NAME.test(name))throw Error('Invalid npm package identity');
+ const pack=publicPackSources(root).find(p=>p.slug===name);
+ if(!pack)return {slug:name,removed:false};
+ const link=path.join(root,key(name),'current');
+ if(!fs.lstatSync(link).isSymbolicLink())throw Error('Invalid public pack link');
+ fs.unlinkSync(link);
+ return {slug:name,version:pack.version,removed:true};
+}
+export function installedPublicCatalog(root=defaultPublicRoot()){
+ return publicPackSources(root).map(({dir,...p})=>({...p,installedVersion:p.version,update:false}));
+}
+function sameFiles(a,b){
+ const files=dir=>fs.readdirSync(dir,{withFileTypes:true}).flatMap(d=>{
+  if(d.isDirectory())return files(path.join(dir,d.name)).map(x=>path.join(d.name,x));
+  if(!d.isFile())throw Error('Unsafe cached public pack entry');
+  return [d.name];
+ }).sort();
+ const aa=files(a),bb=files(b);
+ return JSON.stringify(aa)===JSON.stringify(bb)&&aa.every(f=>fs.readFileSync(path.join(a,f)).equals(fs.readFileSync(path.join(b,f))));
+}
 export async function listPublicCatalog(options={}){
  const installed=new Map(publicPackSources(options.root).map(p=>[p.slug,p.version]));
  const opts={...options,signal:options.signal||AbortSignal.timeout(18000)};
@@ -109,8 +130,9 @@ export async function installPublicPack(name,version,options={}){
     if(!/^[a-z0-9][a-z0-9_-]*$/i.test(action)||typeof rel!=='string'||!/^actions\/[\w-]+\.mjs$/.test(rel)||!fs.existsSync(path.join(dir,rel))||!Number.isSafeInteger(credits)||credits<0||credits>100000)throw Error('Invalid public action definition');
    }
   }
-  if(fs.existsSync(target))throw Error('Public pack version already exists');
-  fs.renameSync(tmp,target);
+  if(fs.existsSync(target)){
+   if(!sameFiles(tmp,target))throw Error('Cached public pack differs from verified npm download');
+  }else fs.renameSync(tmp,target);
   const link=path.join(base,'current.tmp-'+process.pid);fs.rmSync(link,{force:true});fs.symlinkSync(target,link);fs.renameSync(link,path.join(base,'current'));
   return {slug:name,version,path:target};
  }finally{fs.rmSync(tmp,{recursive:true,force:true})}

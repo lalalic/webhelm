@@ -4,7 +4,32 @@ import {usageSeries} from "./usage.mjs";
 localizePage();
 const $=id=>document.getElementById(id);
 let items=[],packs=[],selectedTag="",busy=false,billingEnabled=false,balanceLoaded=false,pendingTopups=false,lastReceiptCheck=0,statsLoaded=false,statsEnabled=false;
-const expanded=new Set();
+let openedPlatform=null;
+const CACHE_KEY="advance.cache.v1";
+let catalogLoaded=false,catalogFresh=false,cacheShown=false,operation="";
+async function readCache(){
+ try{
+  const data=(await chrome.storage.local.get(CACHE_KEY))[CACHE_KEY];
+  if(!data||!Number.isFinite(data.savedAt))return;
+  if(Array.isArray(data.catalog?.items)&&Array.isArray(data.catalog?.packs)){
+   applyCatalog(data.catalog);cacheShown=true;catalogFresh=false;
+  }
+  if(Number.isSafeInteger(data.wallet?.balance))renderWallet(data.wallet,false);
+ }catch{/* A cache miss must not block the page. */}
+}
+async function saveCache(patch){
+ try{
+  const prior=(await chrome.storage.local.get(CACHE_KEY))[CACHE_KEY]||{};
+  await chrome.storage.local.set({[CACHE_KEY]:{...prior,...patch,savedAt:Date.now()}});
+ }catch{/* Cache quota or storage errors are nonfatal. */}
+}
+function syncLoading(){
+ const label=$("loading-state");label.hidden=!busy&&!cacheShown;
+ $("loading-spinner").hidden=!busy;
+ $("loading-text").textContent=busy?(operation||t("loading","Loading…")):t("cached_data","Cached data · refresh to verify");
+ $("actions-panel").setAttribute("aria-busy",String(busy));
+ $("usage-panel").setAttribute("aria-busy",String(busy));
+}
 async function rpc(method,args={}){const r=await chrome.runtime.sendMessage({method,args});if(!r?.ok)throw Error(r?.error?.message||t("runtime_unavailable","Local Runtime unavailable"));return r.result}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function request(action,args={}){
@@ -22,19 +47,26 @@ async function request(action,args={}){
  throw Error(t("request_unconfirmed","Request still unconfirmed. Refresh to inspect before retrying."));
 }
 async function refresh(){
+ catalogFresh=false;cacheShown=catalogLoaded;
  const data=await request("actions-catalog");
+ applyCatalog(data);
+ catalogFresh=true;cacheShown=false;
+ await saveCache({catalog:{items,packs,errors:[],registryErrors:[]}});
+ render();
+}
+function applyCatalog(data){
  if(!Array.isArray(data?.items))throw Error(t("catalog_unavailable","Local catalog did not respond"));
- items=data.items;packs=Array.isArray(data.packs)?data.packs:[];
+ items=data.items;packs=Array.isArray(data.packs)?data.packs:[];catalogLoaded=true;
  const sources=["Official","Public","Local","Override"];
- const tags=[...sources,...[...new Set([...items.flatMap(x=>x.tags),...packs.flatMap(x=>x.tags),...items.filter(x=>x.blocked).map(x=>x.source)])].filter(t=>!sources.includes(t)).sort((a,b)=>a.localeCompare(b))];
+ const tags=[...sources,...[...new Set([...items.flatMap(x=>[...x.tags,...(x.platformTags||[])]),...packs.flatMap(x=>[...x.tags,...Object.values(x.platformCatalog||{}).flatMap(m=>[...m.tags,...m.actions.flatMap(a=>a.tags)])]),...items.filter(x=>x.blocked).map(x=>x.source)])].filter(t=>!sources.includes(t)).sort((a,b)=>a.localeCompare(b))];
  if(selectedTag&&!tags.includes(selectedTag))selectedTag="";
  renderTabs(tags);
  const messages=[...(data.errors||[]).map(e=>[e.platform,e.action,e.error].filter(Boolean).join(" · ")),...(data.registryErrors||[]).map(e=>t("registry_error","Registry: $1",[e.pack,e.error].filter(Boolean).join(" · ")))];
  $("status").textContent=messages.join("\n");
 }
-async function work(fn){
- if(busy)return;busy=true;syncButtons();render();
- try{await fn()}catch(e){$("status").textContent=localizeError(e.message)}finally{busy=false;syncButtons();render()}
+async function work(fn,label=""){
+ if(busy)return;busy=true;operation=label;syncButtons();render();
+ try{await fn()}catch(e){$("status").textContent=localizeError(e.message)}finally{busy=false;operation="";syncButtons();render()}
 }
 function node(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e}
 function renderTabs(tags){
@@ -45,59 +77,89 @@ function renderTabs(tags){
   button.onclick=()=>{selectedTag=tag;for(const b of nav.querySelectorAll("button"))b.setAttribute("aria-pressed",String(b.dataset.tag===tag));render()};nav.append(button);
  }
 }
+function platformMetadata(p,platform){return p.platformCatalog?.[platform]}
+function allPlatformTags(p,platform){const m=platformMetadata(p,platform);return [...p.tags,...(m?.tags||[]),...(m?.actions||[]).flatMap(a=>a.tags)]}
+function actionTags(a){return [...a.tags,...(a.platformTags||[])]}
+function showPlatform(platform){
+ openedPlatform=platform;
+ const meta=packs.find(p=>p.registry==="Official"&&p.platforms.includes(platform))?.platformCatalog?.[platform];
+ const actual=items.filter(a=>a.platform===platform);
+ const names=new Set(actual.map(a=>a.name));
+ const previews=(meta?.actions||[]).filter(a=>!names.has(a.name)).map(a=>({...a,platform,source:"Official",preview:true}));
+ $("platform-dialog-title").textContent=actual[0]?.platformName||meta?.title||platform;
+ const list=$("platform-dialog-actions");list.replaceChildren();
+ for(const a of [...actual,...previews]){
+  const row=node("div",undefined,"action-row"),line=node("div",undefined,"action-line");
+  line.append(node("strong",a.title),node("span",a.blocked?t("blocked","Blocked"):a.credits===0?t("free","Free"):t("credit_amount","$1 credits",a.credits),"cost"));
+  row.append(line,node("p",sourceLabel(a.source||"Local")+(a.preview?" · "+t("available_install","Available to install"):""),"source"));
+  if(a.description)row.append(node("p",a.description));
+  const tags=node("div",undefined,"card-tags");for(const tag of a.tags.slice(0,3))tags.append(node("span",tag));row.append(tags);
+  if(!a.blocked&&!a.preview){
+   const command="webhelm platform run "+a.platform+" "+a.name+" --auto-session";
+   const button=node("button",t("copy_command","Copy command"));button.onclick=async()=>{try{await navigator.clipboard.writeText(command);button.textContent=t("copied","Copied")}catch{$("status").textContent=t("clipboard_unavailable","Clipboard unavailable")}};button.title=command;row.append(button);
+  }
+  list.append(row);
+ }
+ if(!list.children.length)list.append(node("p",t("no_action_preview","Action preview unavailable. Install the platform to view its Actions."),"empty"));
+ if(!$("platform-dialog").open)$("platform-dialog").showModal();
+}
+$("close-platform-dialog").onclick=()=>$("platform-dialog").close();
+$("platform-dialog").addEventListener("close",()=>{openedPlatform=null});
 function render(){
  const q=$("search").value.trim().toLowerCase(),groups=new Map(),all=new Set([...items.map(a=>a.platform),...packs.flatMap(p=>p.platforms)]);
  const group=platform=>{if(!groups.has(platform))groups.set(platform,{actions:[],packs:[]});return groups.get(platform)};
  for(const a of items){
-  if((!q||[a.title,a.name,a.platform,a.platformName,a.description,...a.tags].join(" ").toLowerCase().includes(q))&&(!selectedTag||(a.tags.includes(selectedTag)||a.source===selectedTag)))group(a.platform).actions.push(a);
+  if((!q||[a.title,a.name,a.platform,a.platformName,a.description,...actionTags(a)].join(" ").toLowerCase().includes(q))&&(!selectedTag||(actionTags(a).includes(selectedTag)||a.source===selectedTag)))group(a.platform).actions.push(a);
  }
  for(const p of packs)for(const platform of p.platforms){
-  const match=(!q||[platform,p.title,p.description,...p.tags].join(" ").toLowerCase().includes(q))&&(!selectedTag||(p.tags.includes(selectedTag)||p.registry===selectedTag));
+  const m=platformMetadata(p,platform);const tags=allPlatformTags(p,platform);const match=(!q||[platform,p.title,p.description,m?.title,...tags,...(m?.actions||[]).map(a=>a.title)].join(" ").toLowerCase().includes(q))&&(!selectedTag||(tags.includes(selectedTag)||p.registry===selectedTag));
   if(match||groups.has(platform)&&!["Official","Public","Local","Override","Conflict"].includes(selectedTag))group(platform).packs.push(p);
  }
- $("count").textContent=t("platform_count","$1 of $2 platforms",groups.size,all.size);
+ $("count").textContent=catalogLoaded?t("platform_count","$1 of $2 platforms",groups.size,all.size):busy?t("loading_platforms","Loading installed platforms…"):t("catalog_unavailable","Local catalog did not respond");
  const results=$("results");results.replaceChildren();
- const title=([platform,g])=>g.actions[0]?.platformName||items.find(a=>a.platform===platform)?.platformName||(g.packs[0]?.platforms.length===1?g.packs[0].title:platform)||platform;
+ const title=([platform,g])=>g.actions[0]?.platformName||items.find(a=>a.platform===platform)?.platformName||(g.packs[0]?.platformCatalog?.[platform]?.title)||(g.packs[0]?.platforms.length===1?g.packs[0].title:platform)||platform;
  for(const [platform,g] of [...groups.entries()].sort((a,b)=>title(a).localeCompare(title(b)))){
   const {actions,packs:offers}=g,article=node("article",undefined,"platform-card");article.dataset.platform=platform;
   const name=title([platform,g]),head=node("div",undefined,"platform-head"),mark=node("div",name.slice(0,2).toUpperCase(),"platform-mark");mark.setAttribute("aria-hidden","true");
   const heading=node("div",undefined,"platform-heading");heading.append(node("h2",name),node("p",actions.length?(actions.length===1?t("one_action","$1 action",actions.length):t("action_count","$1 actions",actions.length)):t("available_install","Available to install")));
   head.append(mark,heading);article.append(head);
-  const tags=[...new Set([...actions.flatMap(a=>a.tags),...offers.flatMap(p=>p.tags)])].sort();
+  head.tabIndex=0;head.setAttribute("role","button");head.setAttribute("aria-haspopup","dialog");
+  head.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();showPlatform(platform)}};
+  article.onclick=e=>{if(!e.target.closest("button"))showPlatform(platform)};
+  const tags=[...new Set([...offers.flatMap(p=>platformMetadata(p,platform)?.tags||p.tags),...actions.flatMap(a=>a.platformTags||[]),...actions.flatMap(a=>a.tags)])].slice(0,3);
   if(tags.length){const row=node("div",undefined,"card-tags");for(const tag of tags)row.append(node("span",sourceLabel(tag)));article.append(row)}
   if(actions.some(a=>a.source==="Local"||a.source==="Override"))article.append(node("p",t("local_custom","Local customization"),"platform-note"));
   for(const p of offers){
    const row=node("div",undefined,"pack-row"),label=node("span",sourceLabel(p.registry)+" · "+p.title+" · "+(p.registry==="Official"?(p.installedVersion||p.version).slice(0,8):"v"+(p.installedVersion||p.version)));
    row.append(label);
-   const button=node("button",p.update?t("update","Update"):p.installedVersion?t("installed","Installed"):t("install","Install"));
-   button.dataset.pack=p.slug;button.dataset.registry=p.registry;button.disabled=busy||!!p.installedVersion&&!p.update;
-   button.onclick=()=>{if(p.registry==="Public"&&!confirm(t("confirm_third_party","Install third-party npm code $1? Actions run with local Runtime permissions. Only install packages you trust.",p.slug)))return;return work(async()=>{$("status").textContent=t("downloading","Verifying and downloading $1…",p.slug);await request("pack-install",{slug:p.slug,version:p.version,registry:p.registry});await refresh()})};
+   const installed=p.registry==="Official"&&Array.isArray(p.enabledPlatforms)?p.enabledPlatforms.includes(platform):!!p.installedVersion;
+   const button=node("button",installed?t("remove_pack","Remove"):t("install","Install"));
+   button.dataset.pack=p.slug;button.dataset.registry=p.registry;button.dataset.packPlatform=platform;button.disabled=busy||!catalogFresh;
+   if(installed)button.classList.add("remove-pack");
+   button.onclick=()=>{
+    if(installed&&!confirm(p.registry==="Official"?t("confirm_remove_platform","Remove downloaded Actions for $1? Local custom Actions will remain.",name):t("confirm_remove_pack","Remove $1 and all its downloaded platforms? Local custom Actions will remain.",p.title)))return;
+    if(!installed&&p.registry==="Public"&&!confirm(t("confirm_third_party","Install third-party npm code $1? Actions run with local Runtime permissions. Only install packages you trust.",p.slug)))return;
+    return work(async()=>{
+     catalogFresh=false;cacheShown=catalogLoaded;
+     await request(installed?"pack-remove":"pack-install",{slug:p.slug,version:p.version,registry:p.registry,...(p.registry==="Official"?{platform}:{})});
+     await refresh();
+    },installed?t("removing_pack","Removing $1…",p.slug):t("downloading","Verifying and downloading $1…",p.slug));
+   };
    row.append(button);article.append(row);
-  }
-  if(actions.length){
-   const details=node("details");details.open=expanded.has(platform);details.ontoggle=()=>{if(details.open)expanded.add(platform);else expanded.delete(platform)};
-   details.append(node("summary",t("view_actions","View actions")));
-   const list=node("div",undefined,"action-list");
-   for(const a of actions){
-    const row=node("div",undefined,"action-row"),line=node("div",undefined,"action-line");line.append(node("strong",a.title),node("span",a.blocked?t("blocked","Blocked"):a.credits===0?t("free","Free"):t("credit_amount","$1 credits",a.credits),"cost"));row.append(line,node("p",sourceLabel(a.source||"Local"),"source"));
-    if(a.description)row.append(node("p",a.description));
-    if(a.blocked){list.append(row);continue}
-    const command="webhelm platform run "+a.platform+" "+a.name+" --auto-session";
-    const button=node("button",t("copy_command","Copy command"));button.onclick=async()=>{try{await navigator.clipboard.writeText(command);button.textContent=t("copied","Copied")}catch{$("status").textContent=t("clipboard_unavailable","Clipboard unavailable")}};button.title=command;row.append(button);list.append(row);
-   }
-   details.append(list);article.append(details);
   }
   results.append(article);
  }
- if(!groups.size)results.append(node("p",all.size?t("no_matches","No matching platforms."):t("no_platforms","No platforms found."),"empty"));
+ if(openedPlatform&&$("platform-dialog").open)showPlatform(openedPlatform);
+ if(catalogLoaded&&!groups.size)results.append(node("p",all.size?t("no_matches","No matching platforms."):t("no_platforms","No platforms found."),"empty"));
 }
 function syncButtons(){
+ syncLoading();
  $("stats-consent").disabled=busy||!statsLoaded;
  $("reload").disabled=busy;$("usage-refresh").disabled=busy;$("topup").disabled=busy||!billingEnabled||!balanceLoaded;
 }
-function renderWallet(data){
+function renderWallet(data,fresh=true){
  if(!Number.isSafeInteger(data?.balance))throw Error(t("balance_unavailable","Local balance unavailable"));
- balanceLoaded=true;pendingTopups=Array.isArray(data.pending)&&data.pending.length>0;
+ balanceLoaded=fresh;pendingTopups=fresh&&Array.isArray(data.pending)&&data.pending.length>0;
  $("balance").textContent=String(data.balance);
  const series=usageSeries(data.usage||[]),max=Math.max(1,...series.map(r=>r.credits));
  $("usage-credits").textContent=String(series.reduce((n,r)=>n+r.credits,0));
@@ -120,8 +182,10 @@ function renderWallet(data){
  $("usage-empty").hidden=!!data.history?.length;
 }
 async function refreshWallet(claim=false){
+ balanceLoaded=false;
  let data=await request("credits-status");renderWallet(data);
  if(claim&&data.pending?.length){lastReceiptCheck=Date.now();try{data=await request("credits-refresh");renderWallet(data)}catch(e){$("status").textContent=t("receipt_check","Receipt check: $1",localizeError(e.message))}}
+ await saveCache({wallet:{balance:data.balance,usage:data.usage||[],history:(data.history||[]).map(({platform,action,finished_at,created_at,state,credits})=>({platform,action,finished_at,created_at,state,credits}))}});
 }
 async function refreshStats(){
  const data=await request("stats-status");statsEnabled=data.enabled===true;statsLoaded=true;$("stats-consent").checked=statsEnabled;
@@ -147,10 +211,11 @@ function checkReturned(){if(document.visibilityState==="visible"&&!busy&&(Date.n
 document.addEventListener("visibilitychange",checkReturned);window.addEventListener("focus",checkReturned);
 setInterval(()=>{if(pendingTopups&&document.visibilityState==="visible"&&!busy&&Date.now()-lastReceiptCheck>=30000)checkReturned()},30000);
 work(async()=>{
+ await readCache();render();syncLoading();
  const errors=[];
- try{await refreshWallet(true)}catch(e){errors.push(t("credits_error","Credits: $1",localizeError(e.message)))}
  const health=api("health").then(h=>{billingEnabled=h.billingEnabled===true}).catch(()=>{});
  try{await refresh()}catch(e){errors.push(t("actions_error","Actions: $1",localizeError(e.message)))}
+ try{await refreshWallet(true)}catch(e){errors.push(t("credits_error","Credits: $1",localizeError(e.message)))}
  try{await refreshStats()}catch(e){errors.push(t("stats_error","Statistics: $1",localizeError(e.message)))}
  await health;lastReceiptCheck=Date.now();
  if(errors.length)$("status").textContent=[...errors,$("status").textContent].filter(Boolean).join("\n");

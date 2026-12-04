@@ -339,34 +339,49 @@ actions:
     await evaluate(menuSid,"document.querySelector('a[href=\"actions.html\"]').click()");
     const catalog=await waitFor(async()=>(await cdp('Target.getTargets')).targetInfos.find(t=>t.type==='page'&&t.url===`chrome-extension://${EXTENSION_ID}/actions.html`),'catalog opened');
     const catalogSid=await attach(catalog.targetId);
-    try{await waitFor(()=>evaluate(catalogSid,"document.querySelectorAll('#results .action-row').length===7 && !document.getElementById('reload').disabled"),'grouped installed platforms',250)}
+    await waitFor(()=>evaluate(catalogSid,"document.querySelectorAll('#results .platform-card').length>=2 && !document.getElementById('loading-state').hidden && !document.getElementById('loading-spinner').hidden"),'cached catalog visible while refreshing',100);
+    console.log('ADVANCE CACHE PASS: previous catalog rendered while loading, before live refresh finished.');
+
+    try{await waitFor(()=>evaluate(catalogSid,"document.querySelectorAll('#results .platform-card').length>=2 && !document.getElementById('reload').disabled"),'grouped installed platforms',250)}
     catch(e){console.error('Advance state:',await evaluate(catalogSid,"({count:document.getElementById('count')?.textContent,status:document.getElementById('status')?.textContent,busy:document.getElementById('reload')?.disabled,rows:document.querySelectorAll('.action-row').length})"));throw e}
-    const state=()=>evaluate(catalogSid,"({cards:document.querySelectorAll('#results .platform-card').length,rows:document.querySelectorAll('#results .action-row').length})");
+    const state=()=>evaluate(catalogSid,"document.querySelectorAll('#results .platform-card').length");
     const tag=value=>evaluate(catalogSid,`(()=>{const b=[...document.querySelectorAll('#tags button')].find(b=>b.dataset.tag===${JSON.stringify(value)});if(!b)throw Error('missing tag');b.click();return b.getAttribute('aria-pressed')})()`);
     const search=value=>evaluate(catalogSid,`(()=>{const e=document.getElementById('search');e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('input',{bubbles:true}))})()`);
-    assert.ok((await state()).cards>=2);assert.equal((await state()).rows,7);
-    assert.equal(await evaluate(catalogSid,"document.querySelector('[data-platform=e2e-platform] .action-row')!==null"),true);
+    const openCard=platform=>evaluate(catalogSid,`document.querySelector(${JSON.stringify('[data-platform='+platform+'] .platform-head')}).click()`);
+    const closeCard=()=>evaluate(catalogSid,"document.getElementById('close-platform-dialog').click()");
+    const modalText=()=>evaluate(catalogSid,"document.getElementById('platform-dialog-actions').innerText");
+    assert.ok(await state()>=2);
+    assert.deepEqual(await evaluate(catalogSid,"[...document.querySelectorAll('#tags button')].slice(0,5).map(e=>e.dataset.tag)"),['','Official','Public','Local','Override']);
+    assert.equal(await evaluate(catalogSid,"document.querySelectorAll('#results .action-row').length"),0);
     assert.equal(await tag('automation'),'true');
-    assert.deepEqual(await state(),{cards:1,rows:1});
-    await evaluate(catalogSid,"document.querySelector('.platform-card summary').click()");
-    assert.match(await evaluate(catalogSid,"document.getElementById('results').innerText"),/Three credits/);
+    assert.equal(await state(),1);
+    await openCard('e2e-platform');
+    assert.equal(await evaluate(catalogSid,"document.getElementById('platform-dialog').open"),true);
+    assert.match(await modalText(),/Three credits/);
+    assert.match(await modalText(),/7 credits/);
+    assert.ok(await evaluate(catalogSid,"[...document.querySelectorAll('#platform-dialog .card-tags')].every(e=>e.children.length<=3)"));
+    await closeCard();
     assert.equal(await tag('browser'),'true');
-    assert.deepEqual(await state(),{cards:1,rows:5});
-    await search('seven');assert.deepEqual(await state(),{cards:1,rows:1});
-    await evaluate(catalogSid,"document.querySelector('.platform-card details').open=true");
-    assert.match(await evaluate(catalogSid,"document.getElementById('results').innerText"),/7 credits/);
-    await search('not-a-real-platform');assert.deepEqual(await state(),{cards:0,rows:0});
+    assert.equal(await state(),1);
+    await search('seven');assert.equal(await state(),1);
+    await search('not-a-real-platform');assert.equal(await state(),0);
     await search('');await tag('');
-    assert.ok((await state()).cards>=2);assert.equal((await state()).rows,7);
+    assert.ok(await state()>=2);
     // Run the real official GitHub install when the public distribution is
     // available. A separate explicit local-only flag is used for offline
     // local-credit/UI regressions; never misreport it as official acceptance.
     if(process.env.WEBHELM_LOCAL_REGISTRY_ONLY!=='1'){
       await tag('Official');
-      assert.equal(await evaluate(catalogSid,"document.querySelector('[data-pack=webhelm-actions][data-registry=Official]')?.textContent"),'Install');
-      await evaluate(catalogSid,"document.querySelector('[data-pack=webhelm-actions][data-registry=Official]').click()");
-      await waitFor(()=>evaluate(catalogSid,"document.querySelector('[data-pack=webhelm-actions][data-registry=Official]')?.textContent==='Installed' && document.querySelector('[data-platform=capcut] .source')?.textContent==='Official'"),'actual official GitHub commit installed',600);
+      const packButton=p=>"[data-pack=webhelm-actions][data-registry=Official][data-pack-platform="+p+"]";
+      const buttonText=p=>evaluate(catalogSid,`document.querySelector(${JSON.stringify(packButton(p))})?.textContent`);
+      const clickPack=p=>evaluate(catalogSid,`document.querySelector(${JSON.stringify(packButton(p))}).click()`);
+      const waitPack=async(p,label,why)=>waitFor(async()=>await buttonText(p)===label&&await evaluate(catalogSid,"!document.getElementById('reload').disabled"),why,600);
+      assert.equal(await buttonText('capcut'),'Install');
+      await clickPack('capcut');await waitPack('capcut','Remove','install only capcut');
+      assert.equal(await buttonText('youtube'),'Install');
+      assert.equal(await evaluate(catalogSid,"document.getElementById('platform-dialog').open"),false);
       assert.ok(fs.existsSync(path.join(env.WEBHELM_PACKS_HOME,'webhelm-actions','current','manifest.json')));
+      await clickPack('youtube');await waitPack('youtube','Remove','enable youtube using existing verified download');
       // The official read-only YouTube inspector safely reports blocked/login
       // in a fresh unauthenticated profile. Never upload or publish content.
       const runInspect=()=>request({op:'platform-run',platform:'youtube',action:'inspect',auto_session:true,url:'https://studio.youtube.com/',config:{}});
@@ -378,19 +393,30 @@ actions:
       fs.writeFileSync(path.join(custom,'actions','extra.mjs'),"export default async()=>({source:'local-extra'})");
       assert.equal((await runInspect()).result.value.source,'local-override');
       await tag('');await evaluate(catalogSid,"document.getElementById('reload').click()");
-      await waitFor(()=>evaluate(catalogSid,"[...document.querySelectorAll('[data-platform=youtube] .source')].map(e=>e.textContent).includes('Override')"),'override source shown',250);
+      await waitFor(()=>evaluate(catalogSid,"!document.getElementById('reload').disabled"),'override refresh finished',250);
+      await openCard('youtube');assert.match(await modalText(),/Override/);await closeCard();
       assert.equal(await evaluate(catalogSid,"document.querySelectorAll('[data-platform=youtube]').length"),1);
       fs.writeFileSync(path.join(custom,'manifest.yaml'),'platform: youtube\nactions:\n  extra: actions/extra.mjs\n');
       const restored=await runInspect();assert.equal(restored.result.ok,true);assert.ok(restored.result.value.status);
       await evaluate(catalogSid,"document.getElementById('reload').click()");
-      await waitFor(()=>evaluate(catalogSid,"[...document.querySelectorAll('[data-platform=youtube] .source')].map(e=>e.textContent).includes('Official')"),'official fallback shown',250);
-      console.log('OFFICIAL GITHUB PASS: actual download, read-only browser execution, local override and fallback.');
+      await waitFor(()=>evaluate(catalogSid,"!document.getElementById('reload').disabled"),'fallback refresh finished',250);
+      await openCard('youtube');assert.match(await modalText(),/Official/);await closeCard();
+      await waitFor(()=>evaluate(catalogSid,"!document.getElementById('reload').disabled"),'catalog refresh finished',250);
+      await evaluate(catalogSid,"window.confirm=()=>true");
+      await clickPack('youtube');await waitPack('youtube','Install','remove only youtube');
+      assert.equal(await buttonText('capcut'),'Remove');
+      assert.ok(fs.existsSync(path.join(env.WEBHELM_PACKS_HOME,'webhelm-actions','current')));
+      await openCard('youtube');assert.match(await modalText(),/Local/);await closeCard();
+      await openCard('capcut');assert.match(await modalText(),/Official/);await closeCard();
+      await clickPack('youtube');await waitPack('youtube','Remove','re-enable youtube without disturbing capcut');
+      assert.equal(await buttonText('capcut'),'Remove');
+      console.log('OFFICIAL GITHUB PASS: actual download, read-only browser execution, local override, remove and verified reinstall.');
     }else console.log('LOCAL-ONLY REGRESSION: official download not tested.');
     assert.equal(await tag('Public'),'true');assert.equal(await tag(''),'true');
     await evaluate(catalogSid,"for(const d of document.querySelectorAll('.platform-card details'))d.open=false");
     if(dir){const image=await cdp('Page.captureScreenshot',{format:'png'},catalogSid);fs.writeFileSync(path.join(dir,'marketplace-platform-cards.png'),Buffer.from(image.data,'base64'));}
     await cdp('Target.closeTarget',{targetId:catalog.targetId});await cdp('Target.closeTarget',{targetId:menu.targetId});
-    console.log('MARKETPLACE PASS: toolbar entry, one card per platform, tag tabs, search, expanded Action details and prices.');
+    console.log('MARKETPLACE PASS: toolbar entry, one card per platform, tag tabs, search, modal Action details and prices.');
     console.log('LOCAL CREDITS PASS: real Chrome and daemon, free/3/7/failed/insufficient, local '+initial+' -> '+(initial-10)+'; '+(paidFixture?'actual signed receipt via UI':'synthetic opening balance')+'; extension readback.');
   }else if(process.env.WEBHELM_PUBLIC_USER_ONLY==='1'){
     const cli=async(...args)=>{const {execFile}=await import('node:child_process');const {promisify}=await import('node:util');return (await promisify(execFile)(process.execPath,[path.join(testedRuntime,'bin/webhelm.mjs'),...args],{env,timeout:30000})).stdout.trim()};

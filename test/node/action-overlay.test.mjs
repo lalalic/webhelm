@@ -9,7 +9,7 @@ const root=fs.mkdtempSync(path.join(os.tmpdir(),'wh-overlay-'));
 process.env.WEBHELM_PLATFORM_DIR=path.join(root,'local');
 process.env.WEBHELM_PACKS_HOME=path.join(root,'official');
 const {resolveAction,resolveAutomaticAction,invokePlatformAction,listActionCatalog,platformManifest,platformHeartbeatManifest,platformQueueFiles}=await import('../../runtime/platforms.mjs');
-const {installPublicPack,listPublicCatalog,publicPackSources,defaultPublicRoot}=await import('../../runtime/public-packs.mjs');
+const {installPublicPack,removePublicPack,installedPublicCatalog,listPublicCatalog,publicPackSources,defaultPublicRoot}=await import('../../runtime/public-packs.mjs');
 const local=process.env.WEBHELM_PLATFORM_DIR,official=process.env.WEBHELM_PACKS_HOME;
 function put(base,platform,actions,extra=''){
  const dir=path.join(base,platform);fs.mkdirSync(path.join(dir,'actions'),{recursive:true});
@@ -80,6 +80,15 @@ test('official/public/local overlay, conflicts, updates, deletion fallback, publ
  await assert.rejects(installPublicPack(tampered.meta.name,'3.0.0',{fetch:async u=>u===tampered.url?new Response(Buffer.from('bad')):tampered.fetch(u)}),/integrity mismatch/);
  assert.equal(publicPackSources()[0].version,'2.0.0');
  assert.equal(await run('community'),'community-v2');
+ assert.equal(removePublicPack(next.meta.name).removed,true);
+ assert.equal(removePublicPack(next.meta.name).removed,false);
+ assert.deepEqual(installedPublicCatalog(),[]);
+ assert.throws(()=>resolveAction('fixture','community'),/unknown action/);
+ assert.equal(await run('shared'),'override');
+ await installPublicPack(next.meta.name,'2.0.0',{fetch:next.fetch});
+ assert.equal(await run('community'),'community-v2');
+ assert.equal(installedPublicCatalog()[0].installedVersion,'2.0.0');
+ assert.throws(()=>removePublicPack('../unsafe'),/Invalid npm/);
  assert.equal(platformQueueFiles().length,0);
  packDir('official-two','1.0.0',{base:{value:'duplicate'}});
  assert.throws(()=>resolveAction('fixture','base'),/conflicting downloaded action/);

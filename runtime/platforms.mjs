@@ -3,7 +3,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 import { ACTIONS_DIR } from './actions-repo.mjs';
-import { defaultRoot } from './registry-packs.mjs';
+import { defaultRoot,officialPlatformSelection,OFFICIAL_SLUG } from './registry-packs.mjs';
 import { publicPackSources,defaultPublicRoot } from './public-packs.mjs';
 
 
@@ -19,8 +19,9 @@ function namePart(name) {
 const dirs=base=>fs.existsSync(base)?fs.readdirSync(base,{withFileTypes:true}).filter(i=>i.isDirectory()&&/^[a-z0-9][a-z0-9-]*$/i.test(i.name)).map(i=>i.name).sort():[];
 export function platformSources(root=PLATFORMS,registry=(root===PLATFORMS&&(!process.env.WEBHELM_PLATFORM_DIR||process.env.WEBHELM_PACKS_HOME))?defaultRoot():null){
   const map=new Map();
-  function add(base,kind,pack){
+  function add(base,kind,pack,selection=null){
     for(const platform of dirs(base)){
+      if(selection!==null&&!selection.has(platform))continue;
       const dir=path.join(base,platform);
       if(!fs.existsSync(path.join(dir,'manifest.yaml')))continue;
       const source={kind,pack,dir:fs.realpathSync(dir)};
@@ -28,7 +29,7 @@ export function platformSources(root=PLATFORMS,registry=(root===PLATFORMS&&(!pro
       map.get(platform).push(source);
     }
   }
-  if(registry)for(const pack of dirs(registry))add(path.join(registry,pack,'current','platforms'),'Official',pack);
+  if(registry)for(const pack of dirs(registry))add(path.join(registry,pack,'current','platforms'),'Official',pack,pack===OFFICIAL_SLUG?officialPlatformSelection(registry):null);
   if(registry)for(const pack of publicPackSources(registry===defaultRoot()?defaultPublicRoot():registry+'-public'))add(path.join(pack.dir,'platforms'),'Public',pack.slug);
   add(root,'Local',null);
   return map;
@@ -145,10 +146,10 @@ export function listActionCatalog(){
           const a=resolveOverlayAction(platform,name,o),meta=typeof a.entry==="object"&&a.entry?a.entry:{};
           items.push({platform,platformName:typeof o.manifest.display_name==="string"?o.manifest.display_name:platform,name,
             title:typeof meta.title==="string"?meta.title:name,description:typeof meta.description==="string"?meta.description:"",
-            tags:[...new Set([...tags(o.manifest.tags),...tags(a.manifest.tags),...tags(meta.tags)])].sort(),credits:a.credits,source:a.source,packs:a.packs});
+            platformTags:tags(o.manifest.tags).slice(0,3),tags:[...new Set(tags(meta.tags).length?tags(meta.tags):tags(a.manifest.tags))].slice(0,3),credits:a.credits,source:a.source,packs:a.packs});
         }catch(e){
           errors.push({platform,action:name,error:e.message});
-          items.push({platform,platformName:o.manifest.display_name||platform,name,title:name,description:e.message,tags:tags(o.manifest.tags),credits:null,source:"Conflict",blocked:true});
+          items.push({platform,platformName:o.manifest.display_name||platform,name,title:name,description:e.message,platformTags:tags(o.manifest.tags).slice(0,3),tags:tags(o.manifest.tags).slice(0,3),credits:null,source:"Conflict",blocked:true});
         }
       }
     }catch(e){errors.push({platform,error:e.message})}

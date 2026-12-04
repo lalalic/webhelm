@@ -10,9 +10,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { invokePlatformAction, listActionCatalog, resolveAction, resolveAutomaticAction } from './platforms.mjs';
 import {localCredits,actionSucceeded} from './local-credits.mjs';
 import {installationStats,STATS_INTERVAL_MS} from './installation-stats.mjs';
-import {listRegistryCatalog,installMarketplacePack} from './registry-packs.mjs';
+import {listRegistryCatalog,installMarketplacePack,installOfficialPlatform,removeRegistryPack,installedRegistryCatalog} from './registry-packs.mjs';
 import {createOfficialActionsUpdater} from './official-auto-update.mjs';
-import {listPublicCatalog,installPublicPack} from './public-packs.mjs';
+import {listPublicCatalog,installPublicPack,removePublicPack,installedPublicCatalog} from './public-packs.mjs';
 import { validateExtensionCommand, diagnosticEvent, loadUserHelpers } from './user-helpers.mjs';
 import { observeJsonResponse, responseOptions } from './network-response.mjs';
 import { createWebMCPNamespace, listWebMCPTools, webmcpListOptions, readWebMCPTool, webmcpReadOptions } from './webmcp.mjs';
@@ -1067,11 +1067,34 @@ async function pollExtensionControl() {
           if(result.status==='fulfilled'){packs.push(...result.value.packs.map(p=>({...p,registry})));registryErrors.push(...result.value.errors.map(e=>({...e,error:registry+': '+e.error})))}
           else registryErrors.push({error:registry+': '+result.reason.message});
         }
+        for(const [registry,installed] of [['Official',installedRegistryCatalog()],['Public',installedPublicCatalog()]]){
+          for(const pack of installed)if(!packs.some(p=>p.registry===registry&&p.slug===pack.slug))packs.push({...pack,registry});
+        }
         response={ok:true,data:{...local,packs,registryErrors}};
       } else if(action==='pack-install'){
         if(pendingAction.registry==='Public')response={ok:true,data:await installPublicPack(pendingAction.slug,pendingAction.version)};
-        else if(pendingAction.registry==='Official')response={ok:true,data:await installMarketplacePack(pendingAction.slug,pendingAction.version)};
+        else if(pendingAction.registry==='Official'){
+          if(pendingAction.platform){
+            if(sessions.size||pendingSessionStarts||pendingLeaseTabIds.size||queueRegistry?.activeCount()||queueRegistry?.list().items.length)throw Error('Finish active Sessions and queued work before installing Actions');
+            actionsActivating=true;queueRegistry?.setPaused(true);
+            try{
+              response={ok:true,data:await installOfficialPlatform(pendingAction.slug,pendingAction.version,pendingAction.platform)};
+              await queueRegistry?.refresh();
+            }finally{actionsActivating=false;if(!shuttingDown&&!upgradePending&&process.env.WEBHELM_QUEUE_PAUSED!=='1')queueRegistry?.setPaused(false)}
+          }else response={ok:true,data:await installMarketplacePack(pendingAction.slug,pendingAction.version)};
+        }
         else throw Error('Unknown registry');
+      } else if(action==='pack-remove'){
+        // Keep version files for verified reinstallation. Never touch local
+        // overrides or deactivate a pack during a Session or queued work.
+        if(sessions.size||pendingSessionStarts||pendingLeaseTabIds.size||queueRegistry?.activeCount()||queueRegistry?.list().items.length)throw Error('Finish active Sessions and queued work before removing Actions');
+        actionsActivating=true;queueRegistry?.setPaused(true);
+        try{
+          const data=pendingAction.registry==='Official'?removeRegistryPack(pendingAction.slug,{platform:pendingAction.platform}):pendingAction.registry==='Public'?removePublicPack(pendingAction.slug):null;
+          if(!data)throw Error('Unknown registry');
+          await queueRegistry?.refresh();
+          response={ok:true,data};
+        }finally{actionsActivating=false;if(!shuttingDown&&!upgradePending&&process.env.WEBHELM_QUEUE_PAUSED!=='1')queueRegistry?.setPaused(false)}
       } else if (action === 'stats-status') {
         response={ok:true,data:installationStats().status()};
       } else if (action === 'stats-enable' || action === 'stats-disable') {

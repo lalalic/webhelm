@@ -17,7 +17,7 @@ export function createOfficialActionsUpdater({
       running=true;next=now()+intervalMs;
       let activating=false;
       try{
-        const result=await install({beforeActivate(){
+        const result=await install({preserveSelection:true,beforeActivate(){
           // Downloads happen off the critical path. Recheck the exact installed
           // revision and idle state immediately before selecting the new tree.
           if(installed()!==previous||!canActivate())throw Error('Official Actions update deferred: runtime changed or busy');

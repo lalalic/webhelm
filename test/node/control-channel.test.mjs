@@ -247,3 +247,13 @@ test('regression: idle and WebHelm management tabs never appear as user Sessions
   assert.equal(result.totalSessions,3,'daemon ownership snapshot is unchanged');
   assert.deepEqual(result.sessions,rows,'UI filtering must not mutate daemon Session data');
 });
+
+test('pack-remove carries validated identity and completion data without requiring a version',async()=>{
+ const {channel}=build();await channel.poll([]);
+ await assert.rejects(channel.requestCommerce('pack-remove',undefined,'../bad',undefined,'Official'),/Invalid pack/);
+ const cmd=await channel.requestCommerce('pack-remove',undefined,'webhelm-actions',undefined,'Official','youtube');
+ const pending=await channel.poll([]);
+ assert.equal(pending.action,'pack-remove');assert.equal(pending.slug,'webhelm-actions');assert.equal(pending.registry,'Official');assert.equal(pending.platform,'youtube');
+ await channel.complete(cmd.id,{ok:true,data:{removed:true}});
+ assert.deepEqual((await channel.status()).lastResult.data,{removed:true});
+});

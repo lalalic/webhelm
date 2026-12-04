@@ -726,5 +726,41 @@
   },
   "total_users_hint": {
     "message": "Unique reporting installations, not individual people"
+  },
+  "remove_pack": {
+    "message": "Remove"
+  },
+  "cached_data": {
+    "message": "Cached data · refresh to verify"
+  },
+  "confirm_remove_pack": {
+    "message": "Remove $PACK$ and all its downloaded platforms? Local custom Actions will remain.",
+    "placeholders": {
+      "pack": {
+        "content": "$1"
+      }
+    }
+  },
+  "removing_pack": {
+    "message": "Removing $PACK$…",
+    "placeholders": {
+      "pack": {
+        "content": "$1"
+      }
+    }
+  },
+  "confirm_remove_platform": {
+    "message": "Remove downloaded Actions for $PLATFORM$? Local custom Actions will remain.",
+    "placeholders": {
+      "platform": {
+        "content": "$1"
+      }
+    }
+  },
+  "no_action_preview": {
+    "message": "Action preview unavailable. Install the platform to view its Actions."
+  },
+  "close": {
+    "message": "Close"
   }
 }

@@ -726,5 +726,41 @@
   },
   "total_users_hint": {
     "message": "参与统计的唯一安装实例数，并非实际人数"
+  },
+  "remove_pack": {
+    "message": "移除"
+  },
+  "cached_data": {
+    "message": "缓存数据 · 刷新以确认"
+  },
+  "confirm_remove_pack": {
+    "message": "移除 $PACK$ 及其所有下载的平台？本地自定义 Actions 将保留。",
+    "placeholders": {
+      "pack": {
+        "content": "$1"
+      }
+    }
+  },
+  "removing_pack": {
+    "message": "正在移除 $PACK$…",
+    "placeholders": {
+      "pack": {
+        "content": "$1"
+      }
+    }
+  },
+  "confirm_remove_platform": {
+    "message": "移除 $PLATFORM$ 的下载 Actions？本地自定义 Actions 将保留。",
+    "placeholders": {
+      "platform": {
+        "content": "$1"
+      }
+    }
+  },
+  "no_action_preview": {
+    "message": "暂无操作预览。安装平台后查看操作列表。"
+  },
+  "close": {
+    "message": "关闭"
   }
 }

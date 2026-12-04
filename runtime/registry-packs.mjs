@@ -33,6 +33,74 @@ function installed(root){
  }catch{return null}
 }
 export function installedOfficialVersion(root=defaultRoot()){return installed(path.resolve(root))}
+function availablePlatforms(root,version=installed(root)){
+ if(!version)return [];
+ const dir=path.join(root,OFFICIAL_SLUG,'versions',version,'platforms');
+ return fs.readdirSync(dir,{withFileTypes:true}).filter(d=>d.isDirectory()&&SLUG.test(d.name)&&fs.existsSync(path.join(dir,d.name,'manifest.yaml'))).map(d=>d.name).sort();
+}
+// Missing selection is the legacy all-platforms installation. Explicit
+// selection survives updates, including an empty list after the last Remove.
+export function officialPlatformSelection(root=defaultRoot()){
+ const file=path.join(root,OFFICIAL_SLUG,'enabled-platforms.json');
+ if(!fs.existsSync(file))return null;
+ const value=JSON.parse(fs.readFileSync(file,'utf8'));
+ if(!Array.isArray(value)||value.some(x=>typeof x!=='string'||!SLUG.test(x)))throw Error('Invalid official platform selection');
+ return new Set(value);
+}
+function setSelection(root,selection){
+ const base=path.join(root,OFFICIAL_SLUG),file=path.join(base,'enabled-platforms.json');
+ fs.mkdirSync(base,{recursive:true,mode:0o700});
+ if(selection===null){fs.rmSync(file,{force:true});return}
+ const tmp=fs.mkdtempSync(path.join(base,'.selection-'));
+ try{fs.writeFileSync(path.join(tmp,'selection'),JSON.stringify([...selection].sort()),{mode:0o600});fs.renameSync(path.join(tmp,'selection'),file)}
+ finally{fs.rmSync(tmp,{recursive:true,force:true})}
+}
+export function enabledOfficialPlatforms(root=defaultRoot()){
+ const selection=officialPlatformSelection(root);
+ return availablePlatforms(root).filter(p=>selection===null||selection.has(p));
+}
+export function removeRegistryPack(slug,{root=defaultRoot(),platform}={}){
+ if(slug!==OFFICIAL_SLUG)throw Error('Unknown official pack');
+ if(platform!==undefined&&!SLUG.test(platform))throw Error('Invalid official platform');
+ const version=installed(root);
+ if(!version)return {slug,removed:false};
+ const enabled=new Set(enabledOfficialPlatforms(root));
+ if(platform!==undefined){
+  const removed=enabled.delete(platform);
+  if(removed)setSelection(root,enabled);
+  return {slug,platform,version,removed};
+ }
+ const link=path.join(root,slug,'current');
+ if(!fs.lstatSync(link).isSymbolicLink())throw Error('Invalid official pack link');
+ fs.unlinkSync(link);setSelection(root,new Set());
+ return {slug,version,removed:true};
+}
+export async function installOfficialPlatform(slug,version,platform,options={}){
+ validateId(slug,version);
+ if(!SLUG.test(platform||''))throw Error('Invalid official platform');
+ const root=rootFor(options),currentVersion=installed(root);
+ const enabled=new Set(enabledOfficialPlatforms(root));enabled.add(platform);
+ if(currentVersion===version){
+  if(!availablePlatforms(root).includes(platform))throw Error('Unknown official platform');
+  options.beforeActivate?.();setSelection(root,enabled);
+  return {slug,version,platform};
+ }
+ // Validate the selected platform before activation, not after changing state.
+ const original=officialPlatformSelection(root);
+ let selected=false;
+ try{
+  const result=await installMarketplacePack(slug,version,{...options,beforeActivate(platforms){
+   if(!platforms.includes(platform))throw Error('Unknown official platform');
+   options.beforeActivate?.();setSelection(root,enabled);selected=true;
+  }});
+  return {...result,platform};
+ }catch(e){if(selected)setSelection(root,original);throw e}
+}
+export function installedRegistryCatalog(root=defaultRoot()){
+ const version=installed(root);if(!version)return [];
+ return [{slug:OFFICIAL_SLUG,version,installedVersion:version,update:false,platforms:availablePlatforms(root),enabledPlatforms:enabledOfficialPlatforms(root),title:'WebHelm Official Actions',description:'Official platform Actions from GitHub',tags:[]}];
+}
+
 function current(root,version){
  const base=path.join(root,OFFICIAL_SLUG),target=path.join(base,'versions',version);
  const link=path.join(base,'current.tmp-'+process.pid);
@@ -54,8 +122,23 @@ export async function listRegistryCatalog(options={}){
  if(entries.sha!==tree||entries.truncated||!Array.isArray(entries.tree))throw Error('Invalid GitHub tree');
  const platforms=[...new Set(entries.tree.filter(x=>x.type==='blob'&&x.mode==='100644').map(x=>x.path?.match(/^platforms\/([a-z0-9][a-z0-9-]*)\/manifest\.yaml$/)?.[1]).filter(Boolean))].sort();
  if(!platforms.length)throw Error('Official repo contains no platforms');
+ let platformCatalog={};
+ const index=entries.tree.find(x=>x.path==='platforms/_catalog.json'&&x.type==='blob'&&x.mode==='100644');
+ if(index){
+  if(!SHA.test(index.sha||''))throw Error('Invalid official catalog blob');
+  const blob=await getJson(base+'/git/blobs/'+index.sha,options);
+  if(blob.sha!==index.sha||blob.encoding!=='base64'||typeof blob.content!=='string')throw Error('Invalid official catalog');
+  const bytes=Buffer.from(blob.content,'base64');
+  const data=JSON.parse(bytes.toString());
+  const validTags=v=>Array.isArray(v)&&v.length<=3&&v.every(t=>typeof t==='string'&&t.length>0&&t.length<=80);
+  if(data.schema!==1||!data.platforms||typeof data.platforms!=='object'||Array.isArray(data.platforms))throw Error('Invalid official catalog schema');
+  for(const [name,p] of Object.entries(data.platforms)){
+   if(!platforms.includes(name)||!validTags(p.tags)||typeof p.title!=='string'||!Array.isArray(p.actions)||p.actions.length>250||p.actions.some(a=>!SLUG.test(a.name)||!validTags(a.tags)||typeof a.title!=='string'||!Number.isSafeInteger(a.credits)||a.credits<0||a.credits>100000))throw Error('Invalid official platform metadata');
+   platformCatalog[name]={title:p.title,tags:p.tags,actions:p.actions.map(({name,title,tags,credits})=>({name,title,tags,credits}))};
+  }
+ }
  const installedVersion=installed(rootFor(options));
- return {packs:[{slug:OFFICIAL_SLUG,version,installedVersion,update:!!installedVersion&&version!==installedVersion,platforms,title:'WebHelm Official Actions',description:'Official platform Actions from GitHub',tags:[]}],errors:[]};
+ return {packs:[{slug:OFFICIAL_SLUG,version,installedVersion,update:!!installedVersion&&version!==installedVersion,platforms:[...new Set([...platforms,...availablePlatforms(rootFor(options))])].sort(),enabledPlatforms:enabledOfficialPlatforms(rootFor(options)),platformCatalog,title:'WebHelm Official Actions',description:'Official platform Actions from GitHub',tags:[]}],errors:[]};
 }
 // Download only the selected public commit, without checkout filters,
 // executing scripts, importing code, or writing into local custom Actions.
@@ -101,7 +184,7 @@ export async function installRegistryPack(slug,version,options={}){
   fs.writeFileSync(path.join(output,'manifest.json'),JSON.stringify({slug,version,repo:OFFICIAL_REPO}));
   // Re-download rather than trusting an old modified on-disk version.
   if(fs.existsSync(target))throw Error('Official version already exists; use pack rollback or remove the inactive version explicitly');
-  options.beforeActivate?.();
+  options.beforeActivate?.(fs.readdirSync(platforms,{withFileTypes:true}).filter(d=>d.isDirectory()&&SLUG.test(d.name)&&fs.existsSync(path.join(platforms,d.name,'manifest.yaml'))).map(d=>d.name));
   fs.renameSync(output,target);current(root,version);
   return {slug,version,path:target,platforms:count};
  }finally{fs.rmSync(tmp,{recursive:true,force:true})}
@@ -112,7 +195,8 @@ export async function installAllOfficialActions(options={}){
  const pack=packs.find(p=>p.slug===OFFICIAL_SLUG);
  if(!pack)throw Error('Official Actions repository is unavailable');
  const result=await installMarketplacePack(pack.slug,pack.version,options);
- return {...result,platforms:pack.platforms.length};
+ if(!options.preserveSelection)setSelection(rootFor(options),null);
+ return {...result,platforms:availablePlatforms(rootFor(options)).length};
 }
 export async function installMarketplacePack(slug,version,options={}){
  validateId(slug,version);
@@ -136,7 +220,7 @@ export async function rollbackRegistryPack(slug,version,options={}){
   }).sort();
   const files=walk(verified.path);
   if(JSON.stringify(files)!==JSON.stringify(walk(target))||files.some(f=>!fs.readFileSync(path.join(verified.path,f)).equals(fs.readFileSync(path.join(target,f)))))throw Error('Official local version differs from GitHub');
-  options.beforeActivate?.();
+  options.beforeActivate?.(availablePlatforms(root,version));
   current(root,version);return {slug,version,path:target};
  }finally{fs.rmSync(temp,{recursive:true,force:true})}
 }

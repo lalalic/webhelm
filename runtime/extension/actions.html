@@ -6,6 +6,7 @@
 <div class="wallet"><span><strong id="balance">—</strong> <span data-i18n="credits_unit">credits</span></span><button id="topup" type="button" disabled title="USD 5 · 500 test credits · Stripe Sandbox" data-i18n-title="topup_price" data-i18n="top_up">Top up</button></div>
 </header>
 <main>
+<div id="loading-state" class="loading-state" role="status" aria-live="polite"><span id="loading-spinner" class="loading-spinner" aria-hidden="true"></span><span id="loading-text" data-i18n="loading">Loading…</span></div>
 <section id="actions-panel" role="tabpanel" aria-labelledby="actions-tab">
 <div class="intro"><input id="search" type="search" aria-label="Search platforms and actions" data-i18n-aria-label="search" placeholder="Search platforms and actions" data-i18n-placeholder="search" autocomplete="off"></div>
 <nav id="tags" class="tag-tabs" aria-label="Filter by tag" data-i18n-aria-label="filter_tag"><button type="button" data-tag="" aria-pressed="true" data-i18n="all">All</button></nav>
@@ -23,4 +24,5 @@
 <p id="status" role="status" aria-live="polite"></p>
 <p class="payment-note" id="payment-note" data-i18n="payment_note">Sandbox payments only · No live charges.</p>
 </main>
+<dialog id="platform-dialog" aria-labelledby="platform-dialog-title"><div class="dialog-heading"><h2 id="platform-dialog-title"></h2><button id="close-platform-dialog" type="button" data-i18n="close">Close</button></div><div id="platform-dialog-actions"></div></dialog>
 <script type="module" src="actions.mjs"></script></body></html>
