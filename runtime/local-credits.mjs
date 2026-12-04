@@ -24,7 +24,9 @@ export class LocalCredits {
   this.transaction(()=>{if(!this.db.prepare('SELECT id FROM wallet').get())this.db.prepare('INSERT INTO wallet VALUES(?,0)').run(randomUUID())});
  }
  transaction(fn){this.db.exec('BEGIN IMMEDIATE');try{const v=fn();this.db.exec('COMMIT');return v}catch(e){this.db.exec('ROLLBACK');throw e}}
- status(){const w=this.db.prepare('SELECT id,balance FROM wallet').get();return {...w,history:this.db.prepare('SELECT id,platform,action,credits,state,created_at,finished_at FROM usage ORDER BY created_at DESC,rowid DESC LIMIT 100').all(),pending:this.db.prepare("SELECT id,cents FROM pending_topups WHERE state='pending' ORDER BY rowid DESC").all()}}
+ status(){const w=this.db.prepare('SELECT id,balance FROM wallet').get();
+  const usage=this.db.prepare("SELECT date(COALESCE(finished_at,created_at)) AS day,COUNT(*) AS runs,COALESCE(SUM(credits),0) AS credits FROM usage WHERE state='completed' AND date(COALESCE(finished_at,created_at))>=date('now','-29 days') GROUP BY day ORDER BY day").all();
+  return {...w,usage,history:this.db.prepare('SELECT id,platform,action,credits,state,created_at,finished_at FROM usage ORDER BY created_at DESC,rowid DESC LIMIT 100').all(),pending:this.db.prepare("SELECT id,cents FROM pending_topups WHERE state='pending' ORDER BY rowid DESC").all()}}
  reserve(platform,action,credits,id=randomUUID()){
   if(!Number.isSafeInteger(credits)||credits<0||credits>100000||!ID.test(id))throw Error('Invalid credits reservation');
   return this.transaction(()=>{

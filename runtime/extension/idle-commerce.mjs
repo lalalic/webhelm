@@ -1,29 +1,61 @@
 import {api} from "./commerce-config.mjs";
+import {httpsUrl,loadAdImage} from "./ad-creative.mjs";
 const params=new URLSearchParams(location.search);
 if(params.get("role")==="idle"&&params.get("workspace")){
- const $=id=>document.getElementById(id),card=$("sponsor-card"),link=$("sponsor-link");
- let generation=0,timer;
- const opted=()=>{try{return localStorage.getItem("webhelm.adsOptOut")==="1"}catch{return true}};
- function hide(){generation++;clearTimeout(timer);card.hidden=true;link.removeAttribute("href")}
- function placeholder(d){
-   card.dataset.empty="true";$("sponsor-label").textContent="Advertising space";
-   $("sponsor-title").textContent=d?.reserved?"Reserve a future slot":"Advertise here";
-   $("sponsor-body").textContent=Number.isSafeInteger(d?.price)?"USD "+(d.price/100).toFixed(2)+" / week · Prepaid":"Reserve this placement.";
-   link.href=chrome.runtime.getURL("advertise.html");link.textContent="Reserve this ad space";card.hidden=false;
+ const $=id=>document.getElementById(id),link=$("sponsor-link"),image=$("sponsor-image"),dialog=$("reserve-dialog");
+ let generation=0,timer,objectUrl=null,placeholder=true,pending=null,loadingSlots=false;
+ function clearImage(){if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null}}
+ function hide(){generation++;clearTimeout(timer);clearImage();link.hidden=true;link.removeAttribute("href");image.removeAttribute("src");if(dialog.open)dialog.close()}
+ function showPlaceholder(){
+  clearImage();placeholder=true;link.dataset.empty="true";link.href="#reserve";image.src=chrome.runtime.getURL("ad-placeholder.svg");image.alt="Reserve advertising space";link.hidden=false;
+ }
+ function showSponsor(url,destination){
+  clearImage();objectUrl=url;placeholder=false;link.dataset.empty="false";link.href=destination;image.src=url;image.alt="Sponsored advertisement";link.hidden=false;
  }
  async function load(){
-   hide();if(opted()||document.visibilityState!=="visible")return;
-   placeholder();const request=generation;
-   try{
-     const d=await api("slot");if(request!==generation||opted()||document.visibilityState!=="visible")return;
-     const expiry=Date.parse(d.endsAt);if(!Number.isFinite(expiry)||expiry<=Date.now())return;
-     const sponsor=d.sponsor;
-     if(sponsor){
-       const destination=new URL(sponsor.destination);if(destination.protocol!=="https:"||destination.username||destination.password)return;
-       card.dataset.empty="false";$("sponsor-label").textContent="Sponsored";$("sponsor-title").textContent=sponsor.title;$("sponsor-body").textContent=sponsor.body;link.href=destination.href;link.textContent="Visit sponsor";
-     }else placeholder(d);
-     timer=setTimeout(load,Math.min(expiry-Date.now()+1000,2147483647));
-   }catch{/* An unavailable service leaves a safe local placeholder. */}
+  hide();if(document.visibilityState!=="visible")return;
+  showPlaceholder();const request=generation;
+  try{
+   const d=await api("slot");if(request!==generation||document.visibilityState!=="visible")return;
+   const expiry=Date.parse(d.endsAt);if(!Number.isFinite(expiry)||expiry<=Date.now())return;
+   // Legacy text creatives are not rendered. Only approved paid image
+   // creatives returned by the existing placement endpoint are eligible.
+   const sponsor=d.sponsor;
+   if(sponsor?.imageUrl){
+    const destination=httpsUrl(sponsor.destination);
+    const blob=await loadAdImage(sponsor.imageUrl);
+    if(request!==generation||document.visibilityState!=="visible"||Date.now()>=expiry)return;
+    const url=URL.createObjectURL(blob);
+    const probe=new Image();probe.src=url;
+    try{await probe.decode()}catch(e){URL.revokeObjectURL(url);throw e}
+    if(request!==generation||document.visibilityState!=="visible"||Date.now()>=expiry){URL.revokeObjectURL(url);return}
+    showSponsor(url,destination);
+   }
+   timer=setTimeout(load,Math.min(expiry-Date.now()+1000,60000));
+  }catch{if(request===generation)timer=setTimeout(load,60000)}
  }
- document.addEventListener("visibilitychange",load);window.addEventListener("pagehide",hide);window.addEventListener("storage",load);load();
+ link.addEventListener("click",async e=>{
+  if(!placeholder)return; // Same-tab, direct advertiser hyperlink.
+  e.preventDefault();if(loadingSlots||dialog.open)return;
+  loadingSlots=true;$("slot-status").textContent="";$("pay").disabled=true;dialog.showModal();
+  try{
+   const d=await api("slots/available");$("week").replaceChildren(...d.weeks.map(w=>new Option(w,w)));
+   $("slot-price").textContent="USD "+(d.price/100).toFixed(2)+" / week · Sandbox";
+   $("pay").disabled=!d.billingEnabled||!d.weeks.length;
+  }catch(e){$("slot-status").textContent=e.message}finally{loadingSlots=false}
+ });
+ $("close-reserve").onclick=()=>dialog.close();
+ $("reserve-form").onsubmit=async e=>{
+  e.preventDefault();$("pay").disabled=true;
+  try{
+   const payload={week:$("week").value,imageUrl:httpsUrl($("image-url").value),destination:httpsUrl($("destination").value)};
+   // Reject an invalid or oversized image before requesting checkout.
+   await loadAdImage(payload.imageUrl);
+   const fingerprint=JSON.stringify(payload);if(pending?.fingerprint!==fingerprint)pending={fingerprint,id:crypto.randomUUID()};
+   const d=await api("slot/checkout",{...payload,id:pending.id});const u=new URL(d.checkoutUrl);
+   if(u.protocol!=="https:"||u.hostname!=="checkout.stripe.com"||u.username||u.password||u.port)throw Error("Invalid payment link");
+   location.assign(u.href);
+  }catch(e){$("slot-status").textContent=e.message;$("pay").disabled=false}
+ };
+ document.addEventListener("visibilitychange",load);window.addEventListener("pagehide",hide);load();
 }

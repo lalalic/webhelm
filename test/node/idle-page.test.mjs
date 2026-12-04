@@ -24,27 +24,27 @@ function evaluate(query) {
   return {title: document.title, values: Object.fromEntries([...elements].map(([key, value]) => [key, value.textContent]))};
 }
 
-test('idle page contains only accessible advertising and placeholder', () => {
-  assert.match(html, /<html lang="en">/);
-  assert.match(html, /<main aria-labelledby="sponsor-title">/);
-  assert.match(html, /data-empty="true"/);
-  assert.match(html, /viewport/);
-  for (const id of ['sponsor-title','sponsor-body','sponsor-link','sponsor-card','sponsor-label']) assert.match(html,new RegExp(`id="${id}"`));
-  for(const id of ['workspace-name','status-label','description','help-text','credits-entry','sponsor-opt-out']) assert.doesNotMatch(html,new RegExp(`id="${id}"`));
-  const popup=readFileSync(path.join(extensionDir,'popup.html'),'utf8');
-  assert.match(popup,/id="sponsor-opt-out"/);
-  assert.match(popup,/href="actions.html"/);
-  assert.match(popup,/href="commerce.html"/);
-  assert.doesNotMatch(page, /innerHTML|document\.write/);
+test('idle page contains a single image hyperlink, inline reservation and no text card', () => {
+ assert.match(html, /<main aria-label="Sponsored placement">/);
+ assert.match(html, /<a id="sponsor-link" hidden rel="noreferrer"/);
+ assert.match(html, /<img id="sponsor-image"/);
+ assert.match(html, /<dialog id="reserve-dialog"/);
+ assert.doesNotMatch(html,/target="_blank"|id="sponsor-title"|id="sponsor-body"|id="sponsor-opt-out"/);
+ const popup=readFileSync(path.join(extensionDir,'popup.html'),'utf8');
+ assert.match(popup,/href="actions.html" target="_blank">Advance</);
+ assert.doesNotMatch(popup,/sponsor-opt-out|commerce.html|Marketplace/);
+ const advance=readFileSync(path.join(extensionDir,'actions.html'),'utf8');
+ assert.match(advance,/id="balance"/);assert.match(advance,/id="topup"/);assert.match(advance,/id="usage-tab"/);
+ assert.doesNotMatch(advance,/Marketplace|commerce.html/);
 });
-
-test('v2 idle sponsor requires visibility and opt-out; payment is a first-party explicit link',()=>{
+test('idle sponsor requires visible idle tab and uses direct same-tab image link',()=>{
  const sponsor=readFileSync(path.join(extensionDir,'idle-commerce.mjs'),'utf8');
  const config=readFileSync(path.join(extensionDir,'commerce-config.mjs'),'utf8');
- assert.match(sponsor,/webhelm\.adsOptOut/);
+ assert.doesNotMatch(sponsor,/adsOptOut|advertise.html|tabs.create|window.open/);
  assert.match(sponsor,/visibilityState!=="visible"/);
- assert.match(sponsor,/chrome\.runtime\.getURL\("advertise\.html"\)/);
- assert.match(sponsor,/placeholder\(\)/);
+ assert.match(sponsor,/sponsor\?\.imageUrl/);
+ assert.match(sponsor,/link.href=destination/);
+ assert.match(sponsor,/dialog.showModal/);
  assert.match(config,/credentials:"omit"/);
  assert.doesNotMatch(sponsor,/innerHTML|document\.write/);
 });

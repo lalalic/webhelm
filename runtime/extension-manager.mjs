@@ -13,8 +13,8 @@ export const EXTENSION_HOME=path.resolve(process.env.WEBHELM_EXTENSION_HOME ||
   (SOURCE_MODE ? SOURCE : path.join(LOCAL_ROOT,'extension')));
 const FILES=[
   'manifest.json','service-worker.mjs','workspace-manager.mjs','workspace.html','helm.html','workspace-page.mjs',
-  'commerce-config.mjs','commerce.css','commerce.html','commerce.mjs','idle-commerce.mjs',
-  'actions.html','actions.mjs','actions.css','advertise.html','advertise.mjs',
+  'commerce-config.mjs','idle-commerce.mjs','ad-placeholder.svg','ad-creative.mjs','usage.mjs',
+  'actions.html','actions.mjs','actions.css',
   'control-channel.mjs','control-rpc.mjs','design-mode.mjs','site-registry.mjs','popup-data.mjs','workspace-summary.mjs','session-badge.mjs','popup.html','popup.mjs',
   ...[16,32,48,128].map(size => `icons/webhelm-${size}.png`),
 ];

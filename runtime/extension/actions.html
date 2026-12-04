@@ -1,7 +1,25 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Marketplace · WebHelm</title><link rel="stylesheet" href="actions.css"></head>
-<body><header><a class="brand" href="actions.html">WebHelm</a><nav><a href="actions.html" aria-current="page">Marketplace</a><a href="commerce.html">Top up</a></nav><a class="wallet" href="commerce.html">Credits</a></header>
-<main><div class="intro"><h1>Marketplace</h1><input id="search" type="search" aria-label="Search platforms and actions" placeholder="Search platforms and actions" autocomplete="off"></div>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Advance · WebHelm</title><link rel="stylesheet" href="actions.css"></head>
+<body><header>
+<span class="brand">WebHelm</span>
+<nav class="main-tabs" aria-label="Advance"><button type="button" id="actions-tab" aria-selected="true" role="tab" aria-controls="actions-panel">Actions</button><button type="button" id="usage-tab" aria-selected="false" role="tab" aria-controls="usage-panel">Usage</button></nav>
+<div class="wallet"><span><strong id="balance">—</strong> credits</span><button id="topup" type="button" disabled title="USD 5 · 500 test credits · Stripe Sandbox">Top up</button></div>
+</header>
+<main>
+<section id="actions-panel" role="tabpanel" aria-labelledby="actions-tab">
+<div class="intro"><input id="search" type="search" aria-label="Search platforms and actions" placeholder="Search platforms and actions" autocomplete="off"></div>
 <nav id="tags" class="tag-tabs" aria-label="Filter by tag"><button type="button" data-tag="" aria-pressed="true">All</button></nav>
-<div class="summary"><span id="count" role="status">Loading installed platforms…</span><button id="reload" aria-label="Refresh marketplace">Refresh</button></div>
-<section id="results" aria-label="Platforms"></section><p id="status" role="status"></p></main>
+<div class="summary"><span id="count" role="status">Loading installed platforms…</span><button id="reload" aria-label="Refresh actions">Refresh</button></div>
+<section id="results" aria-label="Platforms"></section>
+</section>
+<section id="usage-panel" role="tabpanel" aria-labelledby="usage-tab" hidden>
+<div class="usage-heading"><div><h1>Usage</h1><p>Last 30 days · UTC · Local device only</p></div><button id="usage-refresh">Refresh</button></div>
+<div class="usage-metrics"><div><span>Credits used</span><strong id="usage-credits">—</strong></div><div><span>Successful runs</span><strong id="usage-runs">—</strong></div></div>
+<div class="usage-chart"><div class="chart-heading"><strong>Daily credits</strong><span id="chart-max"></span></div><div id="usage-chart" aria-label="Daily credit usage for the last 30 days"></div><div class="chart-axis"><span id="chart-start"></span><span>Today</span></div></div>
+<h2>Recent activity</h2><div class="history-wrap"><table><thead><tr><th scope="col">Action</th><th scope="col">Date (UTC)</th><th scope="col">Status</th><th scope="col">Credits</th></tr></thead><tbody id="history"></tbody></table></div>
+<p id="usage-empty" class="empty" hidden>No local usage yet.</p>
+</section>
+<p id="status" role="status" aria-live="polite"></p>
+<p class="payment-note" id="payment-note">Sandbox payments only · No live charges.</p>
+</main>
 <script type="module" src="actions.mjs"></script></body></html>

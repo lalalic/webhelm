@@ -206,17 +206,13 @@ try {
       local.db.prepare('UPDATE wallet SET id=?').run(fixture.walletId);
       local.db.prepare('INSERT INTO pending_topups(id,cents) VALUES(?,500)').run(fixture.id);
       local.close();
-      const target=await cdp('Target.createTarget',{url:`chrome-extension://${EXTENSION_ID}/commerce.html`});
+      const target=await cdp('Target.createTarget',{url:`chrome-extension://${EXTENSION_ID}/actions.html`});
       const sid=await attach(target.targetId);
-      await waitFor(()=>evaluate(sid,"document.getElementById('balance')?.textContent==='0' && !document.getElementById('claim')?.disabled"),'empty local wallet UI ready',200);
-      await evaluate(sid,"document.getElementById('claim').click()");
-      try{
-        await waitFor(()=>evaluate(sid,"document.getElementById('balance')?.textContent==='500' && !document.getElementById('claim')?.disabled"),'actual signed receipt imported via UI',200);
-      }catch(e){console.error('Wallet UI status:',await evaluate(sid,"document.getElementById('status')?.textContent"));throw e}
+      await waitFor(()=>evaluate(sid,"document.getElementById('balance')?.textContent==='500' && !document.getElementById('reload').disabled"),'actual signed receipt automatically imported via Advance',250);
       const dir=process.env.WEBHELM_USER_EVIDENCE_DIR;
       if(dir){fs.mkdirSync(dir,{recursive:true});const image=await cdp('Page.captureScreenshot',{format:'png'},sid);fs.writeFileSync(path.join(dir,'stripe-topup-neo-master.png'),Buffer.from(image.data,'base64'));}
-      await evaluate(sid,"document.getElementById('claim').click()");
-      await waitFor(()=>evaluate(sid,"document.getElementById('status')?.textContent==='Payment receipts checked.' && !document.getElementById('claim')?.disabled"),'receipt recheck',200);
+      await evaluate(sid,"document.getElementById('usage-tab').click()");
+      await waitFor(()=>evaluate(sid,"!document.getElementById('usage-panel').hidden && !document.getElementById('usage-refresh').disabled"),'receipt recheck via Usage',200);
       assert.equal((await request({op:'credits-status'})).balance,500);
       await cdp('Target.closeTarget',{targetId:target.targetId});
     }else{
@@ -260,10 +256,16 @@ actions:
     assert.equal(wallet.history.find(x=>x.action==='failure').state,'released');
     assert.ok(!wallet.history.some(x=>x.action==='expensive'));
     assert.equal((await request({op:'list'})).sessions.length,0);
-    const target=await cdp('Target.createTarget',{url:`chrome-extension://${EXTENSION_ID}/commerce.html`});
+    const target=await cdp('Target.createTarget',{url:`chrome-extension://${EXTENSION_ID}/actions.html`});
     const sid=await attach(target.targetId);
     await waitFor(()=>evaluate(sid,`document.getElementById("balance")?.textContent===${JSON.stringify(String(initial-10))}`) ,'local wallet UI readback',100);
+    await waitFor(()=>evaluate(sid,"!document.getElementById('reload').disabled"),'Advance initial load finished',180);
+    await evaluate(sid,"document.getElementById('usage-tab').click()");
+    await waitFor(()=>evaluate(sid,"!document.getElementById('usage-panel').hidden && document.getElementById('usage-credits').textContent==='10' && document.getElementById('usage-runs').textContent==='3'"),'real usage chart',150);
+    assert.equal(await evaluate(sid,"document.querySelectorAll('#usage-chart .chart-column').length"),30);
+    assert.equal(await evaluate(sid,"document.querySelectorAll('#usage-chart .chart-bar').length"),30);
     assert.ok(await evaluate(sid,"document.getElementById('history').innerText.includes('e2e-platform/seven')"));
+    await waitFor(()=>evaluate(sid,"!document.getElementById('usage-refresh').disabled"),'Usage refresh finished',180);
     const dir=process.env.WEBHELM_USER_EVIDENCE_DIR;
     if(dir){fs.mkdirSync(dir,{recursive:true});const image=await cdp('Page.captureScreenshot',{format:'png'},sid);fs.writeFileSync(path.join(dir,paidFixture?'stripe-spend-neo-master.png':`local-credits-${process.env.WEBHELM_TEST_NODE||'neo-master'}.png`),Buffer.from(image.data,'base64'));}
     await cdp('Target.closeTarget',{targetId:target.targetId});
@@ -273,7 +275,8 @@ actions:
     await evaluate(menuSid,"document.querySelector('a[href=\"actions.html\"]').click()");
     const catalog=await waitFor(async()=>(await cdp('Target.getTargets')).targetInfos.find(t=>t.type==='page'&&t.url===`chrome-extension://${EXTENSION_ID}/actions.html`),'catalog opened');
     const catalogSid=await attach(catalog.targetId);
-    await waitFor(()=>evaluate(catalogSid,"document.querySelectorAll('#results .action-row').length===7 && !document.getElementById('reload').disabled"),'grouped installed platforms',150);
+    try{await waitFor(()=>evaluate(catalogSid,"document.querySelectorAll('#results .action-row').length===7 && !document.getElementById('reload').disabled"),'grouped installed platforms',250)}
+    catch(e){console.error('Advance state:',await evaluate(catalogSid,"({count:document.getElementById('count')?.textContent,status:document.getElementById('status')?.textContent,busy:document.getElementById('reload')?.disabled,rows:document.querySelectorAll('.action-row').length})"));throw e}
     const state=()=>evaluate(catalogSid,"({cards:document.querySelectorAll('#results .platform-card').length,rows:document.querySelectorAll('#results .action-row').length})");
     const tag=value=>evaluate(catalogSid,`(()=>{const b=[...document.querySelectorAll('#tags button')].find(b=>b.dataset.tag===${JSON.stringify(value)});if(!b)throw Error('missing tag');b.click();return b.getAttribute('aria-pressed')})()`);
     const search=value=>evaluate(catalogSid,`(()=>{const e=document.getElementById('search');e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('input',{bubbles:true}))})()`);
@@ -343,65 +346,52 @@ actions:
     assert.equal((await request({op:'list'})).sessions.length,0);
     console.log('PUBLIC USER PASS: exact public GitHub commit, no GitHub login, real read-only browser Action, automatic Session release');
   }else if(process.env.WEBHELM_SPONSOR_ONLY==='1'){
-    const sid=await attach(first.target_id);
-    const base='https://webhelm-commerce-v2-staging.lalalic-48f.workers.dev';
-    const slotUrl=base+'/api/v2/slot';
-    const expected=process.env.WEBHELM_EXPECT_SPONSOR_TITLE;
-    let hits=0,interceptionError;
+    const sid=await attach(first.target_id),base='https://webhelm-commerce-v2-staging.lalalic-48f.workers.dev';
+    const slotUrl=base+'/api/v2/slot',imageUrl='https://ad-fixture.example.test/banner.png',destination='https://example.com/';
+    const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1WcAAAAASUVORK5CYII=';
+    let hits=0,interceptionError,fixture=false;
     const listener=event=>{
-      const msg=JSON.parse(event.data);
-      if(msg.method!=='Fetch.requestPaused'||msg.sessionId!==sid)return;
+      const msg=JSON.parse(event.data);if(msg.method!=='Fetch.requestPaused'||msg.sessionId!==sid)return;
       const {requestId,request:r}=msg.params;
-      if(r.url===slotUrl){
-        hits++;
-        try{assert.ok(!Object.keys(r.headers).some(k=>['cookie','authorization','referer'].includes(k.toLowerCase())),'anonymous sponsor request')}
-        catch(e){interceptionError=e}
-      }
+      const respond=(type,body)=>cdp('Fetch.fulfillRequest',{requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:type},{name:'Access-Control-Allow-Origin',value:'*'}],body},sid);
+      try{
+        if(r.url===slotUrl){hits++;assert.ok(!Object.keys(r.headers).some(k=>['cookie','authorization','referer'].includes(k.toLowerCase())),'anonymous sponsor request');
+          if(fixture){respond('application/json',Buffer.from(JSON.stringify({endsAt:new Date(Date.now()+3600000).toISOString(),sponsor:{imageUrl,destination}})).toString('base64')).catch(e=>{interceptionError=e});return}
+        }
+        if(r.url===imageUrl){assert.ok(!Object.keys(r.headers).some(k=>['cookie','authorization','referer'].includes(k.toLowerCase())),'anonymous creative');respond('image/png',png).catch(e=>{interceptionError=e});return}
+      }catch(e){interceptionError=e}
       cdp('Fetch.continueRequest',{requestId},sid).catch(e=>{interceptionError=e});
     };
     ws.addEventListener('message',listener);
-    await cdp('Fetch.enable',{patterns:[{urlPattern:slotUrl}]},sid);
-    const stopped=await request({op:'stop',session_id:first.session_id});
-    assert.equal(stopped.returned_to_idle,true);
+    await cdp('Fetch.enable',{patterns:[{urlPattern:slotUrl},{urlPattern:imageUrl}]},sid);
+    const stopped=await request({op:'stop',session_id:first.session_id});assert.equal(stopped.returned_to_idle,true);
     await cdp('Target.activateTarget',{targetId:first.target_id});
-    await waitFor(()=>evaluate(sid,"document.title==='WebHelm · Idle' && !document.getElementById('sponsor-card')?.hidden && (document.getElementById('sponsor-body').textContent.includes('USD ') || document.getElementById('sponsor-card').dataset.empty==='false')"),'visible real v2 ad slot',100);
-    const title=await evaluate(sid,"document.getElementById('sponsor-title').textContent");
-    if(expected)assert.equal(title,expected);
-    else assert.match(title,/Advertise here|Reserve a future slot/);
+    await waitFor(()=>evaluate(sid,"document.title==='WebHelm · Idle' && !document.getElementById('sponsor-link')?.hidden && document.getElementById('sponsor-image').complete"),'visible placeholder image',150);
+    await waitFor(()=>hits>0,'real anonymous staging slot request',100);
+    assert.equal(await evaluate(sid,"!!document.getElementById('sponsor-title')||!!document.getElementById('sponsor-body')"),false);
     const dir=process.env.WEBHELM_USER_EVIDENCE_DIR;
-    const save=async(name,session=sid)=>{if(dir){fs.mkdirSync(dir,{recursive:true});const image=await cdp('Page.captureScreenshot',{format:'png'},session);fs.writeFileSync(path.join(dir,name),Buffer.from(image.data,'base64'))}};
-    await save(expected?'slot-paid-neo-master.png':'slot-idle-neo-master.png');
-    if(!expected){
-      assert.equal(await evaluate(sid,"document.getElementById('sponsor-link').href"),'chrome-extension://'+EXTENSION_ID+'/advertise.html');
+    const save=async name=>{if(dir){fs.mkdirSync(dir,{recursive:true});const img=await cdp('Page.captureScreenshot',{format:'png'},sid);fs.writeFileSync(path.join(dir,name),Buffer.from(img.data,'base64'))}};
+    if(await evaluate(sid,"document.getElementById('sponsor-link').dataset.empty==='true'")){
+      await save('idle-placeholder-image.png');
+      const before=(await cdp('Target.getTargets')).targetInfos.filter(t=>t.type==='page').length;
       await evaluate(sid,"document.getElementById('sponsor-link').click()");
-      const target=await waitFor(async()=> (await cdp('Target.getTargets')).targetInfos.find(t=>t.type==='page'&&t.url==='chrome-extension://'+EXTENSION_ID+'/advertise.html'),'real purchase page opened',100);
-      const formSid=await attach(target.targetId);
-      await waitFor(()=>evaluate(formSid,"document.querySelector('#week option')?.value"),'available weeks loaded',100);
-      await save('slot-clicked-purchase-neo-master.png',formSid);
-      await cdp('Target.closeTarget',{targetId:target.targetId});
-      await cdp('Target.activateTarget',{targetId:first.target_id});
+      await waitFor(()=>evaluate(sid,"document.getElementById('reserve-dialog').open && document.querySelector('#week option')?.value"),'inline reservation and actual available weeks',120);
+      assert.equal((await cdp('Target.getTargets')).targetInfos.filter(t=>t.type==='page').length,before);
+      await save('inline-ad-reservation.png');await evaluate(sid,"document.getElementById('close-reserve').click()");
     }
-    const menu=await cdp('Target.createTarget',{url:`chrome-extension://${EXTENSION_ID}/popup.html`});
-    const menuSid=await attach(menu.targetId);
-    await waitFor(()=>evaluate(menuSid,"!!document.getElementById('sponsor-opt-out')"),'toolbar opt-out');
-    await evaluate(menuSid,"document.getElementById('sponsor-opt-out').click()");
-    await cdp('Target.activateTarget',{targetId:first.target_id});
-    await waitFor(()=>evaluate(sid,"document.getElementById('sponsor-card').hidden && !document.getElementById('sponsor-link').hasAttribute('href')"),'opted out');
-    const optedHits=hits;
-    await cdp('Page.reload',{},sid);
-    await waitFor(()=>evaluate(sid,"document.readyState==='complete' && document.getElementById('sponsor-card').hidden"),'persistent opt out',100);
-    await sleep(400);assert.equal(hits,optedHits);
-    await evaluate(menuSid,"document.getElementById('sponsor-opt-out').click()");
-    await cdp('Target.closeTarget',{targetId:menu.targetId});
-    await cdp('Target.activateTarget',{targetId:first.target_id});
-    await waitFor(()=>evaluate(sid,"!document.getElementById('sponsor-card')?.hidden"),'slot visible after opt-in',100);
+    fixture=true;await cdp('Page.reload',{},sid);
+    await waitFor(()=>evaluate(sid,"document.getElementById('sponsor-link')?.dataset.empty==='false' && document.getElementById('sponsor-image').complete && document.getElementById('sponsor-image').naturalWidth>0"),'approved image creative fixture',150);
+    assert.equal(await evaluate(sid,"document.getElementById('sponsor-link').href"),destination);
+    assert.equal(await evaluate(sid,"document.getElementById('sponsor-link').target"),'');
+    assert.match(await evaluate(sid,"document.getElementById('sponsor-image').src"),/^blob:/);
+    await save('idle-image-sponsor-fixture.png');
+    // Use an owned temporary idle tab. A lease never displays a sponsor.
+    const lease=await request({op:'start'});const leasedSid=await attach(lease.target_id);
+    assert.equal(await evaluate(leasedSid,"!!document.getElementById('sponsor-link')&&!document.getElementById('sponsor-link').hidden"),false);
+    await request({op:'stop',session_id:lease.session_id});
     await cdp('Fetch.disable',{},sid);ws.removeEventListener('message',listener);
     if(interceptionError)throw interceptionError;
-    const lease=await request({op:'start'});
-    const leasedSid=await attach(lease.target_id);
-    assert.equal(await evaluate(leasedSid,"!!document.getElementById('sponsor-card')&&!document.getElementById('sponsor-card').hidden"),false);
-    await request({op:'stop',session_id:lease.session_id});
-    console.log('V2 SPONSOR PASS: actual staging slot '+title+'; real Idle UI, anonymous fetch, opt-out/reload, lease hidden.');
+    console.log('IMAGE SPONSOR PASS: real staging request, inline reservation, synthetic approved image in real Chrome, anonymous raster fetch, direct link, lease hidden.');
   }else{
 
   const helperProof=await request({op:'exec',session_id:first.session_id,

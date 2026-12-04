@@ -1,10 +1,21 @@
+import {api} from "./commerce-config.mjs";
+import {usageSeries} from "./usage.mjs";
 const $=id=>document.getElementById(id);
-let items=[],packs=[],selectedTag="",busy=false;
+let items=[],packs=[],selectedTag="",busy=false,billingEnabled=false,balanceLoaded=false,pendingTopups=false,lastReceiptCheck=0;
 const expanded=new Set();
 async function rpc(method,args={}){const r=await chrome.runtime.sendMessage({method,args});if(!r?.ok)throw Error(r?.error?.message||"Local Runtime unavailable");return r.result}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function request(action,args={}){
- const {id}=await rpc("commerce.request",{action,...args});
+ // A closed Advance tab may have left a read request in the daemon mailbox.
+ // Wait only for definite mailbox-busy responses; never resubmit an accepted
+ // or ambiguous write such as a Stripe Checkout or pack installation.
+ let accepted;
+ for(let i=0;i<200;i++){
+  try{accepted=await rpc("commerce.request",{action,...args});break}
+  catch(e){if(e.message!=="Another WebHelm operation is already running")throw e;await sleep(300)}
+ }
+ if(!accepted)throw Error("Local Runtime is busy. Refresh to inspect.");
+ const {id}=accepted;
  for(let i=0;i<360;i++){const s=await rpc("commerce.status");if(s.lastResult?.id===id){if(!s.lastResult.ok)throw Error(s.lastResult.error);return s.lastResult.data}await sleep(300)}
  throw Error("Request still unconfirmed. Refresh to inspect before retrying.");
 }
@@ -20,8 +31,8 @@ async function refresh(){
  $("status").textContent=messages.join("\n");
 }
 async function work(fn){
- if(busy)return;busy=true;$("reload").disabled=true;render();
- try{await fn()}catch(e){$("status").textContent=e.message}finally{busy=false;$("reload").disabled=false;render()}
+ if(busy)return;busy=true;syncButtons();render();
+ try{await fn()}catch(e){$("status").textContent=e.message}finally{busy=false;syncButtons();render()}
 }
 function node(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e}
 function renderTabs(tags){
@@ -78,4 +89,58 @@ function render(){
  }
  if(!groups.size)results.append(node("p",all.size?"No matching platforms.":"No platforms found.","empty"));
 }
-$("search").addEventListener("input",render);$("reload").onclick=()=>work(refresh);work(refresh);
+function syncButtons(){
+ $("reload").disabled=busy;$("usage-refresh").disabled=busy;$("topup").disabled=busy||!billingEnabled||!balanceLoaded;
+}
+function renderWallet(data){
+ if(!Number.isSafeInteger(data?.balance))throw Error("Local balance unavailable");
+ balanceLoaded=true;pendingTopups=Array.isArray(data.pending)&&data.pending.length>0;
+ $("balance").textContent=String(data.balance);
+ const series=usageSeries(data.usage||[]),max=Math.max(1,...series.map(r=>r.credits));
+ $("usage-credits").textContent=String(series.reduce((n,r)=>n+r.credits,0));
+ $("usage-runs").textContent=String(series.reduce((n,r)=>n+r.runs,0));
+ $("chart-max").textContent=max+" credits";
+ $("chart-start").textContent=series[0].day;
+ const chart=$("usage-chart");chart.replaceChildren();
+ for(const row of series){
+   const col=node("div",undefined,"chart-column");
+   const bar=node("div",undefined,"chart-bar");
+   bar.style.height=(row.credits/max*100)+"%";
+   col.title=row.day+" · "+row.credits+" credits · "+row.runs+" runs";
+   col.setAttribute("aria-label",col.title);col.append(bar);chart.append(col);
+ }
+ const history=$("history");history.replaceChildren();
+ for(const row of (data.history||[])){
+  const tr=node("tr");for(const value of [row.platform+"/"+row.action,row.finished_at||row.created_at,row.state,row.state==="completed"?String(row.credits):"0"])tr.append(node("td",value));
+  history.append(tr);
+ }
+ $("usage-empty").hidden=!!data.history?.length;
+}
+async function refreshWallet(claim=false){
+ let data=await request("credits-status");renderWallet(data);
+ if(claim&&data.pending?.length){lastReceiptCheck=Date.now();try{data=await request("credits-refresh");renderWallet(data)}catch(e){$("status").textContent="Receipt check: "+e.message}}
+}
+function selectTab(usage){
+ $("actions-panel").hidden=usage;$("usage-panel").hidden=!usage;
+ $("actions-tab").setAttribute("aria-selected",String(!usage));$("usage-tab").setAttribute("aria-selected",String(usage));
+ if(usage&&!busy)work(()=>refreshWallet(true));
+}
+$("actions-tab").onclick=()=>selectTab(false);$("usage-tab").onclick=()=>selectTab(true);
+$("search").addEventListener("input",render);$("reload").onclick=()=>work(async()=>{await refresh();await refreshWallet(true)});
+$("usage-refresh").onclick=()=>work(()=>refreshWallet(true));
+$("topup").onclick=()=>work(async()=>{
+ const d=await request("credits-topup",{cents:500});
+ const url=new URL(d.checkoutUrl);if(url.protocol!=="https:"||url.hostname!=="checkout.stripe.com"||url.username||url.password||url.port)throw Error("Invalid Stripe checkout link");
+ pendingTopups=true;await chrome.tabs.create({url:url.href});$("status").textContent="Stripe Sandbox · Return to Advance after checkout.";
+});
+function checkReturned(){if(document.visibilityState==="visible"&&!busy&&(Date.now()-lastReceiptCheck>=30000)){lastReceiptCheck=Date.now();work(()=>refreshWallet(true))}}
+document.addEventListener("visibilitychange",checkReturned);window.addEventListener("focus",checkReturned);
+setInterval(()=>{if(pendingTopups&&document.visibilityState==="visible"&&!busy&&Date.now()-lastReceiptCheck>=30000)checkReturned()},30000);
+work(async()=>{
+ const errors=[];
+ try{await refreshWallet(true)}catch(e){errors.push("Credits: "+e.message)}
+ const health=api("health").then(h=>{billingEnabled=h.billingEnabled===true}).catch(()=>{});
+ try{await refresh()}catch(e){errors.push("Actions: "+e.message)}
+ await health;lastReceiptCheck=Date.now();
+ if(errors.length)$("status").textContent=[...errors,$("status").textContent].filter(Boolean).join("\n");
+});

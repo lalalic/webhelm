@@ -40,9 +40,21 @@ test('offline local SQLite receipt and per-action counter: duplicate, failed, re
  store.close();store=new LocalCredits(file,opts);
  assert.equal(store.status().balance,497);
  assert.equal(store.status().history.length,3);
+ assert.equal(store.status().usage.reduce((n,x)=>n+x.credits,0),3);
+ assert.equal(store.status().usage.reduce((n,x)=>n+x.runs,0),2);
  assert.equal(store.status().history.find(x=>x.id===b).state,'released');
  assert.throws(()=>store.reserve('fixture','too-expensive',498),/Insufficient/);
  assert.equal(store.status().balance,497);
  assert.equal(fs.statSync(file).mode&0o777,0o600);
  store.close();
+});
+
+test('usage aggregation includes more than the limited history and excludes failed/reserved runs',t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'wh-usage-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const store=new LocalCredits(path.join(root,'credits.sqlite3'));t.after(()=>store.close());
+ store.db.prepare('UPDATE wallet SET balance=500').run();
+ for(let i=0;i<105;i++){const id=store.reserve('fixture','paid',1);store.settle(id,true)}
+ store.settle(store.reserve('fixture','failure',9),false);store.reserve('fixture','pending',8);
+ const data=store.status();
+ assert.equal(data.history.length,100);assert.equal(data.usage.reduce((n,x)=>n+x.credits,0),105);assert.equal(data.usage.reduce((n,x)=>n+x.runs,0),105);
 });
