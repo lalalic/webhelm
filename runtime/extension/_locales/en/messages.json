@@ -812,5 +812,17 @@
   },
   "ad_nonrefundable": {
     "message": "Prepaid campaign budget is non-refundable, including unused budget when the campaign ends, subject to applicable law."
+  },
+  "installed_locally": {
+    "message": "Installed locally"
+  },
+  "local_actions_available": {
+    "message": "Local Actions available"
+  },
+  "local_install_hint": {
+    "message": "Local Actions are managed in your local checkout and are not removed by Advance."
+  },
+  "install_missing": {
+    "message": "Install missing Actions"
   }
 }

@@ -1,3 +1,4 @@
+import {platformInstallState,platformLogo} from "./platform-install-state.mjs";
 import {t, localizePage, localizeError} from "./i18n.mjs";
 import {api} from "./commerce-config.mjs";
 import {usageSeries} from "./usage.mjs";
@@ -120,20 +121,34 @@ function render(){
  const title=([platform,g])=>g.actions[0]?.platformName||items.find(a=>a.platform===platform)?.platformName||(g.packs[0]?.platformCatalog?.[platform]?.title)||(g.packs[0]?.platforms.length===1?g.packs[0].title:platform)||platform;
  for(const [platform,g] of [...groups.entries()].sort((a,b)=>title(a).localeCompare(title(b)))){
   const {actions,packs:offers}=g,article=node("article",undefined,"platform-card");article.dataset.platform=platform;
-  const name=title([platform,g]),head=node("div",undefined,"platform-head"),mark=node("div",name.slice(0,2).toUpperCase(),"platform-mark");mark.setAttribute("aria-hidden","true");
-  const heading=node("div",undefined,"platform-heading");heading.append(node("h2",name),node("p",actions.length?(actions.length===1?t("one_action","$1 action",actions.length):t("action_count","$1 actions",actions.length)):t("available_install","Available to install")));
-  head.append(mark,heading);article.append(head);
+  const name=title([platform,g]),head=node("div",undefined,"platform-head");
+  const logo=platformLogo(platform);
+  if(logo){
+   const mark=node("img",undefined,"platform-mark");mark.alt="";mark.setAttribute("aria-hidden","true");mark.width=44;mark.height=44;
+   mark.addEventListener("error",()=>mark.remove(),{once:true});mark.src=chrome.runtime.getURL(logo);head.append(mark);
+  }
+  const actual=items.filter(a=>a.platform===platform),count=actual.filter(a=>!a.blocked).length;
+  const heading=node("div",undefined,"platform-heading");heading.append(node("h2",name),node("p",count?(count===1?t("one_action","$1 action",count):t("action_count","$1 actions",count)):actual.length?t("blocked","Blocked"):t("available_install","Available to install")));
+  head.append(heading);article.append(head);
   head.tabIndex=0;head.setAttribute("role","button");head.setAttribute("aria-haspopup","dialog");
   head.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();showPlatform(platform)}};
   article.onclick=e=>{if(!e.target.closest("button"))showPlatform(platform)};
   const tags=[...new Set([...offers.flatMap(p=>platformMetadata(p,platform)?.tags||p.tags),...actions.flatMap(a=>a.platformTags||[]),...actions.flatMap(a=>a.tags)])].slice(0,3);
   if(tags.length){const row=node("div",undefined,"card-tags");for(const tag of tags)row.append(node("span",sourceLabel(tag)));article.append(row)}
-  if(actions.some(a=>a.source==="Local"||a.source==="Override"))article.append(node("p",t("local_custom","Local customization"),"platform-note"));
+  if(actual.some(a=>!a.blocked&&(a.source==="Local"||a.source==="Override")))article.append(node("p",t("local_custom","Local customization"),"platform-note"));
   for(const p of offers){
-   const row=node("div",undefined,"pack-row"),label=node("span",sourceLabel(p.registry)+" · "+p.title+" · "+(p.registry==="Official"?(p.installedVersion||p.version).slice(0,8):"v"+(p.installedVersion||p.version)));
+   const state=platformInstallState(p,platform,items),installed=state==="downloaded";
+   const version=installed?(p.installedVersion||p.version):p.version;
+   const row=node("div",undefined,"pack-row"),label=node("span",sourceLabel(p.registry)+" · "+p.title+" · "+(p.registry==="Official"?version.slice(0,8):"v"+version));
    row.append(label);
-   const installed=p.registry==="Official"&&Array.isArray(p.enabledPlatforms)?p.enabledPlatforms.includes(platform):!!p.installedVersion;
-   const button=node("button",installed?t("remove_pack","Remove"):t("install","Install"));
+   if(state==="local"||state==="local-unknown"){
+    const status=node("span",state==="local"?t("installed_locally","Installed locally"):t("local_actions_available","Local Actions available"),"local-install-status");
+    status.dataset.pack=p.slug;status.dataset.registry=p.registry;status.dataset.packPlatform=platform;status.dataset.installState=state;
+    status.title=t("local_install_hint","Local Actions are managed in your local checkout and are not removed by Advance.");
+    row.append(status);article.append(row);continue;
+   }
+   const button=node("button",installed?t("remove_pack","Remove"):state==="partial"?t("install_missing","Install missing Actions"):t("install","Install"));
+   button.dataset.installState=state;
    button.dataset.pack=p.slug;button.dataset.registry=p.registry;button.dataset.packPlatform=platform;button.disabled=busy||!catalogFresh;
    if(installed)button.classList.add("remove-pack");
    button.onclick=()=>{

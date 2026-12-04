@@ -19,3 +19,25 @@ test('advertiser upload is bounded and serializes only MIME and bytes',async()=>
  assert.deepEqual(await encodeAdUpload(png),{mime:'image/png',data:'iVBORw=='});
  for(const file of [null,new Blob([], {type:'image/png'}),new Blob(['<svg/>'],{type:'image/svg+xml'}),new Blob([new Uint8Array(MAX_UPLOAD+1)],{type:'image/jpeg'})])await assert.rejects(encodeAdUpload(file),/up to 500 KB/);
 });
+
+import {PLATFORM_LOGOS,platformLogo,platformInstallState} from '../../runtime/extension/platform-install-state.mjs';
+test('Official card status distinguishes local coverage from removable downloaded packs',()=>{
+ const pack={registry:'Official',installedVersion:'a'.repeat(40),enabledPlatforms:['other'],platformCatalog:{youtube:{actions:[{name:'inspect'},{name:'post'}]}}};
+ const action=(name,source='Local',blocked=false,platform='youtube')=>({platform,name,source,blocked});
+ assert.equal(platformInstallState(pack,'youtube',[action('inspect'),action('post')]),'local');
+ assert.equal(platformInstallState(pack,'youtube',[action('inspect','Override'),action('post')]),'local');
+ assert.equal(platformInstallState(pack,'youtube',[action('inspect')]),'partial');
+ assert.equal(platformInstallState(pack,'youtube',[action('inspect'),action('post','Local',true)]),'partial');
+ assert.equal(platformInstallState(pack,'youtube',[action('inspect','Public'),action('post','Local',true),action('post','Local',false,'other')]),'available');
+ assert.equal(platformInstallState({...pack,enabledPlatforms:['youtube']},'youtube',[action('inspect'),action('post')]),'downloaded');
+ assert.equal(platformInstallState({...pack,platformCatalog:{}},'youtube',[action('inspect')]),'local-unknown');
+ assert.equal(platformInstallState({registry:'Public'},'youtube',[action('inspect'),action('post')]),'available');
+ assert.equal(platformInstallState({registry:'Public',installedVersion:'1.0.0'},'youtube',[]),'downloaded');
+});
+
+test('Official logos are bundled raster assets; unknown platforms do not use a placeholder or remote image',()=>{
+ assert.equal(PLATFORM_LOGOS.length,17);
+ assert.equal(new Set(PLATFORM_LOGOS).size,17);
+ assert.equal(platformLogo('youtube'),'icons/platforms/youtube.png');
+ for(const slug of ['unknown','../../secret','https://example.test/logo.png'])assert.equal(platformLogo(slug),null);
+});

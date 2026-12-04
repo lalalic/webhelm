@@ -812,5 +812,17 @@
   },
   "ad_nonrefundable": {
     "message": "广告预算为预付且不退款，投放结束后未使用的预算也不退回，但适用法律另有规定的除外。"
+  },
+  "installed_locally": {
+    "message": "已本地安装"
+  },
+  "local_actions_available": {
+    "message": "本地 Actions 可用"
+  },
+  "local_install_hint": {
+    "message": "本地 Actions 由本地工作区管理，不会被 Advance 移除。"
+  },
+  "install_missing": {
+    "message": "安装缺少的 Actions"
   }
 }

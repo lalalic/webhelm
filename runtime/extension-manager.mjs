@@ -4,6 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {LOCAL_ROOT} from './config-paths.mjs';
+import {PLATFORM_LOGOS,platformLogo} from './extension/platform-install-state.mjs';
 
 export const EXTENSION_ID='kkkpgmhpoeceojalkpfdidffdfnlgdog';
 const SOURCE=fileURLToPath(new URL('./extension/',import.meta.url));
@@ -14,11 +15,12 @@ export const EXTENSION_HOME=path.resolve(process.env.WEBHELM_EXTENSION_HOME ||
 const FILES=[
   'i18n.mjs','_locales/en/messages.json','_locales/zh_CN/messages.json','ad-placeholder-zh.svg',
   'manifest.json','service-worker.mjs','workspace-manager.mjs','workspace.html','helm.html','workspace-page.mjs',
-  'commerce-config.mjs','idle-commerce.mjs','ad-placeholder.svg','ad-creative.mjs','usage.mjs',
+  'commerce-config.mjs','idle-commerce.mjs','ad-placeholder.svg','ad-creative.mjs','usage.mjs','platform-install-state.mjs',
   'actions.html','actions.mjs','actions.css',
   'control-channel.mjs','control-rpc.mjs','design-mode.mjs','site-registry.mjs','popup-data.mjs','workspace-summary.mjs','session-badge.mjs','popup.html','popup.mjs',
   ...[16,32,48,128].map(size => `icons/webhelm-${size}.png`),
   ...[16,32].map(size => `icons/webhelm-offline-${size}.png`),
+  ...PLATFORM_LOGOS.map(platformLogo),
 ];
 
 function manifest(dir){
