@@ -7,12 +7,12 @@ mod helpers;
 pub mod lease;
 mod network;
 pub mod registry;
+mod tabs;
 mod webmcp;
 use crate::{
     browser::CdpClient,
     worker::{Invocation, RunReceipt, SessionWorker},
 };
-pub use helpers::BrowserBroker;
 use lease::{Lease, LeasePool};
 use serde_json::{Value, json};
 use std::{
@@ -23,6 +23,7 @@ use std::{
     },
     time::Duration,
 };
+use tabs::SessionBroker;
 use tokio::{
     sync::Mutex,
     time::{sleep, timeout},
@@ -31,10 +32,9 @@ use tokio::{
 pub struct ManagedSession {
     pub id: String,
     pub lease: Lease,
-    broker: Arc<BrowserBroker>,
+    broker: Arc<SessionBroker>,
     worker: Mutex<SessionWorker>,
     closing: AtomicBool,
-    pool: Arc<LeasePool>,
 }
 impl ManagedSession {
     pub async fn start(
@@ -62,12 +62,11 @@ impl ManagedSession {
         .await;
         match result {
             Ok(worker) => Ok(Self {
-                broker: Arc::new(BrowserBroker::new(browser, lease.clone(), id.clone())),
+                broker: Arc::new(SessionBroker::new(browser, pool, lease.clone(), id.clone())),
                 id,
                 lease,
                 worker: Mutex::new(worker),
                 closing: AtomicBool::new(false),
-                pool,
             }),
             Err(error) => {
                 pool.release(&lease)
@@ -76,6 +75,12 @@ impl ManagedSession {
                 Err(error)
             }
         }
+    }
+    pub fn current_target(&self) -> Option<String> {
+        self.broker.current()
+    }
+    pub fn tab_ids(&self) -> Vec<u64> {
+        self.broker.tab_ids()
     }
     pub async fn exec(&self, code: &str, deadline: Duration) -> Result<RunReceipt, String> {
         self.run(
@@ -117,7 +122,7 @@ impl ManagedSession {
         let result = worker
             .run(
                 invocation,
-                &BrowserBroker::names(),
+                &SessionBroker::names(),
                 self.broker.clone(),
                 deadline,
             )
@@ -128,7 +133,7 @@ impl ManagedSession {
         }
         result
     }
-    pub async fn stop(&self, deadline: Duration) -> Result<(), String> {
+    pub async fn stop(&self, deadline: Duration) -> Result<usize, String> {
         self.closing.store(true, Ordering::Release);
         self.broker.revoke();
         let mut worker = timeout(deadline, self.worker.lock())
@@ -142,7 +147,7 @@ impl ManagedSession {
         })
         .await
         .map_err(|_| "Session effects still pending; lease retained")?;
-        self.pool.release(&self.lease).await
+        self.broker.release_all(deadline).await
     }
 }
 

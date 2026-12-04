@@ -65,16 +65,16 @@ impl SessionRegistry {
     async fn list(&self) -> Vec<Value> {
         self.sessions.lock().await.values().map(|e|json!({
             "session_id":e.session.id,"workspace":e.session.lease.workspace,
-            "target_id":e.session.lease.target_id,"last_used_at":e.last_used.load(Ordering::Acquire)
+            "target_id":e.session.current_target(),"last_used_at":e.last_used.load(Ordering::Acquire)
         })).collect()
     }
     async fn stop(&self, id: &str) -> Result<Value, String> {
         let e = self.get(id).await?;
-        e.session.stop(Duration::from_secs(60)).await?;
+        let returned = e.session.stop(Duration::from_secs(60)).await?;
         self.sessions.lock().await.remove(id);
         Ok(
             json!({"session_id":id,"workspace":e.session.lease.workspace,
-            "target_id":e.session.lease.target_id,"closed_tabs":0,"returned_tabs":1,
+            "target_id":e.session.lease.target_id,"closed_tabs":0,"returned_tabs":returned,
             "returned_to_idle":true,"release_error":null}),
         )
     }
@@ -129,7 +129,7 @@ impl SessionRegistry {
                 e.last_used.store(now(), Ordering::Release);
                 let r = r?;
                 let mut receipt = json!({"session_id":id,"workspace":e.session.lease.workspace,
-                    "target_id":e.session.lease.target_id,"stdout":r.stdout.join("\n"),"stderr":r.stderr.join("\n")});
+                    "target_id":e.session.current_target(),"stdout":r.stdout.join("\n"),"stderr":r.stderr.join("\n")});
                 match r.result {
                     Ok(v) => {
                         receipt["ok"] = json!(true);

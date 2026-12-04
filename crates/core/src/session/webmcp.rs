@@ -74,7 +74,7 @@ impl Events {
     ) -> bool {
         let deadline = Instant::now() + Duration::from_millis(ms);
         loop {
-            if self.invalidated || broker.check().is_err() {
+            if self.invalidated || broker.check_current().is_err() {
                 return false;
             }
             if ready(self) {
@@ -137,7 +137,7 @@ impl BrowserBroker {
             return Err("invalid WebMCP input".into());
         }
         let _lock = self.webmcp_gate.lock().await;
-        if self.check().is_err() {
+        if self.check_current().is_err() {
             return Ok(Value::Null);
         }
         let mut rx = self.browser.subscribe();
@@ -163,7 +163,7 @@ impl BrowserBroker {
             .send("WebMCP.enable", json!({}), Some(&self.lease.attachment))
             .await;
         if let Err(e) = enabled {
-            if matches!(e, CdpError::Remote { code: -32601, .. }) && self.check().is_ok() {
+            if matches!(e, CdpError::Remote { code: -32601, .. }) && self.check_current().is_ok() {
                 return Ok(if list { json!([]) } else { Value::Null });
             }
             // An uncertain enable is cleaned up even when ownership was revoked.
@@ -200,7 +200,7 @@ impl BrowserBroker {
                     .collect();
                 return bounded(json!(definitions));
             };
-            if !events.tools.iter().any(|t| t["name"] == tool) || self.check().is_err() {
+            if !events.tools.iter().any(|t| t["name"] == tool) || self.check_current().is_err() {
                 return Value::Null;
             }
             let response = self
@@ -250,7 +250,7 @@ impl BrowserBroker {
                 .send("WebMCP.disable", json!({}), Some(&self.lease.attachment))
                 .await;
         }
-        Ok(if self.check().is_ok() {
+        Ok(if self.check_current().is_ok() {
             result
         } else {
             Value::Null

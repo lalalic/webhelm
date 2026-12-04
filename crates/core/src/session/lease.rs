@@ -47,6 +47,9 @@ impl LeasePool {
             .call("workspace.status", json!({"name":workspace}))
             .await
     }
+    pub async fn list_workspaces(&self) -> Result<Value, String> {
+        self.extension.call("workspace.list", json!({})).await
+    }
     pub async fn acquire(&self, workspace: &str) -> Result<Lease, String> {
         let mut held = self.held.lock().await;
         let excluded: Vec<_> = held.keys().copied().collect();

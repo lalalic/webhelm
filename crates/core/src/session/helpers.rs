@@ -19,6 +19,8 @@ pub struct BrowserBroker {
     pub(super) browser: CdpClient,
     pub(super) lease: Lease,
     revoked: Arc<AtomicBool>,
+    active: Arc<AtomicBool>,
+    init_scripts: Arc<std::sync::Mutex<Vec<String>>>,
     diagnostics: Diagnostics,
     session_id: String,
     generation: Arc<std::sync::atomic::AtomicU64>,
@@ -33,6 +35,8 @@ impl BrowserBroker {
             browser,
             lease,
             revoked: Arc::new(AtomicBool::new(false)),
+            active: Arc::new(AtomicBool::new(true)),
+            init_scripts: Arc::new(std::sync::Mutex::new(Vec::new())),
             diagnostics,
             session_id,
             generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
@@ -60,6 +64,9 @@ impl BrowserBroker {
             "snapshot",
             "upload_file",
             "wait_for_response",
+            "add_init_script",
+            "list_frames",
+            "js_in_frame",
         ]
         .into_iter()
         .map(str::to_owned)
@@ -68,6 +75,17 @@ impl BrowserBroker {
     pub fn revoke(&self) {
         self.revoked.store(true, Ordering::Release);
         self.diagnostics.stop();
+    }
+    pub(super) fn set_active(&self, active: bool) {
+        self.active.store(active, Ordering::Release);
+    }
+    pub(super) fn check_current(&self) -> Result<(), String> {
+        self.check()?;
+        if self.active.load(Ordering::Acquire) {
+            Ok(())
+        } else {
+            Err("Session target changed".into())
+        }
     }
     pub(super) fn check(&self) -> Result<(), String> {
         if self.revoked.load(Ordering::Acquire) || self.browser.is_closed() {
@@ -86,7 +104,7 @@ impl BrowserBroker {
         self.check()?;
         Ok(r)
     }
-    async fn evaluate(&self, expression: &str) -> Result<Value, String> {
+    pub(super) async fn evaluate(&self, expression: &str) -> Result<Value, String> {
         let r=self.cdp("Runtime.evaluate",json!({"expression":expression,"returnByValue":true,"awaitPromise":true,"userGesture":true})).await?;
         if let Some(e) = r.get("exceptionDetails") {
             return Err(e["exception"]["description"]
@@ -147,12 +165,7 @@ impl BrowserBroker {
                 .ok_or_else(|| "Expected string argument".to_owned())
         };
         match name {
-            "js" => {
-                if b != undefined() && b.as_str() != Some(&self.lease.target_id) {
-                    return Err("Target outside active Session".into());
-                }
-                self.evaluate(&string(&a)?).await
-            }
+            "js" => self.evaluate(&string(&a)?).await,
             "goto_url" => {
                 let nav = self
                     .cdp("Page.navigate", json!({"url":string(&a)?}))
@@ -257,6 +270,9 @@ impl BrowserBroker {
                 .await;
                 Ok(undefined())
             }
+            "add_init_script" => self.add_init_script(&string(&a)?).await,
+            "list_frames" => self.list_frames().await,
+            "js_in_frame" => self.js_in_frame(&string(&a)?, &string(&b)?).await,
             "capture_screenshot" => self.screenshot(&a).await,
             "upload_file" => self.upload(args).await,
             "wait_for_response" => self.observe_response(&a).await,
@@ -277,5 +293,84 @@ impl HelperBroker for BrowserBroker {
             "events" => self.diagnostics.take(),
             _ => Err("Unknown synchronous helper".into()),
         }
+    }
+}
+
+impl BrowserBroker {
+    pub(super) async fn add_init_script(&self, source: &str) -> Result<Value, String> {
+        self.check()?;
+        let r = self
+            .browser
+            .send(
+                "Page.addScriptToEvaluateOnNewDocument",
+                json!({"source":source}),
+                Some(&self.lease.attachment),
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        let id = r["identifier"]
+            .as_str()
+            .ok_or("init script registration not confirmed")?;
+        self.init_scripts.lock().unwrap().push(id.into());
+        self.check()?;
+        Ok(json!({"registered":true}))
+    }
+    pub(super) async fn cleanup_init_scripts(&self) -> Result<(), String> {
+        loop {
+            let id = self.init_scripts.lock().unwrap().last().cloned();
+            let Some(id) = id else {
+                return Ok(());
+            };
+            self.browser
+                .send(
+                    "Page.removeScriptToEvaluateOnNewDocument",
+                    json!({"identifier":id}),
+                    Some(&self.lease.attachment),
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+            self.init_scripts.lock().unwrap().pop();
+        }
+    }
+    async fn list_frames(&self) -> Result<Value, String> {
+        let r = self.cdp("Page.getFrameTree", json!({})).await?;
+        fn visit(tree: &Value, out: &mut Vec<Value>) {
+            if let Some(frame) = tree.get("frame") {
+                out.push(json!({"id":frame["id"],"url":frame["url"]}));
+            }
+            if let Some(children) = tree["childFrames"].as_array() {
+                for child in children {
+                    visit(child, out);
+                }
+            }
+        }
+        let mut frames = Vec::new();
+        visit(&r["frameTree"], &mut frames);
+        Ok(json!(frames))
+    }
+    async fn js_in_frame(&self, frame: &str, expression: &str) -> Result<Value, String> {
+        if !self
+            .list_frames()
+            .await?
+            .as_array()
+            .is_some_and(|frames| frames.iter().any(|f| f["id"] == frame))
+        {
+            return Err("frame outside active Session target".into());
+        }
+        self.check_current()?;
+        let world = self
+            .cdp(
+                "Page.createIsolatedWorld",
+                json!({"frameId":frame,"worldName":"webhelm-frame"}),
+            )
+            .await?;
+        let r=self.cdp("Runtime.evaluate",json!({"expression":expression,"contextId":world["executionContextId"],"returnByValue":true,"awaitPromise":true})).await?;
+        if let Some(e) = r.get("exceptionDetails") {
+            return Err(e["text"]
+                .as_str()
+                .unwrap_or("frame evaluation failed")
+                .into());
+        }
+        Ok(r["result"].get("value").cloned().unwrap_or_else(undefined))
     }
 }

@@ -159,7 +159,7 @@ fn observe(e: CdpEvent, attachment: &str, opts: &Options, requests: &mut HashMap
 impl BrowserBroker {
     pub(super) async fn observe_response(&self, options_value: &Value) -> Result<Value, String> {
         let opts = options(options_value)?;
-        self.check()?;
+        self.check_current()?;
         let mut rx = self.browser.subscribe();
         let mut requests: HashMap<String, Request> = HashMap::new();
         let mut navigation = None;
@@ -167,7 +167,8 @@ impl BrowserBroker {
         // Register before navigation, and continue draining events while
         // awaiting navigation so a fast response can't be missed.
         let nav = async {
-            self.check().map_err(crate::browser::CdpError::Invalid)?;
+            self.check_current()
+                .map_err(crate::browser::CdpError::Invalid)?;
             self.browser
                 .send(
                     "Page.navigate",
@@ -178,7 +179,7 @@ impl BrowserBroker {
         };
         tokio::pin!(nav);
         let answer = loop {
-            if self.check().is_err() || Instant::now() >= deadline {
+            if self.check_current().is_err() || Instant::now() >= deadline {
                 break None;
             }
             if let Some((loader, frame)) = &navigation
@@ -213,7 +214,7 @@ impl BrowserBroker {
         let Some((id, url)) = answer else {
             return Ok(Value::Null);
         };
-        if self.check().is_err() {
+        if self.check_current().is_err() {
             return Ok(Value::Null);
         }
         let left = deadline.saturating_duration_since(Instant::now());
@@ -242,7 +243,7 @@ impl BrowserBroker {
         } else {
             body.as_bytes().to_vec()
         };
-        if bytes.len() as u64 > opts.max_bytes || self.check().is_err() {
+        if bytes.len() as u64 > opts.max_bytes || self.check_current().is_err() {
             return Ok(Value::Null);
         }
         let Ok(value) = serde_json::from_slice::<Value>(&bytes) else {

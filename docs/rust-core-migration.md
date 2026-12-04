@@ -46,7 +46,7 @@ A quarantined lease is not handed out twice. The real Chrome test verifies
 two simultaneous managed sessions, Node Action DOM fill/click, Unicode
 receipts, cross-target rejection and idle release.
 
-R3 is **partial**. It is single-tab only; production Session registry,
+R3 is **partial**. Production Session registry,
 continuous Extension heartbeat/control polling, reconnect reconciliation,
 popup adoption, custom user helpers,
 Design Mode, and other helper parity remain outstanding. This is not
@@ -61,7 +61,12 @@ The real disposable Chrome fixture exercises native WebMCP list/read/write,
 absent tools, JSON matching by origin/path/query and navigation loader,
 response size rejection, actual file input upload and PNG output.
 URL matching accepts a conservative HTTP URI subset; full WHATWG URL
-normalization and multiple-tab ownership are not yet implemented.
+normalization remains pending. Managed multi-tab ownership now pins each
+helper call to its selected attachment. New/switch/list/activate/close
+helpers enforce ownership, block close with active pins, and return
+physical tabs to idle after removing init scripts. Frame lookup/evaluation
+and init-script registration and cleanup are covered by real Chrome E2E.
+Unmanaged popup adoption is still pending.
 
 ## Phase R4: initial legacy daemon IPC integration
 
