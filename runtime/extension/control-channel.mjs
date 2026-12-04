@@ -97,7 +97,7 @@ export class ControlChannel {
   async requestCommerce(action,cents,slug,version,registry) {
     return this.serialize(async()=>{
       if(!['credits-status','credits-topup','credits-refresh','actions-catalog','pack-install'].includes(action))throw Error('Invalid commerce request');
-      if(action==='pack-install'&&(!['Official','Public'].includes(registry)||typeof slug!=='string'||!(registry==='Official'?/^[a-z0-9][a-z0-9-]*$/:/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/).test(slug)||typeof version!=='string'||!/^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/.test(version)))throw Error('Invalid pack identifier');
+      if(action==='pack-install'&&(!['Official','Public'].includes(registry)||typeof slug!=='string'||!(registry==='Official'?/^[a-z0-9][a-z0-9-]*$/:/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/).test(slug)||typeof version!=='string'||!(registry==="Official"?/^[a-f0-9]{40}$/:/^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/).test(version)))throw Error('Invalid pack identifier');
       if(action==='credits-topup'&&![500,1000,2000].includes(cents))throw Error('Invalid topup amount');
       const state=this.normalize(await this.read());
       if(state.request)throw Error('Another WebHelm operation is already running');

@@ -54,7 +54,7 @@ function render(){
   if(tags.length){const row=node("div",undefined,"card-tags");for(const tag of tags)row.append(node("span",tag));article.append(row)}
   if(actions.some(a=>a.source==="Local"||a.source==="Override"))article.append(node("p","Local customization","platform-note"));
   for(const p of offers){
-   const row=node("div",undefined,"pack-row"),label=node("span",p.registry+" · "+p.title+(p.installedVersion?" · v"+p.installedVersion:" · v"+p.version));
+   const row=node("div",undefined,"pack-row"),label=node("span",p.registry+" · "+p.title+" · "+(p.registry==="Official"?(p.installedVersion||p.version).slice(0,8):"v"+(p.installedVersion||p.version)));
    row.append(label);
    const button=node("button",p.update?"Update":p.installedVersion?"Installed":"Install");
    button.dataset.pack=p.slug;button.dataset.registry=p.registry;button.disabled=busy||!!p.installedVersion&&!p.update;

@@ -93,15 +93,11 @@ async function main(args = process.argv.slice(2)) {
     throw Error('credits status | topup CENTS | refresh | import RECEIPT.json');
   }
   if (group === 'pack') {
-    const runtime = JSON.parse(fs.readFileSync(path.join(ROOT, '..', 'package.json'), 'utf8')).version;
-    const base=arg(args,'--base')||process.env.WEBHELM_PACK_REGISTRY_URL;
-    const slug = args[2], version = args[3];
-    if (!slug || !version) throw Error('pack install/rollback requires SLUG VERSION');
+    const slug=args[2],version=args[3];
+    if(!slug||!version)throw Error('pack install/rollback requires SLUG VERSION');
     if(command==='install-public')return emit(await installPublicPack(slug,version));
-    if (command === 'rollback') return emit(rollbackRegistryPack(slug, version,{runtime,base:arg(args,'--base')||process.env.WEBHELM_PACK_REGISTRY_URL}));
-    if (command === 'install') {
-      return emit(await installRegistryPack(slug, version, {runtime, base}));
-    }
+    if(command==='rollback')return emit(await rollbackRegistryPack(slug,version));
+    if(command==='install')return emit(await installRegistryPack(slug,version));
     throw Error('unsupported pack command');
   }
   if (group === 'setup') {

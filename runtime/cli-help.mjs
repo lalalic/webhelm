@@ -457,7 +457,7 @@ Output: JSON publish status and revision.
 
 Example:
   webhelm platform publish --message "fix(z): update composer selector"`,
-  pack: `webhelm pack — manage signed registry Action Packs
+  pack: `webhelm pack — manage Official GitHub and Public npm Action Packs
 
 Usage:
   webhelm pack install SLUG VERSION
@@ -470,11 +470,10 @@ Free Packs require no GitHub login. The existing Actions checkout is preserved.
   'pack install': `webhelm pack install — verify and install a registry Action Pack
 
 Usage:
-  webhelm pack install SLUG VERSION [--base HTTPS_REGISTRY]
+  webhelm pack install webhelm-actions COMMIT_SHA
 
-Uses the registry's Ed25519 public key and signed manifest, verifies the
-archive hash, paths and Runtime version, then atomically selects the new
-version under ~/.local/webhelm/registry-packs. Downloads require no account.
+Fetches the exact public GitHub commit anonymously, verifies Git object
+integrity, paths and manifests, then atomically selects the new version under ~/.local/webhelm/registry-packs. Downloads require no account.
 The Actions Git checkout is untouched. Action usage prices are local.
 Output: JSON install result.`,
   'pack install-public': `webhelm pack install-public — install a public npm Action Pack
@@ -489,9 +488,9 @@ Actions execute with local Runtime privileges; install only trusted packages.
   'pack rollback': `webhelm pack rollback — select an installed Pack version
 
 Usage:
-  webhelm pack rollback SLUG VERSION [--base HTTPS_REGISTRY]
+  webhelm pack rollback webhelm-actions COMMIT_SHA
 
-Revalidates signature, file hashes and current Runtime compatibility, then changes only the Pack's current symlink. The Actions Git checkout
+Compares all installed files to the exact public GitHub commit, then changes only the Pack's current symlink. The Actions Git checkout
 and browser Runtime are untouched. Output: JSON rollback result.`,
 };
 

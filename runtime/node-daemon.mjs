@@ -1046,7 +1046,7 @@ async function pollExtensionControl() {
         response = {ok:true,stopped:await stopSession(sessionId)};
       } else if (action === 'actions-catalog') {
         const local=listActionCatalog();
-        const results=await Promise.allSettled([listRegistryCatalog({runtime:PACKAGE_VERSION,base:process.env.WEBHELM_PACK_REGISTRY_URL}),listPublicCatalog()]);
+        const results=await Promise.allSettled([listRegistryCatalog(),listPublicCatalog()]);
         const packs=[],registryErrors=[];
         for(const [index,result] of results.entries()){
           const registry=index===0?'Official':'Public';
@@ -1055,9 +1055,8 @@ async function pollExtensionControl() {
         }
         response={ok:true,data:{...local,packs,registryErrors}};
       } else if(action==='pack-install'){
-        const options={runtime:PACKAGE_VERSION,base:process.env.WEBHELM_PACK_REGISTRY_URL};
         if(pendingAction.registry==='Public')response={ok:true,data:await installPublicPack(pendingAction.slug,pendingAction.version)};
-        else if(pendingAction.registry==='Official')response={ok:true,data:await installMarketplacePack(pendingAction.slug,pendingAction.version,options)};
+        else if(pendingAction.registry==='Official')response={ok:true,data:await installMarketplacePack(pendingAction.slug,pendingAction.version)};
         else throw Error('Unknown registry');
       } else if (action === 'credits-status') {
         response={ok:true,data:localCredits().status()};

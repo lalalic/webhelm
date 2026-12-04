@@ -66,8 +66,6 @@ const env={...process.env,WEBHELM_CONFIG_ROOT:path.join(root,'config'),
   WEBHELM_PLATFORM_DIR:mockPlatforms,WEBHELM_PACKS_HOME:path.join(root,'registry'),WEBHELM_SITE_HEARTBEAT_POLL_MS:'1000'};
 if(process.env.WEBHELM_PUBLIC_USER_ONLY==='1'){
   delete env.WEBHELM_PLATFORM_DIR;
-  delete env.WEBHELM_PACK_PUBLIC_KEY;
-  delete env.WEBHELM_PACK_REGISTRY_URL;
   env.WEBHELM_ACTIONS_HOME=path.join(root,'actions');
   env.WEBHELM_PACKS_HOME=path.join(root,'registry');
   env.GIT_TERMINAL_PROMPT='0';
@@ -255,11 +253,11 @@ actions:
     await evaluate(menuSid,"document.querySelector('a[href=\"actions.html\"]').click()");
     const catalog=await waitFor(async()=>(await cdp('Target.getTargets')).targetInfos.find(t=>t.type==='page'&&t.url===`chrome-extension://${EXTENSION_ID}/actions.html`),'catalog opened');
     const catalogSid=await attach(catalog.targetId);
-    await waitFor(()=>evaluate(catalogSid,"document.querySelector('[data-pack=hello-webhelm][data-registry=Official]')?.textContent==='Install' && document.querySelectorAll('#results .action-row').length===7"),'grouped installed platforms',150);
+    await waitFor(()=>evaluate(catalogSid,"document.querySelectorAll('#results .action-row').length===7 && !document.getElementById('reload').disabled"),'grouped installed platforms',150);
     const state=()=>evaluate(catalogSid,"({cards:document.querySelectorAll('#results .platform-card').length,rows:document.querySelectorAll('#results .action-row').length})");
     const tag=value=>evaluate(catalogSid,`(()=>{const b=[...document.querySelectorAll('#tags button')].find(b=>b.dataset.tag===${JSON.stringify(value)});if(!b)throw Error('missing tag');b.click();return b.getAttribute('aria-pressed')})()`);
     const search=value=>evaluate(catalogSid,`(()=>{const e=document.getElementById('search');e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('input',{bubbles:true}))})()`);
-    assert.ok((await state()).cards>=3);assert.equal((await state()).rows,7);
+    assert.ok((await state()).cards>=2);assert.equal((await state()).rows,7);
     assert.equal(await evaluate(catalogSid,"document.querySelector('[data-platform=e2e-platform] .action-row')!==null"),true);
     assert.equal(await tag('automation'),'true');
     assert.deepEqual(await state(),{cards:1,rows:1});
@@ -272,32 +270,36 @@ actions:
     assert.match(await evaluate(catalogSid,"document.getElementById('results').innerText"),/7 credits/);
     await search('not-a-real-platform');assert.deepEqual(await state(),{cards:0,rows:0});
     await search('');await tag('');
-    assert.ok((await state()).cards>=3);assert.equal((await state()).rows,7);
-    // Real official signed Pack downloaded from Marketplace (not an injected archive).
-    await tag('Official');
-    assert.equal(await evaluate(catalogSid,"document.querySelector('[data-pack=hello-webhelm][data-registry=Official]').textContent"),'Install');
-    await evaluate(catalogSid,"document.querySelector('[data-pack=hello-webhelm][data-registry=Official]').click()");
-    await waitFor(()=>evaluate(catalogSid,"document.querySelector('[data-pack=hello-webhelm][data-registry=Official]')?.textContent==='Installed' && document.querySelector('[data-platform=hello-webhelm] .source')?.textContent==='Official'"),'actual signed official pack installed',400);
-    const runHello=()=>request({op:'platform-run',platform:'hello-webhelm',action:'page-title',auto_session:true,url:'https://webhelm.qili2.com/docs',config:{}});
-    const official=await runHello();assert.equal(official.result.ok,true);
-    assert.ok(fs.existsSync(path.join(env.WEBHELM_PACKS_HOME,'hello-webhelm','current','manifest.json')));
-    const custom=path.join(mockPlatforms,'hello-webhelm');
-    fs.mkdirSync(path.join(custom,'actions'),{recursive:true});
-    fs.writeFileSync(path.join(custom,'manifest.yaml'),'platform: hello-webhelm\nactions:\n  page-title: actions/custom.mjs\n  extra: actions/extra.mjs\n');
-    fs.writeFileSync(path.join(custom,'actions','custom.mjs'),"export default async()=>({source:'local-override'})");
-    fs.writeFileSync(path.join(custom,'actions','extra.mjs'),"export default async()=>({source:'local-extra'})");
-    const override=await runHello();assert.equal(override.result.value.source,'local-override');
-    await tag('');await evaluate(catalogSid,"document.getElementById('reload').click()");
-    await waitFor(()=>evaluate(catalogSid,"[...document.querySelectorAll('[data-platform=hello-webhelm] .source')].map(e=>e.textContent).includes('Override')"),'override source shown',250);
-    assert.equal(await evaluate(catalogSid,"document.querySelectorAll('[data-platform=hello-webhelm]').length"),1);
-    assert.equal(await evaluate(catalogSid,"document.querySelectorAll('[data-platform=hello-webhelm] .action-row').length"),2);
-    fs.writeFileSync(path.join(custom,'manifest.yaml'),'platform: hello-webhelm\nactions:\n  extra: actions/extra.mjs\n');
-    const restored=await runHello();assert.equal(restored.result.ok,true);assert.deepEqual(restored.result.value,official.result.value);
-    await evaluate(catalogSid,"document.getElementById('reload').click()");
-    await waitFor(()=>evaluate(catalogSid,"[...document.querySelectorAll('[data-platform=hello-webhelm] .source')].map(e=>e.textContent).includes('Official')"),'official fallback shown',250);
-    assert.equal(await tag('Public'),'true');
-    assert.equal(await tag(''),'true');
-    console.log('DUAL REGISTRY PASS: actual official download via Marketplace, real browser execution, local override and deletion fallback; Public tab present.');
+    assert.ok((await state()).cards>=2);assert.equal((await state()).rows,7);
+    // Run the real official GitHub install when the public distribution is
+    // available. A separate explicit local-only flag is used for offline
+    // local-credit/UI regressions; never misreport it as official acceptance.
+    if(process.env.WEBHELM_LOCAL_REGISTRY_ONLY!=='1'){
+      await tag('Official');
+      assert.equal(await evaluate(catalogSid,"document.querySelector('[data-pack=webhelm-actions][data-registry=Official]')?.textContent"),'Install');
+      await evaluate(catalogSid,"document.querySelector('[data-pack=webhelm-actions][data-registry=Official]').click()");
+      await waitFor(()=>evaluate(catalogSid,"document.querySelector('[data-pack=webhelm-actions][data-registry=Official]')?.textContent==='Installed' && document.querySelector('[data-platform=capcut] .source')?.textContent==='Official'"),'actual official GitHub commit installed',600);
+      assert.ok(fs.existsSync(path.join(env.WEBHELM_PACKS_HOME,'webhelm-actions','current','manifest.json')));
+      // The official read-only YouTube inspector safely reports blocked/login
+      // in a fresh unauthenticated profile. Never upload or publish content.
+      const runInspect=()=>request({op:'platform-run',platform:'youtube',action:'inspect',auto_session:true,url:'https://studio.youtube.com/',config:{}});
+      const official=await runInspect();assert.equal(official.result.ok,true);assert.ok(official.result.value.status);
+      const custom=path.join(mockPlatforms,'youtube');
+      fs.mkdirSync(path.join(custom,'actions'),{recursive:true});
+      fs.writeFileSync(path.join(custom,'manifest.yaml'),'platform: youtube\nactions:\n  inspect: actions/custom.mjs\n  extra: actions/extra.mjs\n');
+      fs.writeFileSync(path.join(custom,'actions','custom.mjs'),"export default async()=>({source:'local-override'})");
+      fs.writeFileSync(path.join(custom,'actions','extra.mjs'),"export default async()=>({source:'local-extra'})");
+      assert.equal((await runInspect()).result.value.source,'local-override');
+      await tag('');await evaluate(catalogSid,"document.getElementById('reload').click()");
+      await waitFor(()=>evaluate(catalogSid,"[...document.querySelectorAll('[data-platform=youtube] .source')].map(e=>e.textContent).includes('Override')"),'override source shown',250);
+      assert.equal(await evaluate(catalogSid,"document.querySelectorAll('[data-platform=youtube]').length"),1);
+      fs.writeFileSync(path.join(custom,'manifest.yaml'),'platform: youtube\nactions:\n  extra: actions/extra.mjs\n');
+      const restored=await runInspect();assert.equal(restored.result.ok,true);assert.ok(restored.result.value.status);
+      await evaluate(catalogSid,"document.getElementById('reload').click()");
+      await waitFor(()=>evaluate(catalogSid,"[...document.querySelectorAll('[data-platform=youtube] .source')].map(e=>e.textContent).includes('Official')"),'official fallback shown',250);
+      console.log('OFFICIAL GITHUB PASS: actual download, read-only browser execution, local override and fallback.');
+    }else console.log('LOCAL-ONLY REGRESSION: official download not tested.');
+    assert.equal(await tag('Public'),'true');assert.equal(await tag(''),'true');
     await evaluate(catalogSid,"for(const d of document.querySelectorAll('.platform-card details'))d.open=false");
     if(dir){const image=await cdp('Page.captureScreenshot',{format:'png'},catalogSid);fs.writeFileSync(path.join(dir,'marketplace-platform-cards.png'),Buffer.from(image.data,'base64'));}
     await cdp('Target.closeTarget',{targetId:catalog.targetId});await cdp('Target.closeTarget',{targetId:menu.targetId});
@@ -306,32 +308,19 @@ actions:
   }else if(process.env.WEBHELM_PUBLIC_USER_ONLY==='1'){
     const cli=async(...args)=>{const {execFile}=await import('node:child_process');const {promisify}=await import('node:util');return (await promisify(execFile)(process.execPath,[path.join(testedRuntime,'bin/webhelm.mjs'),...args],{env,timeout:30000})).stdout.trim()};
     assert.equal(await cli('--version'),RUNTIME_VERSION);
-    assert.match(await cli('pack','install','--help'),/signed manifest/);
+    assert.match(await cli('pack','install','--help'),/exact public GitHub commit/);
     await request({op:'stop',session_id:first.session_id});
-    const installed=JSON.parse(await cli('pack','install','hello-webhelm','1.0.0'));
-    assert.equal(installed.slug,'hello-webhelm');
-    const listed=await cli('platform','list');
-    assert.match(listed,/hello-webhelm/);
+    const {listRegistryCatalog}=await import('../../runtime/registry-packs.mjs');
+    const {packs}=await listRegistryCatalog({root:env.WEBHELM_PACKS_HOME});
+    const pack=packs.find(p=>p.slug==='webhelm-actions');assert.ok(pack);
+    const installed=JSON.parse(await cli('pack','install',pack.slug,pack.version));
+    assert.equal(installed.slug,pack.slug);
+    assert.match(await cli('platform','list'),/youtube/);
     assert.equal(fs.existsSync(path.join(env.WEBHELM_ACTIONS_HOME,'.git')),false);
-    const result=JSON.parse(await cli('platform','run','hello-webhelm','page-title','--auto-session','--url','https://webhelm.qili2.com/docs'));
-    console.log(JSON.stringify(result));
-    assert.equal(result.result.ok,true);
-    const value=result.result.value;
-    assert.equal(value.title,'Docs · WebHelm Cloud');
-    assert.equal(value.url,'https://webhelm.qili2.com/docs');
+    const result=JSON.parse(await cli('platform','run','youtube','inspect','--auto-session','--url','https://studio.youtube.com/'));
+    assert.equal(result.result.ok,true);assert.ok(result.result.value.status);
     assert.equal((await request({op:'list'})).sessions.length,0);
-    if(process.env.WEBHELM_USER_EVIDENCE_DIR){
-      const dir=path.resolve(process.env.WEBHELM_USER_EVIDENCE_DIR);
-      fs.mkdirSync(dir,{recursive:true});
-      const owned=await request({op:'start',url:'https://webhelm.qili2.com/actions'});
-      try{
-        const sid=await attach(owned.target_id);
-        await waitFor(()=>evaluate(sid,"!!document.querySelector('#catalog article code')"),'public marketplace command',80);
-        const image=await cdp('Page.captureScreenshot',{format:'png'},sid);
-        fs.writeFileSync(path.join(dir,'marketplace-candidate.png'),Buffer.from(image.data,'base64'));
-      }finally{await request({op:'stop',session_id:owned.session_id});}
-    }
-    console.log('PUBLIC USER PASS: official signed free pack, no GitHub login, actual daemon browser Action, automatic Session release');
+    console.log('PUBLIC USER PASS: exact public GitHub commit, no GitHub login, real read-only browser Action, automatic Session release');
   }else if(process.env.WEBHELM_SPONSOR_ONLY==='1'){
     const sid=await attach(first.target_id);
     const base='https://webhelm-commerce-v2-staging.lalalic-48f.workers.dev';
