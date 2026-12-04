@@ -317,3 +317,38 @@ lifecycle parity, actual authenticated Keep Alive, native Design Mode
 success, restart/recovery of existing Chrome Session state, and
 Worknode/home98 verification. Keep the production Node 2.0 selection
 until these are addressed.
+
+
+### Three-node release gate (2026-12-04)
+
+Built checkpoint 10b1231 release binaries for aarch64-apple-darwin
+and x86_64-apple-darwin with MACOSX_DEPLOYMENT_TARGET=11.0.
+Transferred candidate runtime archives with SHA-256 verification;
+all nodes used official Node v22.23.5. No production installation was
+replaced. Each live gate used a separate test queue database.
+
+| Node | Browser | Evidence | Result |
+|---|---|---|---|
+| Neo Master arm64 | Existing Chrome PID 45286 | MX9MFPRE_EB47C6B0 | MVP1/2/3 PASS |
+| Worknode arm64 | Existing Chrome PID 38468 | MX9MERXI_E48D7A61 | MVP1/2/3 PASS |
+| home98 x86_64, macOS 11.7.9 | Chrome 138 PID 62448 | MX9MG4HZ_0B601C3D | Rust live startup PASS; MVP1 FAIL |
+
+Both arm64 nodes persisted ordered SENT/send-clicked queue receipts,
+each with one attempt; all Rust leases returned to idle. Worknode
+rollback passed. Neo Master rollback initially reported not_checked
+after the 30-second deadline; the production Node daemon subsequently
+passed webhelm ensure with the original Chrome PID. All production
+queues were empty. home98 initially had a stale loaded Extension 1.0.76
+despite staged 2.0.0 files. With no active Sessions or queued items,
+the managed Chrome was restarted on the original profile and health
+became healthy. The x64 Rust candidate and bundled Node ran, but
+ChatGPT did not assign a durable thread ID after Send. No retry.
+A separate read-only Node production Session confirmed Log in and
+Sign up controls, no history links, and no composer. Authentication
+must be restored before the three-MVP gate can pass on home98.
+Its production daemon was restored and healthy.
+
+The live wrapper now probes login before stopping production and
+explicitly checks restored Chrome health via guard-check, with a
+longer retry window. These wrapper changes are syntax checked, not
+retested by sending additional messages.

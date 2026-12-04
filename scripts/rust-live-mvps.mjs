@@ -34,6 +34,27 @@ assert.equal(q.items.length,0,'Active production queue; refusing live gate');
 assert.ok(s.sessions.every(x=>process.argv.includes('--allow-wechat')&&x.workspace==='WeChat'),
  'Active production Sessions; refusing live gate');
 assert.equal(p.version,JSON.parse(await readFile(join(root,'package.json'),'utf8')).version);
+// Verify login on a temporary owned Session before stopping production.
+let probe;
+try{
+ probe=await request({op:'start',workspace:'WebHelm',url:'https://chatgpt.com/'});
+ const expression=`(()=>({origin:location.origin,login:[...document.querySelectorAll('button,a')].some(x=>/^(log in|sign in|登录)$/i.test((x.textContent||'').trim())),signup:[...document.querySelectorAll('button,a')].some(x=>/^(sign up|sign up for free|注册)$/i.test((x.textContent||'').trim())),historyLinks:document.querySelectorAll('a[href^="/c/"]').length,composer:!!document.querySelector('#prompt-textarea,[contenteditable=true]')}))()`;
+ const result=await request({op:'exec',session_id:probe.session_id,code:'await wait_for_load();\nawait sleep(2);\nawait js('+JSON.stringify(expression)+')'});
+ assert.equal(result.ok,true,'Could not verify ChatGPT login');
+ const v=result.value;
+ console.log(JSON.stringify({login_preflight:v}));
+ assert.equal(v?.origin,'https://chatgpt.com','Unexpected ChatGPT destination');
+ assert.ok(!v.login&&!v.signup&&v.composer,'ChatGPT login not confirmed; no live sends authorized');
+}finally{
+ if(probe?.session_id){
+  const stopped=await request({op:'stop',session_id:probe.session_id});
+  assert.equal(stopped.returned_to_idle,true,'Preflight Session cleanup failed');
+ }
+}
+const afterProbe=await request({op:'list'},false);
+assert.ok(afterProbe.sessions.every(x=>process.argv.includes('--allow-wechat')&&x.workspace==='WeChat'),'Production Sessions changed during preflight');
+assert.equal((await request({op:'queue-list'},false)).items.length,0,'Production queue changed during preflight');
+assert.equal((await request({op:'ping'},false)).pid,p.pid,'Production daemon changed during preflight');
 const scratch=await mkdtemp(join('/tmp','wh-rust-live-'));
 const runtime=join(scratch,'runtime'),platforms=join(scratch,'platforms');
 await mkdir(platforms,{mode:0o700});
@@ -86,10 +107,14 @@ try{
    // The parent process environment has never been modified, so the
    // original Node runtime can only reopen its real production socket.
    let restored;
-   for(let i=0;i<60;i++){
+   for(let i=0;i<180;i++){
     try{
      await ensureDaemon();
      restored=await request({op:'ping'},false);
+     if(restored.chrome_guard?.status!=='healthy'){
+      await request({op:'guard-check'},false);
+      restored=await request({op:'ping'},false);
+     }
      if(restored.chrome_guard?.status==='healthy')break;
     }catch{}
     await sleep(500);
