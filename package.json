@@ -19,6 +19,7 @@
   "scripts": {
     "test": "node scripts/check-file-length.mjs && node --test test/node/*.test.mjs test/workspace-*.test.mjs test/skill/*.test.mjs",
     "test:demo-media": "node --test test/e2e/demo-media.test.mjs",
+    "test:interop:worker": "cargo run --locked --manifest-path test/interop/worker-wire/Cargo.toml -- node \"$PWD/runtime/action-worker/session-process.mjs\"",
     "test:package": "npm pack --dry-run --json",
     "test:e2e:extension": "node test/e2e/extension-control.e2e.mjs",
     "test:e2e:chatgpt-mvps": "node scripts/chatgpt-three-mvps.mjs"

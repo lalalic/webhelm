@@ -1,8 +1,7 @@
 import crypto from 'node:crypto';
-import {initializeSessionContext} from '../../action-worker/session-execution.mjs';
 import {startLocalFileServer} from '../../local-file-server.mjs';
 import {sameIdleUrl,staleSession,withinDeadline,SessionDeadlineError} from '../../session-lifecycle.mjs';
-export function createSessionManager({state,sessions,targets,pendingLeaseTabIds,connectBrowser,defaultWorkspaceName,Mutex,extensionSupported,acquireIdentityLease,attach,sidFor,makeExtendedHelpers,extensionCall,visibleSessions,removeInitScripts,leaseMutex,delay}) {
+export function createSessionManager({state,sessions,targets,pendingLeaseTabIds,connectBrowser,defaultWorkspaceName,Mutex,extensionSupported,acquireIdentityLease,attach,sidFor,makeExtendedHelpers,extensionCall,visibleSessions,removeInitScripts,leaseMutex,delay,disposeSessionWorker}) {
 async function createSession(req={}) {
   if(state.upgradePending||state.actionsActivating)throw Error('WebHelm Runtime or Actions are updating; retry Session start');
   state.pendingSessionStarts++;
@@ -11,7 +10,7 @@ async function createSession(req={}) {
   const sid=crypto.randomBytes(8).toString('hex');
   const s={session_id:sid, workspace:req.workspace||await defaultWorkspaceName(), targetId:null,
     rootTargetId:null, workspaceSupported:false,targets:new Set(), attachments:new Map(), eventDisposers:new Map(),
-    leasedTabs:new Map(), idleUrls:new Map(), initScripts:new Map(), mutex:new Mutex(), events:[], namespace:null,context:null,
+    leasedTabs:new Map(), idleUrls:new Map(), initScripts:new Map(), mutex:new Mutex(), events:[], sessionHelpers:null,
     inFlight:0, pendingEffects:0, closing:false, poisoned:false, last_used_at:Date.now(), snapshotGeneration:0, snapshotTargetId:null};
   let targetId,lease;
   try {
@@ -35,7 +34,7 @@ async function createSession(req={}) {
     if(req.url && req.url!=='about:blank')await browser.send('Page.navigate',{url:req.url},sidFor(s,targetId));
     else if (lease) await browser.send('Page.navigate',{url:'about:blank'},sidFor(s,targetId));
     const h=await makeExtendedHelpers(s);
-    initializeSessionContext(s,h,sid);
+    s.sessionHelpers=h;
     sessions.set(sid,s);
     if(lease)pendingLeaseTabIds.delete(lease.tabId);
     return {session_id:sid,workspace:s.workspace,target_id:targetId,
@@ -150,6 +149,7 @@ async function closeSessionOwned(s){
     const returnedTabs=s.leasedTabs.size;
     const closedChildTabs=s.targets.size - returnedTabs;
     await s.mutex.run(async()=>{
+      await disposeSessionWorker(s);
       try {
         await s.demoCapture?.dispose();
         s.demoCaptureDisposer?.();

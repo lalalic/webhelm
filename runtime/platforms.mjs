@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {executeActionModule} from './action-worker/action-module.mjs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parse as parseYaml } from 'yaml';
@@ -244,12 +245,8 @@ export function validateConfig(platform, action, config, profile) {
 }
 
 export async function invokePlatformAction(platform, action, { helpers, config, log, resolved=resolveAction(platform,action) }) {
-  const file = resolved.file;
-  validateConfig(platform, action, config,resolved.manifest);
-  const module = await import(pathToFileURL(file).href + `?mtime=${fs.statSync(file).mtimeMs}`);
-  const runner = module.run || module.default;
-  if (typeof runner !== 'function') throw new Error(`Node action does not export a run function: ${platform}/${action}`);
-  return runner({ helpers, config, log });
+  validateConfig(platform,action,config,resolved.manifest);
+  return executeActionModule({file:resolved.file,platform,action,helpers,config,log});
 }
 
 /** Find the queue whose policy dispatches an Action. Never infer registration from

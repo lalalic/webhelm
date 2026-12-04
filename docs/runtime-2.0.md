@@ -1,11 +1,13 @@
 # WebHelm 2.0 Runtime refactor
 
-## Status: Node.js modularization
+## Status: isolated Node.js workers and Worker Protocol v1
 
 The 2.0 development branch is intentionally separate from the deployed 1.x
-runtime. The initial increment preserves existing CLI and daemon IPC contracts,
+runtime. The refactor preserves existing CLI and daemon IPC contracts,
 browser ownership rules, Extension identity, Action API, and persistent queue
-behavior. It does not yet change the process model or introduce Rust.
+behavior. Actions and persistent Session VM execution run in supervised
+Node.js child processes. The production Core is still Node.js; a standalone
+Rust interoperability probe exercises the same worker protocol.
 
 ## Ownership
 
@@ -15,7 +17,14 @@ behavior. It does not yet change the process model or introduce Rust.
 | `runtime/core/browser/helpers.mjs` | Session-scoped browser operations and capability checks |
 | `runtime/core/session/manager.mjs` | Session and Design Mode lifecycle, lease cleanup |
 | `runtime/core/session/action-runner.mjs` | Action orchestration, receipts, credits and cleanup |
-| `runtime/action-worker/session-execution.mjs` | Persistent JavaScript VM execution adapter (currently in-process) |
+| `runtime/core/session/execution.mjs` | Core-side Session execution receipts and serialization |
+| `runtime/core/worker/session-supervisor.mjs` | Child process lifecycle, deadlines and capability revocation |
+| `runtime/action-worker/session-process.mjs` | Session-scoped worker entry and message dispatch |
+| `runtime/action-worker/session-execution.mjs` | Persistent JavaScript VM |
+| `runtime/action-worker/action-module.mjs` | Dynamic Action module import |
+| `runtime/action-worker/helper-sdk.mjs` | Worker-side compatible helper namespace |
+| `runtime/protocol/worker-wire.mjs` | Versioned JSON value and frame codec |
+| `runtime/protocol/sync-channel.mjs` | Synchronous capability transport |
 | `runtime/core/control/extension-control.mjs` | Extension command processing and synchronization |
 | `runtime/core/demo/session-demo.mjs` | Session demo operations |
 | `runtime/protocol/server.mjs` | Existing JSON line IPC framing |
@@ -29,15 +38,18 @@ retained; the source layout does not change the installation layout.
 
 ## Next migration boundary
 
-Before replacing the Core in Rust, move the Action and persistent VM execution
-into supervised Node.js processes. Define a serializable helper capability
-protocol, preserve the live Session namespace, enforce operation ownership and
-revocation in the Core, and test cancellation and worker death. Queue policy
-callbacks must retain transaction/ordering semantics. Do not introduce a second
-queue dispatcher or a second CDP owner.
+The next migration can replace Core services in Rust while retaining the
+Node.js worker and the existing CLI/daemon protocol. Start by extracting
+browser transport and composition contracts. Keep one CDP owner and one queue
+dispatcher. Queue policy callbacks are still JavaScript in Core; their
+transaction and ordering semantics require separate migration design.
 
-The initial extraction is not an out-of-process worker, fault-isolation
-guarantee, or Rust implementation.
+The worker boundary isolates Action/VM blocking code from Core. It is not a
+security sandbox for trusted Node modules, and local user-helper modules still
+run in Core. The Rust probe is not a production Rust Core.
+
+For protocol details and reproduction commands see
+[Worker Protocol v1](worker-protocol-v1.md).
 
 ## Maintenance and acceptance
 

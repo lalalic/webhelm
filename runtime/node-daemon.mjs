@@ -4,7 +4,8 @@ import {createIpcServer} from './protocol/server.mjs';
 import {createBrowserHelpers} from './core/browser/helpers.mjs';
 import {createSessionDemo} from './core/demo/session-demo.mjs';
 import {createSessionManager} from './core/session/manager.mjs';
-import {createSessionExecution} from './action-worker/session-execution.mjs';
+import {createSessionExecution} from './core/session/execution.mjs';
+import {createSessionSupervisor} from './core/worker/session-supervisor.mjs';
 import {createActionRunner} from './core/session/action-runner.mjs';
 import {createExtensionControl} from './core/control/extension-control.mjs';
 import {request,ensureDaemon,ipcTimeoutMs,SOCKET,RUNTIME,LOCK} from './core/ipc/client.mjs';
@@ -397,12 +398,13 @@ const {makeExtendedHelpers,removeInitScripts}=createBrowserHelpers({
   navigateIdle:(...args)=>navigateIdle(...args),targets,delay,leaseMutex,
 });
 const {demoRequest}=createSessionDemo({sessions,evaluate,connectBrowser,sidFor});
+const workerSupervisor=createSessionSupervisor();
 const {createSession,startDesignMode,attachDesignMode,stopDesignMode,designStatus,navigateIdle,reconcileWorkspaceSessions,stopSession,heartbeatSession}=createSessionManager({
   state,sessions,targets,pendingLeaseTabIds,connectBrowser,defaultWorkspaceName,Mutex,extensionSupported,
-  acquireIdentityLease,attach,sidFor,makeExtendedHelpers,extensionCall,visibleSessions,removeInitScripts,leaseMutex,delay,
+  acquireIdentityLease,attach,sidFor,makeExtendedHelpers,extensionCall,visibleSessions,removeInitScripts,leaseMutex,delay,disposeSessionWorker:workerSupervisor.dispose,
 });
-const {execute}=createSessionExecution({sessions});
-const {actionOutput,runPlatform}=createActionRunner({sessions,createSession,stopSession,makeExtendedHelpers});
+const {execute}=createSessionExecution({sessions,workerSupervisor});
+const {actionOutput,runPlatform}=createActionRunner({sessions,createSession,stopSession,makeExtendedHelpers,workerSupervisor});
 export {actionOutput};
 const {pollExtensionControl}=createExtensionControl({
   state,sessions,pendingLeaseTabIds,extensionCall,heartbeatSession,stopSession,visibleSessions,getQueueRegistry,
@@ -476,6 +478,6 @@ async function main(){fs.mkdirSync(RUNTIME,{recursive:true,mode:0o700});let lock
   const siteTimer=setInterval(()=>siteKeepalive.tick().catch(e=>console.warn(`WebHelm site keep-alive: ${e.message}`)),Math.max(1000,Number(process.env.WEBHELM_SITE_HEARTBEAT_POLL_MS)||30000));
   pollExtensionControl().catch(()=>{});
   siteKeepalive.tick().catch(()=>{});
-  const cleanup=async()=>{if(shuttingDown)return;shuttingDown=true;clearInterval(controlTimer);clearInterval(siteTimer);clearInterval(actionsTimer);clearInterval(statsTimer);managedChromeGuard.stop();if(queueRegistry)await queueRegistry.shutdown().catch(()=>{});await handle({op:'stop-all'}).catch(()=>{});socket?.close();try{if(fs.existsSync(SOCKET))fs.unlinkSync(SOCKET)}catch{}try{fs.closeSync(lockfd);fs.unlinkSync(LOCK)}catch{}process.exit(0)};process.on('SIGTERM',cleanup);process.on('SIGINT',cleanup)}
+  const cleanup=async()=>{if(shuttingDown)return;shuttingDown=true;clearInterval(controlTimer);clearInterval(siteTimer);clearInterval(actionsTimer);clearInterval(statsTimer);managedChromeGuard.stop();if(queueRegistry)await queueRegistry.shutdown().catch(()=>{});await handle({op:'stop-all'}).catch(()=>{});await workerSupervisor.disposeAll();socket?.close();try{if(fs.existsSync(SOCKET))fs.unlinkSync(SOCKET)}catch{}try{fs.closeSync(lockfd);fs.unlinkSync(LOCK)}catch{}process.exit(0)};process.on('SIGTERM',cleanup);process.on('SIGINT',cleanup);process.once('exit',()=>workerSupervisor.killAll())}
 if(process.argv[2]==='daemon')main().catch(e=>{console.error(e);process.exit(1)});
 export {request,SOCKET,RUNTIME};

@@ -1,3 +1,4 @@
+import {runWorkerScenario} from './extension-worker-scenario.mjs';
 import {runLocaleScenario} from './extension-locale-scenario.mjs';
 import {runCreditsScenario} from './extension-credits-scenario.mjs';
 import {runPublicScenario} from './extension-public-scenario.mjs';
@@ -87,6 +88,10 @@ const env={...process.env,WEBHELM_CONFIG_ROOT:path.join(root,'config'),
   WEBHELM_EXTENSION_HOME:extension.path,
   WEBHELM_QUEUE_PAUSED:'1',
   WEBHELM_PLATFORM_DIR:mockPlatforms,WEBHELM_PACKS_HOME:path.join(root,'registry'),WEBHELM_SITE_HEARTBEAT_POLL_MS:'1000'};
+if(process.env.WEBHELM_WORKER_ONLY==='1'){
+  env.WEBHELM_PLATFORM_TIMEOUT_MS='3000';
+  env.WEBHELM_SESSION_EXEC_TIMEOUT_MS='1500';
+}
 if(process.env.WEBHELM_PUBLIC_USER_ONLY==='1'){
   delete env.WEBHELM_PLATFORM_DIR;
   env.WEBHELM_ACTIONS_HOME=path.join(root,'actions');
@@ -218,7 +223,9 @@ try {
   }
   const first=await Promise.race([request({op:'start'}),sleep(15000).then(()=>{throw Error('Isolated daemon Session did not start');})]);
   assert.equal(first.workspace,'WebHelm');
-  if(process.env.WEBHELM_I18N_ONLY==='1'){
+  if(process.env.WEBHELM_WORKER_ONLY==='1'){
+    await runWorkerScenario({first,mockPlatform,request});
+  }else if(process.env.WEBHELM_I18N_ONLY==='1'){
     await runLocaleScenario({attach, cdp, evaluate, first, locale, request, waitFor});
   }else if(process.env.WEBHELM_LOCAL_CREDITS_ONLY==='1'){
     await runCreditsScenario({attach, cdp, env, evaluate, first, mockPlatform, mockPlatforms, request, waitFor});

@@ -1,8 +1,8 @@
-import {invokePlatformAction,resolveAction,resolveAutomaticAction,validateConfig} from '../../platforms.mjs';
+import {resolveAction,resolveAutomaticAction,validateConfig} from '../../platforms.mjs';
 import {localCredits,actionSucceeded} from '../../local-credits.mjs';
 import {installationStats} from '../../installation-stats.mjs';
-import {withinDeadline,SessionDeadlineError} from '../../session-lifecycle.mjs';
-export function createActionRunner({sessions,createSession,stopSession,makeExtendedHelpers}) {
+import {SessionDeadlineError} from '../../session-lifecycle.mjs';
+export function createActionRunner({sessions,createSession,stopSession,makeExtendedHelpers,workerSupervisor}) {
 /** Emit one canonical machine-readable action receipt as the final stdout line. */
 function actionOutput(logs, value) {
   const entries=Array.isArray(logs)?logs:[];
@@ -36,10 +36,7 @@ async function runPlatform(req,automatic=false,onResult=null,keepAlive=false) {
         const helpers=await makeExtendedHelpers(session);
         const actionTimeoutMs=Math.max(50,Math.min(300000,Number(process.env.WEBHELM_PLATFORM_TIMEOUT_MS)||180000));
         if(!heartbeat)try{installationStats().record(resolved,platform)}catch{/* Statistics never block an Action. */}
-        const value=await withinDeadline(Promise.resolve().then(()=>invokePlatformAction(platform,action,{
-          helpers, config,resolved,
-          log:(...items)=>logs.push(items.map(v=>typeof v==='string'?v:JSON.stringify(v)).join(' ')),
-        })),actionTimeoutMs,'Platform action');
+        const value=await workerSupervisor.run(session,{kind:'action',platform,action,config,resolved:{file:resolved.file}},helpers,logs,actionTimeoutMs);
         // Keep the legacy stdout JSON receipt for NeoY/Relay callers, while
         // retaining the structured `value` for new integrations. Do not print
         // a duplicate receipt if the Action already logged its JSON result.
