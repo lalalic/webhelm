@@ -351,6 +351,17 @@ actions:
     const closeCard=()=>evaluate(catalogSid,"document.getElementById('close-platform-dialog').click()");
     const modalText=()=>evaluate(catalogSid,"document.getElementById('platform-dialog-actions').innerText");
     assert.ok(await state()>=2);
+    // The loading slot must occupy the same geometry in all states. A real
+    // refresh should not move existing cards or search/filter controls.
+    const layout=()=>evaluate(catalogSid,"JSON.stringify(['#search','#tags','#results'].map(q=>{const r=document.querySelector(q).getBoundingClientRect();return [r.x,r.y,r.width]}))");
+    const settledLayout=await layout();
+    await evaluate(catalogSid,"document.getElementById('reload').click()");
+    await waitFor(()=>evaluate(catalogSid,"!document.getElementById('loading-state').hidden && document.getElementById('reload').disabled"),'loading indicator during refresh',100);
+    assert.equal(await layout(),settledLayout,'loading must not move catalog');
+    await waitFor(()=>evaluate(catalogSid,"!document.getElementById('reload').disabled"),'stable layout refresh complete',250);
+    assert.equal(await layout(),settledLayout,'settling must not move catalog');
+    assert.equal(await evaluate(catalogSid,"document.getElementById('loading-state').getBoundingClientRect().height"),36);
+    console.log('STABLE LOADING PASS: same search, tabs and grid geometry before, during and after refresh.');
     assert.deepEqual(await evaluate(catalogSid,"[...document.querySelectorAll('#tags button')].slice(0,5).map(e=>e.dataset.tag)"),['','Official','Public','Local','Override']);
     assert.equal(await evaluate(catalogSid,"document.querySelectorAll('#results .action-row').length"),0);
     assert.equal(await tag('automation'),'true');
