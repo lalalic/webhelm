@@ -15,10 +15,15 @@ pub struct Lease {
 
 // Holds the sole lease registry for this browser connection. Uncertain
 // allocation/release quarantines the tab rather than handing it to another run.
+struct HeldLease {
+    workspace: String,
+    session_id: String,
+    lease: Option<Lease>,
+}
 pub struct LeasePool {
     browser: CdpClient,
     extension: Arc<ExtensionRpc>,
-    held: Mutex<HashMap<u64, Option<Lease>>>,
+    held: Mutex<HashMap<u64, HeldLease>>,
 }
 impl LeasePool {
     pub fn new(browser: CdpClient, extension: Arc<ExtensionRpc>) -> Self {
@@ -50,7 +55,7 @@ impl LeasePool {
     pub async fn list_workspaces(&self) -> Result<Value, String> {
         self.extension.call("workspace.list", json!({})).await
     }
-    pub async fn acquire(&self, workspace: &str) -> Result<Lease, String> {
+    pub async fn acquire(&self, workspace: &str, session_id: &str) -> Result<Lease, String> {
         let mut held = self.held.lock().await;
         let excluded: Vec<_> = held.keys().copied().collect();
         let reply = self
@@ -64,11 +69,22 @@ impl LeasePool {
         if held.contains_key(&tab_id) {
             return Err("Extension returned already-owned tab".into());
         }
-        held.insert(tab_id, None);
+        held.insert(
+            tab_id,
+            HeldLease {
+                workspace: workspace.into(),
+                session_id: session_id.into(),
+                lease: None,
+            },
+        );
         let identity = field(&reply, "identityUrl")?;
         let idle = field(&reply, "idleUrl")?.to_owned();
         let target = self.extension.find_target(identity).await?;
-        if held.values().flatten().any(|l| l.target_id == target) {
+        if held
+            .values()
+            .filter_map(|h| h.lease.as_ref())
+            .any(|l| l.target_id == target)
+        {
             return Err("Extension returned already-owned target".into());
         }
         let attached = self
@@ -88,7 +104,7 @@ impl LeasePool {
             attachment,
             idle_url: idle,
         };
-        held.insert(tab_id, Some(lease.clone()));
+        held.get_mut(&tab_id).unwrap().lease = Some(lease.clone());
         for domain in ["Page", "DOM", "Runtime", "Network"] {
             if let Err(error) = self
                 .browser
@@ -109,7 +125,7 @@ impl LeasePool {
         let mut held = self.held.lock().await;
         let current = held
             .get(&lease.tab_id)
-            .and_then(Option::as_ref)
+            .and_then(|h| h.lease.as_ref())
             .ok_or("Unknown lease")?;
         if current != lease {
             return Err("Lease identity changed".into());
@@ -152,6 +168,19 @@ impl LeasePool {
             .map_err(|e| e.to_string())?;
         held.remove(&lease.tab_id);
         Ok(())
+    }
+    // Includes leases that have been reserved but are not yet visible in
+    // the Session registry, so the Extension cannot reclaim a pending tab.
+    pub(super) async fn ownership(&self) -> Vec<(String, String, u64)> {
+        self.held
+            .lock()
+            .await
+            .iter()
+            .map(|(tab, h)| (h.session_id.clone(), h.workspace.clone(), *tab))
+            .collect()
+    }
+    pub(super) async fn control(&self, method: &str, args: Value) -> Result<Value, String> {
+        self.extension.call(method, args).await
     }
     pub async fn held_count(&self) -> usize {
         self.held.lock().await.len()

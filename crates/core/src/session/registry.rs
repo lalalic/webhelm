@@ -14,18 +14,21 @@ use std::{
 use tokio::sync::Mutex;
 
 const DEADLINE: Duration = Duration::from_secs(30);
-struct Entry {
-    session: ManagedSession,
-    last_used: AtomicU64,
+pub(super) struct Entry {
+    pub(super) session: ManagedSession,
+    pub(super) last_used: AtomicU64,
+    pub(super) design: Mutex<super::design::DesignState>,
+    stop_gate: Mutex<()>,
 }
 pub struct SessionRegistry {
     browser: CdpClient,
-    pool: Arc<LeasePool>,
+    pub(super) pool: Arc<LeasePool>,
     node: PathBuf,
     entry: PathBuf,
-    sessions: Mutex<HashMap<String, Arc<Entry>>>,
+    pub(super) sessions: Mutex<HashMap<String, Arc<Entry>>>,
+    pub(super) design_gate: Mutex<()>,
 }
-fn now() -> u64 {
+pub(super) fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -38,7 +41,7 @@ fn id() -> Result<String, String> {
         .map_err(|e| e.to_string())?;
     Ok(bytes.iter().map(|v| format!("{v:02x}")).collect())
 }
-fn required<'a>(v: &'a Value, key: &str) -> Result<&'a str, String> {
+pub(super) fn required<'a>(v: &'a Value, key: &str) -> Result<&'a str, String> {
     v[key]
         .as_str()
         .filter(|s| !s.is_empty())
@@ -52,9 +55,10 @@ impl SessionRegistry {
             node,
             entry,
             sessions: Mutex::new(HashMap::new()),
+            design_gate: Mutex::new(()),
         }
     }
-    async fn get(&self, id: &str) -> Result<Arc<Entry>, String> {
+    pub(super) async fn get(&self, id: &str) -> Result<Arc<Entry>, String> {
         self.sessions
             .lock()
             .await
@@ -68,8 +72,14 @@ impl SessionRegistry {
             "target_id":e.session.current_target(),"last_used_at":e.last_used.load(Ordering::Acquire)
         })).collect()
     }
-    async fn stop(&self, id: &str) -> Result<Value, String> {
+    pub(super) async fn stop(&self, id: &str) -> Result<Value, String> {
         let e = self.get(id).await?;
+        let _stop = e.stop_gate.lock().await;
+        if !self.sessions.lock().await.contains_key(id) {
+            return Ok(json!({"session_id":id,"already_closed":true}));
+        }
+        e.session.begin_close();
+        self.close_design_record(id).await?;
         let returned = e.session.stop(Duration::from_secs(60)).await?;
         self.sessions.lock().await.remove(id);
         Ok(
@@ -77,6 +87,37 @@ impl SessionRegistry {
             "target_id":e.session.lease.target_id,"closed_tabs":0,"returned_tabs":returned,
             "returned_to_idle":true,"release_error":null}),
         )
+    }
+    pub(super) async fn start(&self, req: Value) -> Result<Value, String> {
+        let workspace = req["workspace"].as_str().unwrap_or("WebHelm");
+        let url = req["url"].as_str().unwrap_or("about:blank");
+        let id = id()?;
+        // IDs are generated from OS entropy; never replace an entry.
+        if self.sessions.lock().await.contains_key(&id) {
+            return Err("Session ID collision".into());
+        }
+        let session = ManagedSession::start(
+            self.browser.clone(),
+            self.pool.clone(),
+            id.clone(),
+            workspace,
+            url,
+            &self.node,
+            &self.entry,
+        )
+        .await?;
+        let receipt = json!({"session_id":id,"workspace":workspace,"target_id":session.lease.target_id,
+                    "url":url,"workspace_supported":true});
+        self.sessions.lock().await.insert(
+            id,
+            Arc::new(Entry {
+                session,
+                last_used: AtomicU64::new(now()),
+                design: Mutex::new(super::design::DesignState::default()),
+                stop_gate: Mutex::new(()),
+            }),
+        );
+        Ok(receipt)
     }
     pub async fn handle(&self, req: Value) -> Result<Value, String> {
         match required(&req, "op")? {
@@ -86,38 +127,13 @@ impl SessionRegistry {
                 let sessions = self.list().await;
                 Ok(json!({"session_count":sessions.len(),"sessions":sessions}))
             }
-            "start" => {
-                let workspace = req["workspace"].as_str().unwrap_or("WebHelm");
-                let url = req["url"].as_str().unwrap_or("about:blank");
-                let id = id()?;
-                // IDs are generated from OS entropy; never replace an entry.
-                if self.sessions.lock().await.contains_key(&id) {
-                    return Err("Session ID collision".into());
-                }
-                let session = ManagedSession::start(
-                    self.browser.clone(),
-                    self.pool.clone(),
-                    id.clone(),
-                    workspace,
-                    url,
-                    &self.node,
-                    &self.entry,
-                )
-                .await?;
-                let receipt = json!({"session_id":id,"workspace":workspace,"target_id":session.lease.target_id,
-                    "url":url,"workspace_supported":true});
-                self.sessions.lock().await.insert(
-                    id,
-                    Arc::new(Entry {
-                        session,
-                        last_used: AtomicU64::new(now()),
-                    }),
-                );
-                Ok(receipt)
-            }
+            "start" => self.start(req).await,
             "heartbeat" => {
                 let id = required(&req, "session_id")?;
                 let e = self.get(id).await?;
+                if !e.session.available() {
+                    return Err("Session is closing or expired".into());
+                }
                 let n = now();
                 e.last_used.store(n, Ordering::Release);
                 Ok(json!({"session_id":id,"alive":true,"last_used_at":n}))
@@ -149,6 +165,12 @@ impl SessionRegistry {
                 Ok(receipt)
             }
             "stop" => self.stop(required(&req, "session_id")?).await,
+            "stop-all" => self.stop_matching(None).await,
+            "stop-workspace" => self.stop_matching(Some(required(&req, "workspace")?)).await,
+            "design-start" => self.design_start(req).await,
+            "design-attach" => self.design_attach(required(&req, "session_id")?).await,
+            "design-stop" => self.design_stop(required(&req, "session_id")?).await,
+            "design-status" => self.design_status().await,
             "capacity" => {
                 self.pool
                     .capacity(req["workspace"].as_str().unwrap_or("WebHelm"))

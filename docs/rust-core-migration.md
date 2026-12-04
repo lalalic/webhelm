@@ -47,9 +47,9 @@ two simultaneous managed sessions, Node Action DOM fill/click, Unicode
 receipts, cross-target rejection and idle release.
 
 R3 is **partial**. Production Session registry,
-continuous Extension heartbeat/control polling, reconnect reconciliation,
+reconnect reconciliation,
 popup adoption, custom user helpers,
-Design Mode, and other helper parity remain outstanding. This is not
+native Split View acceptance, and other helper parity remain outstanding. This is not
 selectable as the production runtime.
 
 ### R3 helper expansion
@@ -81,9 +81,30 @@ against this Rust endpoint and verifies start, list, exec, heartbeat,
 snapshot, stop and physical lease cleanup. Unsupported operations fail
 explicitly; there is no fallback to another daemon or production profile.
 
-R4 is **partial**. Full CLI/daemon API parity, daemon lifecycle, lock recovery,
-graceful shutdown of active handlers, automatic Session recovery,
-Action manifest resolution/credits and production selection are pending.
+### R4 control and standalone development daemon
+
+The Rust registry publishes Extension ownership snapshots, including
+pending identity leases, and handles the real Extension stop mailbox.
+It supports Design start/attach/stop/status RPCs, cleanup before lease
+release, and ended-design reconciliation. Real Chrome tests verify
+heartbeat, popup stop, failed Design start rollback, and preservation
+of a caller-owned Session when Design attach fails. Successful native
+Split View pairing has not yet been tested.
+
+`webhelm-rust-dev --isolated` accepts only an explicitly named new
+private runtime directory, launches its own Chrome and profile, loads
+the Extension, and serves legacy IPC. It refuses an existing directory
+or the default production roots. SIGTERM drains IPC/control handlers,
+stops Sessions, closes CDP, and reaps its isolated Chrome. It never
+selects the production daemon. Set `WEBHELM_RUST_ONLY=1` on the existing
+CLI to reject any legacy fallback. The executable E2E test verifies
+these behaviors across actual processes.
+
+R4 remains **partial**. Full CLI/daemon API parity, production Chrome
+lifecycle and lock recovery, automatic Session recovery, trusted Action
+manifest resolution/credits, Keep Alive, local-file serving, demo
+and other control operations are pending. R5/R6/R7 are not implemented
+and no Rust production cutover is authorized by these fixture results.
 
 ## Ownership and remaining integration work
 
@@ -122,7 +143,7 @@ From the repository root on macOS/Linux with Node and Rust installed:
 ```sh
 cargo fmt --all -- --check
 cargo test --locked --workspace
-cargo test --locked -p webhelm-core --test cdp_chrome -- --ignored --nocapture
+cargo test --locked --workspace -- --ignored --nocapture
 cargo clippy --locked --workspace --all-targets -- -D warnings
 npm test
 ```

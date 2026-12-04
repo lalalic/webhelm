@@ -111,6 +111,17 @@ impl SessionBroker {
         );
         names
     }
+    pub fn available(&self) -> bool {
+        self.check().is_ok()
+    }
+    pub fn current_tab_id(&self) -> Option<u64> {
+        let state = self.state.lock().unwrap();
+        state
+            .current
+            .as_ref()
+            .and_then(|id| state.tabs.get(id))
+            .map(|t| t.broker.lease.tab_id)
+    }
     pub fn current(&self) -> Option<String> {
         self.state.lock().unwrap().current.clone()
     }
@@ -174,7 +185,7 @@ impl SessionBroker {
     async fn new_tab(&self, url: &str) -> Result<Value, String> {
         let _gate = self.lifecycle.lock().await;
         self.check()?;
-        let lease = self.pool.acquire(&self.workspace).await?;
+        let lease = self.pool.acquire(&self.workspace, &self.session_id).await?;
         let target = lease.target_id.clone();
         let broker = Arc::new(BrowserBroker::new(
             self.browser.clone(),

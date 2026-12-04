@@ -1,5 +1,7 @@
 //! R3 initial managed single-tab Session path. The complete production
 //! Session/Action helper contract will be migrated incrementally.
+mod control;
+mod design;
 mod diagnostics;
 pub mod extension;
 mod files;
@@ -46,7 +48,7 @@ impl ManagedSession {
         node: &Path,
         entry: &Path,
     ) -> Result<Self, String> {
-        let lease = pool.acquire(workspace).await?;
+        let lease = pool.acquire(workspace, &id).await?;
         let result = async {
             let nav = browser
                 .send("Page.navigate", json!({"url":url}), Some(&lease.attachment))
@@ -75,6 +77,12 @@ impl ManagedSession {
                 Err(error)
             }
         }
+    }
+    pub fn current_tab_id(&self) -> Option<u64> {
+        self.broker.current_tab_id()
+    }
+    pub fn available(&self) -> bool {
+        !self.closing.load(Ordering::Acquire) && self.broker.available()
     }
     pub fn current_target(&self) -> Option<String> {
         self.broker.current()
@@ -133,9 +141,12 @@ impl ManagedSession {
         }
         result
     }
-    pub async fn stop(&self, deadline: Duration) -> Result<usize, String> {
+    pub(super) fn begin_close(&self) {
         self.closing.store(true, Ordering::Release);
         self.broker.revoke();
+    }
+    pub async fn stop(&self, deadline: Duration) -> Result<usize, String> {
+        self.begin_close();
         let mut worker = timeout(deadline, self.worker.lock())
             .await
             .map_err(|_| "Session drain timed out")?;
