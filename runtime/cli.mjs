@@ -11,8 +11,6 @@ import { activateRuntime, currentRuntimePath, installLoginGuard, installRuntimeU
 import { upgradeRuntime } from './auto-update.mjs';
 import { cliHelp } from './cli-help.mjs';
 import { installRegistryPack, rollbackRegistryPack } from './registry-packs.mjs';
-import { pairRegistryDevice, unpairRegistryDevice, registryEntitlements, pairedToken } from './registry-account.mjs';
-import { createInterface } from 'node:readline/promises';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const CLI_WORKSPACE = 'WebHelm';
@@ -96,21 +94,11 @@ async function main(args = process.argv.slice(2)) {
   if (group === 'pack') {
     const runtime = JSON.parse(fs.readFileSync(path.join(ROOT, '..', 'package.json'), 'utf8')).version;
     const base=arg(args,'--base')||process.env.WEBHELM_PACK_REGISTRY_URL;
-    if(command==='pair'){
-      let code;
-      if(process.stdin.isTTY){
-        const rl=createInterface({input:process.stdin,output:process.stderr});
-        try{code=(await rl.question('Enter one-time pairing code: ')).trim()}finally{rl.close()}
-      }else code=fs.readFileSync(0,'utf8').trim();
-      return emit(await pairRegistryDevice(code,{base}));
-    }
-    if(command==='unpair')return emit(await unpairRegistryDevice({base}));
-    if(command==='entitlements')return emit(await registryEntitlements({base}));
     const slug = args[2], version = args[3];
     if (!slug || !version) throw Error('pack install/rollback requires SLUG VERSION');
     if (command === 'rollback') return emit(rollbackRegistryPack(slug, version,{runtime,base:arg(args,'--base')||process.env.WEBHELM_PACK_REGISTRY_URL}));
     if (command === 'install') {
-      return emit(await installRegistryPack(slug, version, {runtime, base, token:process.env.WEBHELM_PACK_TOKEN || pairedToken(base)}));
+      return emit(await installRegistryPack(slug, version, {runtime, base}));
     }
     throw Error('unsupported pack command');
   }

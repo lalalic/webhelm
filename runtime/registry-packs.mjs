@@ -93,8 +93,7 @@ export async function installRegistryPack(slug, version, options = {}) {
   if (!key) throw Error('trusted pack signing public key required (WEBHELM_PACK_PUBLIC_KEY)');
   const manifest = JSON.parse((await download(`${prefix}/${slug}/versions/${version}/manifest`, {...options, limit:65536})).toString());
   verifyManifest(manifest, key, slug, version, runtime);
-  const headers = options.token ? {authorization:`Bearer ${options.token}`} : undefined;
-  const archive = await download(`${prefix}/${slug}/versions/${version}/artifact`, {...options, headers});
+  const archive = await download(`${prefix}/${slug}/versions/${version}/artifact`, {...options});
   const archivePath = verifyArchive(archive, manifest);
   const temporary = `${versionDir}.tmp-${process.pid}`;
   try {

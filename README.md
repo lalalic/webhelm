@@ -109,7 +109,7 @@ For a real browser integration check on macOS, run `node test/e2e/extension-cont
 
 The Actions checkout is `~/.local/webhelm`, with site modules at `~/.local/webhelm/platforms`. Setup clones if absent, then reuses that checkout without discarding local modifications. Run `platform sync` for new commits. For a verified local Action fix, `platform publish --message "..."` tests, commits and pushes only the action changes to the separate repo.
 
-Registry Packs install separately under `~/.local/webhelm/registry-packs`; `pack install` verifies a signed manifest, archive hash, contents and Runtime compatibility before selecting a version. `pack rollback SLUG VERSION` selects a previously installed version. Free Packs require no GitHub credential. Premium downloads use `WEBHELM_PACK_TOKEN`; the Cloud service must be configured and entitled before they are available. Idle tabs expose a “Hide sponsored cards” setting stored in the Extension.
+Registry Packs install separately under `~/.local/webhelm/registry-packs`; `pack install` verifies a signed manifest, archive hash, contents and Runtime compatibility before selecting a version. `pack rollback SLUG VERSION` selects a previously installed version. Free Packs require no GitHub credential. Action Packs are anonymous downloads. Each Action can declare a local integer credit price; the default is zero. Use `webhelm credits status` to inspect the local SQLite ledger. Idle tabs expose a “Hide sponsored cards” setting stored in the Extension.
 
 ## Optional site Keep Alive (Extension)
 

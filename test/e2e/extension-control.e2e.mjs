@@ -66,7 +66,6 @@ const env={...process.env,WEBHELM_CONFIG_ROOT:path.join(root,'config'),
   WEBHELM_PLATFORM_DIR:mockPlatforms,WEBHELM_SITE_HEARTBEAT_POLL_MS:'1000'};
 if(process.env.WEBHELM_PUBLIC_USER_ONLY==='1'){
   delete env.WEBHELM_PLATFORM_DIR;
-  delete env.WEBHELM_PACK_TOKEN;
   delete env.WEBHELM_PACK_PUBLIC_KEY;
   delete env.WEBHELM_PACK_REGISTRY_URL;
   env.WEBHELM_ACTIONS_HOME=path.join(root,'actions');
