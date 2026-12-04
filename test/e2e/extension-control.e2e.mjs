@@ -178,12 +178,33 @@ try {
   const first=await Promise.race([request({op:'start'}),sleep(15000).then(()=>{throw Error('Isolated daemon Session did not start');})]);
   assert.equal(first.workspace,'WebHelm');
   if(process.env.WEBHELM_LOCAL_CREDITS_ONLY==='1'){
-    // A purely isolated local opening balance for offline metering regression.
-    // It is not a Stripe payment, never modifies a user's database.
     const {LocalCredits}=await import('../../runtime/local-credits.mjs');
     const local=new LocalCredits(path.join(env.WEBHELM_CONFIG_ROOT,'credits.sqlite3'));
-    local.db.prepare('UPDATE wallet SET balance=20').run();
-    local.close();
+    const paidFixture=process.env.WEBHELM_TEST_PAID_ORDER_FILE;
+    const initial=paidFixture?500:20;
+    if(paidFixture){
+      const fixture=JSON.parse(fs.readFileSync(paidFixture,'utf8'));
+      assert.equal(local.status().balance,0);
+      // Transfer only an isolated pending payment identity, not a balance.
+      local.db.prepare('UPDATE wallet SET id=?').run(fixture.walletId);
+      local.db.prepare('INSERT INTO pending_topups(id,cents) VALUES(?,500)').run(fixture.id);
+      local.close();
+      const target=await cdp('Target.createTarget',{url:`chrome-extension://${EXTENSION_ID}/commerce.html`});
+      const sid=await attach(target.targetId);
+      await waitFor(()=>evaluate(sid,"document.getElementById('balance')?.textContent==='0'"),'empty local wallet UI',100);
+      await evaluate(sid,"document.getElementById('claim').click()");
+      await waitFor(()=>evaluate(sid,"document.getElementById('balance')?.textContent==='500'"),'actual signed receipt imported via UI',100);
+      const dir=process.env.WEBHELM_USER_EVIDENCE_DIR;
+      if(dir){fs.mkdirSync(dir,{recursive:true});const image=await cdp('Page.captureScreenshot',{format:'png'},sid);fs.writeFileSync(path.join(dir,'stripe-topup-neo-master.png'),Buffer.from(image.data,'base64'));}
+      await evaluate(sid,"document.getElementById('claim').click()");
+      await waitFor(()=>evaluate(sid,"document.getElementById('status')?.textContent==='Payment receipts checked.'"),'receipt recheck',100);
+      assert.equal((await request({op:'credits-status'})).balance,500);
+      await cdp('Target.closeTarget',{targetId:target.targetId});
+    }else{
+      // Isolated local regression fixture only, no real user balance or payment.
+      local.db.prepare('UPDATE wallet SET balance=20').run();
+      local.close();
+    }
     fs.writeFileSync(path.join(mockPlatform,'manifest.yaml'),`platform: e2e-platform
 actions:
   free: actions/free.mjs
@@ -198,7 +219,7 @@ actions:
     credits: 4
   expensive:
     path: actions/paid.mjs
-    credits: 100
+    credits: 1000
 `);
     fs.writeFileSync(path.join(mockPlatform,'actions','free.mjs'),"export async function run({helpers}){return helpers.page_info()}");
     fs.writeFileSync(path.join(mockPlatform,'actions','paid.mjs'),"export async function run({helpers}){return helpers.page_info()}");
@@ -211,19 +232,19 @@ actions:
     assert.equal((await run('failure')).result.ok,false);
     assert.equal((await run('expensive')).result.ok,false);
     const wallet=await request({op:'credits-status'});
-    assert.equal(wallet.balance,10);
+    assert.equal(wallet.balance,initial-10);
     assert.equal(wallet.history.filter(x=>x.state==='completed').reduce((n,x)=>n+x.credits,0),10);
     assert.equal(wallet.history.find(x=>x.action==='failure').state,'released');
     assert.ok(!wallet.history.some(x=>x.action==='expensive'));
     assert.equal((await request({op:'list'})).sessions.length,0);
     const target=await cdp('Target.createTarget',{url:`chrome-extension://${EXTENSION_ID}/commerce.html`});
     const sid=await attach(target.targetId);
-    await waitFor(()=>evaluate(sid,"document.getElementById('balance')?.textContent==='10'"),'local wallet UI readback',100);
+    await waitFor(()=>evaluate(sid,`document.getElementById("balance")?.textContent===${JSON.stringify(String(initial-10))}`) ,'local wallet UI readback',100);
     assert.ok(await evaluate(sid,"document.getElementById('history').innerText.includes('e2e-platform/seven')"));
     const dir=process.env.WEBHELM_USER_EVIDENCE_DIR;
-    if(dir){fs.mkdirSync(dir,{recursive:true});const image=await cdp('Page.captureScreenshot',{format:'png'},sid);fs.writeFileSync(path.join(dir,'local-credits-neo-master.png'),Buffer.from(image.data,'base64'));}
+    if(dir){fs.mkdirSync(dir,{recursive:true});const image=await cdp('Page.captureScreenshot',{format:'png'},sid);fs.writeFileSync(path.join(dir,paidFixture?'stripe-spend-neo-master.png':`local-credits-${process.env.WEBHELM_TEST_NODE||'neo-master'}.png`),Buffer.from(image.data,'base64'));}
     await cdp('Target.closeTarget',{targetId:target.targetId});
-    console.log('LOCAL CREDITS PASS: real Chrome and daemon, free/3/7/failed/insufficient, local 20 -> 10; synthetic opening balance; extension readback.');
+    console.log('LOCAL CREDITS PASS: real Chrome and daemon, free/3/7/failed/insufficient, local '+initial+' -> '+(initial-10)+'; '+(paidFixture?'actual signed receipt via UI':'synthetic opening balance')+'; extension readback.');
   }else if(process.env.WEBHELM_PUBLIC_USER_ONLY==='1'){
     const cli=async(...args)=>{const {execFile}=await import('node:child_process');const {promisify}=await import('node:util');return (await promisify(execFile)(process.execPath,[path.join(testedRuntime,'bin/webhelm.mjs'),...args],{env,timeout:30000})).stdout.trim()};
     assert.equal(await cli('--version'),RUNTIME_VERSION);
