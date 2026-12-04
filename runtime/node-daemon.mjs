@@ -7,7 +7,7 @@ import os from 'node:os';
 import vm from 'node:vm';
 import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { invokePlatformAction, listActionCatalog, resolveAction, resolveAutomaticAction } from './platforms.mjs';
+import { invokePlatformAction, listActionCatalog, resolveAction, resolveAutomaticAction, validateConfig } from './platforms.mjs';
 import {localCredits,actionSucceeded} from './local-credits.mjs';
 import {installationStats,STATS_INTERVAL_MS} from './installation-stats.mjs';
 import {listRegistryCatalog,installMarketplacePack,installOfficialPlatform,removeRegistryPack,installedRegistryCatalog} from './registry-packs.mjs';
@@ -1165,6 +1165,7 @@ async function runPlatform(req,automatic=false,onResult=null,keepAlive=false) {
       let reservation;
       try {
         const resolved=automatic?resolveAutomaticAction(platform,action):resolveAction(platform,action);
+        validateConfig(platform,action,config,resolved.manifest);
         const credits=resolved.credits;
         const heartbeat=keepAlive||resolved.name.toLowerCase()==='heartbeat';
         if(heartbeat&&credits!==0)throw Error('Heartbeat Actions must be free');

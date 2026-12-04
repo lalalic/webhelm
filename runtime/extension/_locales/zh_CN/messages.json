@@ -818,5 +818,14 @@
   },
   "statistics_notice_partial": {
     "message": "统计沿用现有设置。使用 webhelm stats enable 或 disable 管理两类统计。"
+  },
+  "action_parameters": {
+    "message": "参数"
+  },
+  "no_action_parameters": {
+    "message": "没有声明输入参数。"
+  },
+  "copy_help_command": {
+    "message": "复制帮助命令"
   }
 }

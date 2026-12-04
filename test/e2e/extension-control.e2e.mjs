@@ -279,6 +279,12 @@ actions:
     path: actions/paid.mjs
     credits: 3
     title: Three credits
+    description: Read the fixture page.
+    fields:
+      query:
+        type: string
+        description: Optional search text.
+        max_chars: 120
     tags: [automation]
   seven:
     path: actions/paid.mjs
@@ -371,6 +377,12 @@ actions:
     await openCard('e2e-platform');
     assert.equal(await evaluate(catalogSid,"document.getElementById('platform-dialog').open"),true);
     assert.match(await modalText(),/Three credits/);
+    assert.match(await modalText(),/Read the fixture page/);
+    await evaluate(catalogSid,"document.querySelector('#platform-dialog .action-parameters').open=true");
+    assert.match(await modalText(),/Optional search text/);
+    assert.match(await modalText(),/max_chars: 120/);
+    assert.ok(await evaluate(catalogSid,"[...document.querySelectorAll('#platform-dialog button')].some(b=>b.title.endsWith(' --help'))"));
+    console.log('ACTION CONTRACT PASS: local manifest title, description, parameter bounds and help command rendered in real Chrome.');
     assert.match(await modalText(),/7 credits/);
     assert.ok(await evaluate(catalogSid,"[...document.querySelectorAll('#platform-dialog .card-tags')].every(e=>e.children.length<=3)"));
     await closeCard();

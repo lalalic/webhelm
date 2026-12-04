@@ -176,3 +176,34 @@ test('local HTML options are documented and reject conflicting or missing argume
     }
   }
 });
+
+test('Action-specific help and profile read one manifest without importing the Action',()=>{
+ const site=path.join(platformDir,'z');
+ writeFileSync(path.join(site,'manifest.yaml'),`platform: z
+actions:
+  new-turn:
+    path: actions/_new_turn.mjs
+    title: Send a turn
+    description: Submit a message once.
+    fields:
+      message:
+        type: string
+        description: Message to submit.
+        required: true
+        max_chars: 120
+`);
+ writeFileSync(path.join(site,'actions/_new_turn.mjs'),"throw Error('help must never import this module')");
+ try{
+  const r=run('platform','run','z','new-turn','--help'),r2=run('help','platform','run','z','new-turn');
+  assert.equal(r.status,0,r.stderr);assert.equal(r2.stdout,r.stdout);
+  assert.match(r.stdout,/Send a turn/);assert.match(r.stdout,/"max_chars": 120/);
+  const profile=run('platform','profile','z','new-turn');assert.equal(profile.status,0,profile.stderr);
+  const a=JSON.parse(profile.stdout);assert.equal(a.fields.message.required,true);assert.equal(a.title,'Send a turn');
+  const whole=run('platform','profile','z');assert.equal(JSON.parse(whole.stdout).actions[0].description,a.description);
+  const missing=run('platform','run','z','new-turn','--auto-session');assert.equal(missing.status,1);assert.match(missing.stderr,/missing required field message/);
+  assert.notEqual(run('platform','run','z','no-action','--help').status,0);
+ }finally{
+  writeFileSync(path.join(site,'manifest.yaml'),'platform: z\nactions:\n  new-turn: actions/_new_turn.mjs\n');
+  writeFileSync(path.join(site,'actions/_new_turn.mjs'),'export default async function run(){return true}');
+ }
+});

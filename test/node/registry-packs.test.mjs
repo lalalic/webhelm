@@ -30,7 +30,7 @@ test('Git commit official catalog, exact verified install, update, rollback, tam
  };
  const options={root:dest,fetchCommit,fetch};
  const indexSha='a'.repeat(40);
- const index={schema:1,platforms:{fixture:{title:'Fixture',tags:['AI','Creative'],actions:[{name:'example',title:'Example',tags:['AI','Automation'],credits:0}]}}};
+ const index={schema:1,platforms:{fixture:{title:'Fixture',tags:['AI','Creative'],actions:[{name:'example',title:'Example',description:'Read the example page',tags:['AI','Automation'],credits:0,fields:{query:{type:'string',description:'Search query',max_chars:30}}}]}}};
  const indexed=await listRegistryCatalog({...options,fetch:async url=>{
   if(url.endsWith('/git/blobs/'+indexSha))return Response.json({sha:indexSha,encoding:'base64',content:Buffer.from(JSON.stringify(index)).toString('base64')});
   const r=await fetch(url);

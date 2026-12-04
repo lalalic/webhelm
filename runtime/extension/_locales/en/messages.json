@@ -818,5 +818,14 @@
   },
   "statistics_notice_partial": {
     "message": "Reporting follows existing preferences. Use webhelm stats enable or disable to manage both statistics."
+  },
+  "action_parameters": {
+    "message": "Parameters"
+  },
+  "no_action_parameters": {
+    "message": "No declared input parameters."
+  },
+  "copy_help_command": {
+    "message": "Copy help"
   }
 }

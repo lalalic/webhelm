@@ -5,7 +5,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { ensureDaemon, request, SOCKET } from './node-daemon.mjs';
-import { PLATFORMS, listPlatforms, platformProfile, actionPath, resolveAction, validateConfig, queueForAction } from './platforms.mjs';
+import { PLATFORMS, listPlatforms, platformProfile, actionProfile, actionPath, resolveAction, validateConfig, queueForAction } from './platforms.mjs';
 import { ACTIONS_DIR, ensureActions, syncActions, publishActions } from './actions-repo.mjs';
 import { activateRuntime, currentRuntimePath, installLoginGuard, installRuntimeUpdate, migrateLegacyRuntimeCli, stageRuntimeForLoginGuard } from './login-guard.mjs';
 import { upgradeRuntime } from './auto-update.mjs';
@@ -48,7 +48,7 @@ async function runPlatform(args) {
   const sid = arg(args, '--session-id');
   if (sid) await requireCliSession(sid);
   const auto = has(args, '--auto-session');
-  validateConfig(platform, action, config,resolved.profile);
+  validateConfig(platform, action, config,resolved.manifest);
   if (sid && auto) throw Error('--session-id and --auto-session are mutually exclusive');
   const registeredQueue=await queueForAction(platform,action);
   if (registeredQueue && !sid && !auto) {
@@ -88,6 +88,11 @@ async function main(args = process.argv.slice(2)) {
       ? args.slice(1).filter(item => !['--help', '-h'].includes(item))
       : ['--help', '-h'].includes(group) ? [] : args.filter(item => !['--help', '-h', 'help'].includes(item));
     if (group === 'help' && !topics.length && (has(args, '--help') || has(args, '-h'))) topics.push('help');
+    if(topics[0]==='platform'&&topics[1]==='run'&&topics.length===4){
+      if(!listPlatforms().includes(topics[2]))return console.log(cliHelp(topics)+'\n\nAction contract unavailable: platform is not installed.');
+      const contract=actionProfile(topics[2],topics[3]);
+      return console.log(cliHelp(topics)+'\n\nAction contract (JSON):\n'+JSON.stringify(contract,null,2));
+    }
     return console.log(cliHelp(topics));
   }
   rejectWorkspaceOverride(args);
@@ -290,7 +295,7 @@ async function main(args = process.argv.slice(2)) {
     if (command === 'publish') return emit(await publishActions(arg(args, '--message')));
     await ensureActions();
     if (command === 'list') return emit(listPlatforms());
-    if (command === 'profile') return emit(platformProfile(args[2]));
+    if (command === 'profile') return emit(platformProfile(args[2],args[3]));
     if (command === 'source') return console.log(fs.readFileSync(actionPath(args[2],args[3]), 'utf8'));
     if (command === 'run') {
       const result = await runPlatform(args);

@@ -94,10 +94,31 @@ function showPlatform(platform){
   line.append(node("strong",a.title),node("span",a.blocked?t("blocked","Blocked"):a.credits===0?t("free","Free"):t("credit_amount","$1 credits",a.credits),"cost"));
   row.append(line,node("p",sourceLabel(a.source||"Local")+(a.preview?" · "+t("available_install","Available to install"):""),"source"));
   if(a.description)row.append(node("p",a.description));
+  if(a.notes)row.append(node("p",a.notes));
+  if(a.fields!==undefined||a.media!==undefined){
+   const details=node("details",undefined,"action-parameters");
+   details.append(node("summary",t("action_parameters","Parameters")));
+   if(a.fields&&Object.keys(a.fields).length){
+    const fields=node("dl");
+    for(const [key,spec] of Object.entries(a.fields)){
+     if(!spec||typeof spec!=="object")continue;
+     fields.append(node("dt",key+(spec.required?" *":"")),node("dd",[
+      spec.type,spec.description||spec.note, Array.isArray(spec.values)?spec.values.join(" | "):"",
+      ...["min_chars","max_chars","max_chars_including_tags","max_count","max_chars_each","max_total_chars","minimum","maximum","default"].filter(k=>spec[k]!==undefined).map(k=>k+": "+JSON.stringify(spec[k]))
+     ].filter(Boolean).join(" · ")));
+    }
+    details.append(fields);
+   }else if(a.fields)details.append(node("p",t("no_action_parameters","No declared input parameters.")));
+   if(a.media){const pre=node("pre",JSON.stringify(a.media,null,2));details.append(pre)}
+   row.append(details);
+  }
   const tags=node("div",undefined,"card-tags");for(const tag of a.tags.slice(0,3))tags.append(node("span",tag));row.append(tags);
   if(!a.blocked&&!a.preview){
    const command="webhelm platform run "+a.platform+" "+a.name+" --auto-session";
    const button=node("button",t("copy_command","Copy command"));button.onclick=async()=>{try{await navigator.clipboard.writeText(command);button.textContent=t("copied","Copied")}catch{$("status").textContent=t("clipboard_unavailable","Clipboard unavailable")}};button.title=command;row.append(button);
+   const helpCommand="webhelm platform run "+a.platform+" "+a.name+" --help";
+   const helpButton=node("button",t("copy_help_command","Copy help"));
+   helpButton.title=helpCommand;helpButton.onclick=async()=>{try{await navigator.clipboard.writeText(helpCommand);helpButton.textContent=t("copied","Copied")}catch{$("status").textContent=t("clipboard_unavailable","Clipboard unavailable")}};row.append(helpButton);
   }
   list.append(row);
  }
@@ -113,7 +134,7 @@ function render(){
   if((!q||[a.title,a.name,a.platform,a.platformName,a.description,...actionTags(a)].join(" ").toLowerCase().includes(q))&&(!selectedTag||(actionTags(a).includes(selectedTag)||a.source===selectedTag||(selectedTag==="Local"&&a.source==="Override"))))group(a.platform).actions.push(a);
  }
  for(const p of packs)for(const platform of p.platforms){
-  const m=platformMetadata(p,platform);const tags=allPlatformTags(p,platform);const match=(!q||[platform,p.title,p.description,m?.title,...tags,...(m?.actions||[]).map(a=>a.title)].join(" ").toLowerCase().includes(q))&&(!selectedTag||(tags.includes(selectedTag)||p.registry===selectedTag));
+  const m=platformMetadata(p,platform);const tags=allPlatformTags(p,platform);const match=(!q||[platform,p.title,p.description,m?.title,...tags,...(m?.actions||[]).flatMap(a=>[a.name,a.title,a.description])].join(" ").toLowerCase().includes(q))&&(!selectedTag||(tags.includes(selectedTag)||p.registry===selectedTag));
   if(match||groups.has(platform)&&!["Official","Public","Local","Override","Conflict"].includes(selectedTag))group(platform).packs.push(p);
  }
  $("count").textContent=catalogLoaded?t("platform_count","$1 of $2 platforms",groups.size,all.size):busy?t("loading_platforms","Loading installed platforms…"):t("catalog_unavailable","Local catalog did not respond");

@@ -118,10 +118,39 @@ export function platformQueueFiles(root=PLATFORMS){
   return output;
 }
 
-export function platformProfile(platform) {
+function contractFor(manifest,action){
+  const name=canonical(action);
+  const entry=Object.entries(manifest.actions??{}).find(([key])=>canonical(key)===name)?.[1];
+  const meta=entry&&typeof entry==='object'?entry:{};
+  const ownFields=Object.hasOwn(meta,'fields'),ownMedia=Object.hasOwn(meta,'media');
+  for(const key of ['fields','media'])if(Object.hasOwn(meta,key)&&(!meta[key]||typeof meta[key]!=='object'||Array.isArray(meta[key])))throw Error(`invalid Action ${key}: ${manifest.platform}/${name}`);
+  return {name,title:typeof meta.title==='string'?meta.title:name,
+    description:typeof meta.description==='string'?meta.description:'',
+    fields:ownFields?meta.fields: name==='post'?(manifest.fields??{}):undefined,
+    media:ownMedia?meta.media: name==='post'?manifest.media:undefined,
+    ...(typeof meta.notes==='string'?{notes:meta.notes}:{}),
+    ...(meta.output!==undefined?{output:meta.output}:{})};
+}
+export function actionProfile(platform,action){
+  const selected=resolveAction(platform,action);
+  return {platform,...contractFor(selected.manifest,selected.name),credits:selected.credits,source:selected.source};
+}
+export function platformProfile(platform,action){
+  if(action!==undefined)return actionProfile(platform,action);
   const manifest = platformManifest(platform);
-  const fields = ['platform', 'display_name', 'aliases', 'implementation_status', 'media', 'fields', 'capabilities', 'content_mapping', 'keep_alive', 'notes'];
-  return Object.fromEntries(fields.filter(k => k in manifest).map(k => [k, manifest[k]]));
+  const keys = ['platform', 'display_name', 'aliases', 'implementation_status', 'media', 'fields', 'capabilities', 'content_mapping', 'keep_alive', 'notes'];
+  const result=Object.fromEntries(keys.filter(k => k in manifest).map(k => [k, manifest[k]]));
+  result.actions=Object.keys(manifest.actions).map(name=>{
+    try{return actionProfile(platform,name)}catch(error){return {name,blocked:true,error:error.message}}
+  });
+  const post=result.actions.find(a=>a.name==='post'&&!a.blocked);
+  if(post){
+    if(post.fields!==undefined)result.fields=post.fields;
+    else delete result.fields;
+    if(post.media!==undefined)result.media=post.media;
+    else delete result.media;
+  }
+  return result;
 }
 
 export function actionDefinition(manifest, action) {
@@ -143,9 +172,9 @@ export function listActionCatalog(){
       const o=overlay(platform,sources);
       for(const name of o.actions.keys()){
         try{
-          const a=resolveOverlayAction(platform,name,o),meta=typeof a.entry==="object"&&a.entry?a.entry:{};
+          const a=resolveOverlayAction(platform,name,o),meta=typeof a.entry==="object"&&a.entry?a.entry:{},contract=contractFor(a.manifest,name);
           items.push({platform,platformName:typeof o.manifest.display_name==="string"?o.manifest.display_name:platform,name,
-            title:typeof meta.title==="string"?meta.title:name,description:typeof meta.description==="string"?meta.description:"",
+            ...contract,
             platformTags:tags(o.manifest.tags).slice(0,3),tags:[...new Set(tags(meta.tags).length?tags(meta.tags):tags(a.manifest.tags))].slice(0,3),credits:a.credits,source:a.source,packs:a.packs});
         }catch(e){
           errors.push({platform,action:name,error:e.message});
@@ -166,10 +195,9 @@ export function actionPath(platform,action){return resolveAction(platform,action
 
 export function validateConfig(platform, action, config, profile) {
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('platform config must be a JSON object');
-  if (action !== 'post') return;
-  const { fields = {}, media = {} } = profile??platformProfile(platform);
+  const { fields = {}, media = {} } = contractFor(profile??resolveAction(platform,action).manifest,action);
   for (const [name, spec] of Object.entries(fields)) {
-    if (typeof spec !== 'object' || spec?.type === 'operation') continue;
+    if (!spec || typeof spec !== 'object' || spec.type === 'operation' || spec.implemented===false) continue;
     const value = config[name];
     if (spec.required && (value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length))) {
       throw new Error(`${platform}: missing required field ${name}`);
@@ -185,6 +213,10 @@ export function validateConfig(platform, action, config, profile) {
       if (spec.max_count !== undefined && values.length > spec.max_count) throw new Error(`${name} has too many items`);
       if (spec.max_chars_each !== undefined && values.some(v => String(v).length > spec.max_chars_each)) throw new Error(`${name} item too long`);
       if (spec.max_total_chars !== undefined && values.reduce((n,v) => n + String(v).length,0) > spec.max_total_chars) throw new Error(`${name} total length exceeds limit`);
+    } else if (spec.type === 'boolean' && spec.strict===true && typeof value !== 'boolean') {
+      throw new Error(`${name} must be a boolean`);
+    } else if (spec.type === 'integer') {
+      const n=Number(value);if(!Number.isSafeInteger(n)||spec.minimum!==undefined&&n<spec.minimum||spec.maximum!==undefined&&n>spec.maximum)throw Error(`${name} must be an integer in the documented range`);
     } else if (spec.type === 'enum' && !(spec.values || []).includes(value)) {
       throw new Error(`${name} must be one of: ${(spec.values || []).join(', ')}`);
     }
@@ -195,7 +227,7 @@ export function validateConfig(platform, action, config, profile) {
 
 export async function invokePlatformAction(platform, action, { helpers, config, log, resolved=resolveAction(platform,action) }) {
   const file = resolved.file;
-  validateConfig(platform, action, config,resolved.profile);
+  validateConfig(platform, action, config,resolved.manifest);
   const module = await import(pathToFileURL(file).href + `?mtime=${fs.statSync(file).mtimeMs}`);
   const runner = module.run || module.default;
   if (typeof runner !== 'function') throw new Error(`Node action does not export a run function: ${platform}/${action}`);

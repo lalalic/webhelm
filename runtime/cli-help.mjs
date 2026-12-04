@@ -32,7 +32,7 @@ Commands:
   webhelm design status                   Show active Design Mode Sessions
   webhelm design stop ID                  Unsplit; stop only Design-created Sessions
   webhelm platform list                   List installed website integrations
-  webhelm platform profile NAME           Inspect a site's supported fields
+  webhelm platform profile NAME [ACTION]  Inspect machine-readable Action contracts
   webhelm platform source NAME ACTION     Read the source of an installed Action
   webhelm platform run NAME ACTION [...]  Execute an installed site Action
   webhelm platform sync                   Update installed site Actions
@@ -391,13 +391,13 @@ Example:
   'platform profile': `webhelm platform profile — inspect a website integration
 
 Usage:
-  webhelm platform profile PLATFORM
+  webhelm platform profile PLATFORM [ACTION]
 
 Arguments:
   PLATFORM    Site name from 'webhelm platform list'
 
-Output: JSON profile with available capabilities, field schemas and notes
-when declared by the platform. Read it before building Action input.
+Output: JSON platform profile with available Action contracts, or a single
+Action contract when ACTION is supplied. Read it before building input.
 
 Example:
   webhelm platform profile chatgpt`,
@@ -435,7 +435,9 @@ Options:
 --session-id and --auto-session cannot be combined. A Platform Policy in
 queues/*.mjs makes a no-Session invocation asynchronous and durable; providing
 --session-id runs the declared Action directly. No mode flag or config field.
-Inspect 'platform profile' and 'platform source' for Action-specific inputs.
+Use webhelm platform run PLATFORM ACTION --help for the Action contract, or
+webhelm platform profile PLATFORM ACTION for machine-readable JSON.
+Legacy Actions without declared metadata may require platform source.
 Output: JSON Action result. An accepted submission may require later verification.
 
 Examples:

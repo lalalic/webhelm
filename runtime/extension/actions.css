@@ -27,3 +27,5 @@ main{max-width:1260px;margin:auto;padding:clamp(24px,5vw,56px) clamp(16px,4vw,44
 .pack-controls .pack-row{justify-content:flex-end;min-width:0}
 .pack-controls .pack-row button{max-width:none;padding:6px 10px;white-space:normal;overflow-wrap:anywhere}
 .pack-controls .local-install-status{max-width:none}
+
+.action-parameters dl{font-size:12px;display:grid;grid-template-columns:minmax(90px,1fr) 3fr;gap:5px 12px}.action-parameters dt{font-weight:600;overflow-wrap:anywhere}.action-parameters dd{margin:0;overflow-wrap:anywhere;color:var(--muted)}.action-parameters pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;color:var(--muted)}
