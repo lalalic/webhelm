@@ -43,6 +43,7 @@ export async function ensureActions(){
 }
 export async function syncActions(){
   await ensureActions();
+  if(!fs.existsSync(path.join(ACTIONS_DIR,'.git')))throw Error('Private maintainer Actions checkout is not installed. Public users: use webhelm pack install SLUG VERSION instead.');
   verifyCheckout();
   const changes=await git('-C',ACTIONS_DIR,'status','--porcelain');
   if(changes)throw Error('Actions checkout has local changes; refusing to overwrite. Review/publish or commit before sync.');

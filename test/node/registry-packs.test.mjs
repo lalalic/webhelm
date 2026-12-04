@@ -41,6 +41,7 @@ test('free registry packs install, update and rollback without an Actions checko
     await installRegistryPack('synthetic', '2.0.0', options);
     assert.equal(JSON.parse(readFileSync(path.join(installRoot, 'synthetic', 'current', 'manifest.json'))).version, '2.0.0');
     assert.throws(() => rollbackRegistryPack('synthetic', '3.0.0', options));
+    assert.throws(()=>rollbackRegistryPack('synthetic','1.0.0',{...options,runtime:'3.0.0'}),/runtime incompatible/);
     rollbackRegistryPack('synthetic', '1.0.0', options);
     assert.equal(JSON.parse(readFileSync(path.join(installRoot, 'synthetic', 'current', 'manifest.json'))).version, '1.0.0');
     await assert.rejects(installRegistryPack('synthetic', '2.0.0', options), /already installed/);
@@ -58,4 +59,12 @@ test('free registry packs install, update and rollback without an Actions checko
     await assert.rejects(installRegistryPack('synthetic', '../bad', options), /invalid pack identifier/);
     assert.equal(JSON.parse(readFileSync(path.join(installRoot, 'synthetic', 'current', 'manifest.json'))).version, '1.0.0');
   } finally { rmSync(root, {recursive:true, force:true}); }
+});
+
+
+test('pack help works without browser setup',async()=>{
+  const {cliHelp}=await import('../../runtime/cli-help.mjs');
+  assert.match(cliHelp(['pack']),/manage signed registry/);
+  assert.match(cliHelp(['pack','install']),/Verify|verify/);
+  assert.match(cliHelp(['pack','rollback']),/compatibility/);
 });

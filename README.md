@@ -24,8 +24,8 @@ npx --yes webhelm@latest setup
 npx --yes webhelm@latest status
 npx --yes webhelm@latest capacity
 npx --yes webhelm@latest platform list
-npx --yes webhelm@latest platform sync
-npx --yes webhelm@latest pack install PACK_SLUG VERSION
+npx --yes webhelm@latest pack install hello-webhelm 1.0.0
+npx --yes webhelm@latest platform run hello-webhelm page-title --auto-session --url https://example.com
 npx --yes webhelm@latest session start --url https://example.com
 npx --yes webhelm@latest session exec SESSION_ID <<'JS'
 console.log(await snapshot());
@@ -33,6 +33,8 @@ JS
 npx --yes webhelm@latest session stop SESSION_ID
 # Long-running worker managers: session heartbeat SESSION_ID every 60 seconds
 ```
+
+Public users can browse [Action Packs](https://webhelm.qili2.com/actions); the private Git checkout and `platform sync` are for authorized maintainers only.
 
 Use `npx skills add lalalic/webhelm --skill webhelm` to install agent guidance.
 The Extension is bundled with the npm Runtime and staged by WebHelm Daemon at `~/.local/webhelm/extension`. The Skill lives **in this repo** at `skills/webhelm/SKILL.md`. No Chrome Web Store publication or manual Extension installation is required.

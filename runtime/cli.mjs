@@ -83,12 +83,13 @@ async function main(args = process.argv.slice(2)) {
     return console.log(cliHelp(topics));
   }
   rejectWorkspaceOverride(args);
+  if (group === '--version' || group === '-V') return console.log(JSON.parse(fs.readFileSync(path.join(ROOT,'..','package.json'),'utf8')).version);
   if (group === 'pack') {
+    const runtime = JSON.parse(fs.readFileSync(path.join(ROOT, '..', 'package.json'), 'utf8')).version;
     const slug = args[2], version = args[3];
     if (!slug || !version) throw Error('pack install/rollback requires SLUG VERSION');
-    if (command === 'rollback') return emit(rollbackRegistryPack(slug, version));
+    if (command === 'rollback') return emit(rollbackRegistryPack(slug, version,{runtime,base:arg(args,'--base')||process.env.WEBHELM_PACK_REGISTRY_URL}));
     if (command === 'install') {
-      const runtime = JSON.parse(fs.readFileSync(path.join(ROOT, '..', 'package.json'), 'utf8')).version;
       return emit(await installRegistryPack(slug, version, {runtime, base:arg(args, '--base') || process.env.WEBHELM_PACK_REGISTRY_URL, token:process.env.WEBHELM_PACK_TOKEN}));
     }
     throw Error('unsupported pack command');

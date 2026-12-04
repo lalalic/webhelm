@@ -10,7 +10,8 @@ import {stageExtension,EXTENSION_ID} from '../../runtime/extension-manager.mjs';
 import {chromeLaunchArgs,chromeMajor as detectChromeMajor} from '../../runtime/chrome.mjs';
 
 const repo=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
-const RUNTIME_VERSION=JSON.parse(fs.readFileSync(path.join(repo,'package.json'),'utf8')).version;
+const testedRuntime=process.env.WEBHELM_TEST_RUNTIME_ROOT?path.resolve(process.env.WEBHELM_TEST_RUNTIME_ROOT):repo;
+const RUNTIME_VERSION=JSON.parse(fs.readFileSync(path.join(testedRuntime,'package.json'),'utf8')).version;
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'webhelm-rename-e2e-'));
 const browserLog=fs.openSync(path.join(root,'browser.log'),'a');
 const daemonLog=fs.openSync(path.join(root,'daemon.log'),'a');
@@ -63,6 +64,15 @@ const env={...process.env,WEBHELM_CONFIG_ROOT:path.join(root,'config'),
   WEBHELM_EXTENSION_HOME:extension.path,
   WEBHELM_QUEUE_PAUSED:'1',
   WEBHELM_PLATFORM_DIR:mockPlatforms,WEBHELM_SITE_HEARTBEAT_POLL_MS:'1000'};
+if(process.env.WEBHELM_PUBLIC_USER_ONLY==='1'){
+  delete env.WEBHELM_PLATFORM_DIR;
+  delete env.WEBHELM_PACK_TOKEN;
+  delete env.WEBHELM_PACK_PUBLIC_KEY;
+  delete env.WEBHELM_PACK_REGISTRY_URL;
+  env.WEBHELM_ACTIONS_HOME=path.join(root,'actions');
+  env.WEBHELM_PACKS_HOME=path.join(root,'registry');
+  env.GIT_TERMINAL_PROMPT='0';
+}
 const browserPath=process.env.WEBHELM_TEST_CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const chromeMajor=detectChromeMajor(browserPath);
 const launchArgs=chromeLaunchArgs(path.join(root,'chrome'),port,extension.path,chromeMajor);
@@ -161,13 +171,31 @@ try {
   await cdp('Target.detachFromTarget',{sessionId:workerSid});
 
   fs.mkdirSync(env.WEBHELM_RUNTIME_DIR,{recursive:true});
-  daemon=spawn(process.execPath,[path.join(repo,'runtime/node-daemon.mjs'),'daemon'],{
+  daemon=spawn(process.execPath,[path.join(testedRuntime,'runtime/node-daemon.mjs'),'daemon'],{
     env,stdio:['ignore',daemonLog,daemonLog]
   });
   await waitFor(async()=>fs.existsSync(env.WEBHELM_SOCKET) && (await request({op:'ping'})).ok, 'daemon');
   const first=await Promise.race([request({op:'start'}),sleep(15000).then(()=>{throw Error('Isolated daemon Session did not start');})]);
   assert.equal(first.workspace,'WebHelm');
-  if(process.env.WEBHELM_SPONSOR_ONLY==='1'){
+  if(process.env.WEBHELM_PUBLIC_USER_ONLY==='1'){
+    const cli=async(...args)=>{const {execFile}=await import('node:child_process');const {promisify}=await import('node:util');return (await promisify(execFile)(process.execPath,[path.join(testedRuntime,'bin/webhelm.mjs'),...args],{env,timeout:30000})).stdout.trim()};
+    assert.equal(await cli('--version'),RUNTIME_VERSION);
+    assert.match(await cli('pack','install','--help'),/signed manifest/);
+    await request({op:'stop',session_id:first.session_id});
+    const installed=JSON.parse(await cli('pack','install','hello-webhelm','1.0.0'));
+    assert.equal(installed.slug,'hello-webhelm');
+    const listed=await cli('platform','list');
+    assert.match(listed,/hello-webhelm/);
+    assert.equal(fs.existsSync(path.join(env.WEBHELM_ACTIONS_HOME,'.git')),false);
+    const result=JSON.parse(await cli('platform','run','hello-webhelm','page-title','--auto-session','--url','https://webhelm.qili2.com/docs'));
+    console.log(JSON.stringify(result));
+    assert.equal(result.result.ok,true);
+    const value=result.result.value;
+    assert.equal(value.title,'Docs · WebHelm Cloud');
+    assert.equal(value.url,'https://webhelm.qili2.com/docs');
+    assert.equal((await request({op:'list'})).sessions.length,0);
+    console.log('PUBLIC USER PASS: official signed free pack, no GitHub login, actual daemon browser Action, automatic Session release');
+  }else if(process.env.WEBHELM_SPONSOR_ONLY==='1'){
     const sid=await attach(first.target_id);
     let hits=0,mode='active',expiry=Date.now()+60000;
     const sponsorUrl='https://webhelm.qili2.com/api/v1/sponsors/idle';

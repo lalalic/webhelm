@@ -38,6 +38,7 @@ Commands:
   webhelm help [command [subcommand]]     Show command help
 Options:
   -h, --help                       Show help without running the command
+  -V, --version                    Print the installed Runtime version
 
 Output: operational commands emit JSON; platform source prints JavaScript source.
 ${common}`,
@@ -449,6 +450,15 @@ Output: JSON publish status and revision.
 
 Example:
   webhelm platform publish --message "fix(z): update composer selector"`,
+  pack: `webhelm pack — manage signed registry Action Packs
+
+Usage:
+  webhelm pack install SLUG VERSION
+  webhelm pack rollback SLUG VERSION
+  webhelm pack install --help
+
+Free Packs require no GitHub login. The existing Actions checkout is preserved.
+`,
   'pack install': `webhelm pack install — verify and install a registry Action Pack
 
 Usage:
@@ -462,16 +472,16 @@ Output: JSON install result.`,
   'pack rollback': `webhelm pack rollback — select an installed Pack version
 
 Usage:
-  webhelm pack rollback SLUG VERSION
+  webhelm pack rollback SLUG VERSION [--base HTTPS_REGISTRY]
 
-Changes only the registry Pack's current symlink. The Actions Git checkout
+Revalidates signature, file hashes and current Runtime compatibility, then changes only the Pack's current symlink. The Actions Git checkout
 and browser Runtime are untouched. Output: JSON rollback result.`,
 };
 
 export const helpTopics = Object.freeze(Object.keys(sections).filter(Boolean));
 export function cliHelp(topics=[]) {
   const parts = topics.filter(Boolean);
-  const key = parts.length>1 && ['session','platform','design','chatgpt'].includes(parts[0])
+  const key = parts.length>1 && ['session','platform','pack','design','chatgpt'].includes(parts[0])
     ? parts.slice(0,2).join(' ') : (parts[0] || '');
   if (!Object.hasOwn(sections,key)) throw Error(`unknown help topic: ${parts.join(' ')}`);
   return sections[key];
