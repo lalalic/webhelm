@@ -78,7 +78,8 @@ export async function installRegistryPack(slug, version, options = {}) {
   const runtime = options.runtime;
   if (!VERSION.test(runtime || '')) throw Error('invalid runtime version');
   const base = options.base || 'https://webhelm.qili2.com';
-  if (!URL.canParse(base) || (new URL(base).protocol !== 'https:' && !options.fetch)) throw Error('pack registry requires HTTPS');
+  const registryUrl=new URL(base);
+  if (registryUrl.protocol!=='https:' || registryUrl.username || registryUrl.password || registryUrl.pathname!=='/' || registryUrl.search || registryUrl.hash) throw Error('pack registry requires a plain HTTPS origin');
   const root = options.root || defaultRoot();
   const versionDir = path.join(root, slug, 'versions', version);
   const current = path.join(root, slug, 'current');

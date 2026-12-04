@@ -35,6 +35,9 @@ Commands:
   webhelm platform publish --message MSG  Publish reviewed site Action changes
   webhelm pack install SLUG VERSION       Verify and install a registry Action Pack
   webhelm pack rollback SLUG VERSION      Select a previously installed Pack version
+  webhelm pack pair [--base HTTPS_ORIGIN]  Pair this device using a one-time code
+  webhelm pack entitlements               List this paired device's access
+  webhelm pack unpair                      Revoke and remove this device credential
   webhelm help [command [subcommand]]     Show command help
 Options:
   -h, --help                       Show help without running the command
@@ -456,9 +459,24 @@ Usage:
   webhelm pack install SLUG VERSION
   webhelm pack rollback SLUG VERSION
   webhelm pack install --help
+  webhelm pack pair [--base HTTPS_ORIGIN]
+  webhelm pack entitlements [--base HTTPS_ORIGIN]
+  webhelm pack unpair [--base HTTPS_ORIGIN]
 
 Free Packs require no GitHub login. The existing Actions checkout is preserved.
 `,
+  'pack pair': `webhelm pack pair [--base HTTPS_ORIGIN]
+
+Open your account in the same official registry, generate a one-time pairing
+code, then enter it at the prompt or supply it on stdin. The token is stored
+locally with owner-only permissions and is never printed.`,
+  'pack entitlements': `webhelm pack entitlements [--base HTTPS_ORIGIN]
+
+Read the paired device's current access grants. Output: JSON.`,
+  'pack unpair': `webhelm pack unpair [--base HTTPS_ORIGIN]
+
+Revoke this device credential at the server, then remove it locally.
+Output: JSON. Installed offline Packs are retained.`,
   'pack install': `webhelm pack install — verify and install a registry Action Pack
 
 Usage:
@@ -466,8 +484,8 @@ Usage:
 
 Uses the registry's Ed25519 public key and signed manifest, verifies the
 archive hash, paths and Runtime version, then atomically selects the new
-version under ~/.local/webhelm/registry-packs. Premium downloads use the
-WEBHELM_PACK_TOKEN environment variable. The Actions Git checkout is untouched.
+version under ~/.local/webhelm/registry-packs. Premium downloads use a device paired to the same official registry, or the
+explicit WEBHELM_PACK_TOKEN environment variable. The Actions Git checkout is untouched.
 Output: JSON install result.`,
   'pack rollback': `webhelm pack rollback — select an installed Pack version
 
