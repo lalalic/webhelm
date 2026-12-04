@@ -23,6 +23,23 @@ if (role === "idle" && workspace) {
   setText("status-label", "Idle · Awaiting next task");
   setText("description", "This tab is in the WebHelm pool and will be reused automatically when a task needs it.");
   setText("help-text", "No action required. Leave this tab open. This status describes the tab, not daemon connectivity.");
+  const sponsorOptedOut = () => {
+    try { return location.hash === "#sponsor-opt-out=1" || localStorage.getItem("webhelm.adsOptOut") === "1"; }
+    catch { return true; }
+  };
+  async function loadSponsor() {
+    if (sponsorOptedOut() || typeof fetch !== "function") return;
+    const response = await fetch("https://webhelm.qili2.com/api/v1/sponsors/idle", { credentials: "omit" });
+    if (!response.ok) return;
+    const { sponsor } = await response.json();
+    if (!sponsor?.imageUrl?.startsWith("https://") || !sponsor.destinationUrl?.startsWith("https://")) return;
+    setText("sponsor-title", sponsor.title);
+    setText("sponsor-body", sponsor.body);
+    document.getElementById("sponsor-image").src = sponsor.imageUrl;
+    document.getElementById("sponsor-link").href = sponsor.destinationUrl;
+    document.getElementById("sponsor-card").hidden = false;
+  }
+  loadSponsor().catch(() => {});
 } else if (role === "lease" && validTabId && workspace) {
   setText("status-label", "Reserved for a task");
   setText("description", "WebHelm has assigned this tab to a browser session.");

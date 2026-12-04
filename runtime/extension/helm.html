@@ -70,6 +70,19 @@
     }
     .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
     .description { margin: 16px 0 24px; color: var(--subtle); }
+    #sponsor-card {
+      margin: 18px 0 22px;
+      padding: 16px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      display: grid;
+      gap: 10px;
+    }
+    #sponsor-card[hidden] { display: none; }
+    #sponsor-card span:first-child { color: var(--subtle); font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+    #sponsor-image { width: 100%; border-radius: 10px; }
+    #sponsor-card h2 { margin: 0; font-size: 18px; }
+    #sponsor-card p { margin: 0; color: var(--subtle); }
     dl {
       display: grid;
       grid-template-columns: minmax(0, 1fr);
@@ -118,6 +131,13 @@
     <dl>
       <div><dt>Workspace</dt><dd id="workspace-name">—</dd></div>
     </dl>
+    <article id="sponsor-card" hidden>
+      <span>Sponsored</span>
+      <img id="sponsor-image" alt="">
+      <h2 id="sponsor-title"></h2>
+      <p id="sponsor-body"></p>
+      <a id="sponsor-link" target="_blank" rel="noopener noreferrer">Learn more</a>
+    </article>
     <footer id="help-text">Tab status does not indicate whether the daemon is connected.</footer>
   </main>
 </body>

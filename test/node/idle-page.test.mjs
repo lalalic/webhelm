@@ -8,7 +8,7 @@ import vm from 'node:vm';
 const extensionDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../runtime/extension');
 const html = readFileSync(path.join(extensionDir, 'helm.html'), 'utf8');
 const page = readFileSync(path.join(extensionDir, 'workspace-page.mjs'), 'utf8');
-const ids = ['workspace-name', 'status-label', 'description', 'help-text'];
+const ids = ['workspace-name', 'status-label', 'description', 'help-text', 'sponsor-image', 'sponsor-title', 'sponsor-body', 'sponsor-link'];
 
 function evaluate(query) {
   const elements = new Map(ids.map(id => [id, {textContent: ''}]));
@@ -32,6 +32,20 @@ test('idle page contains accessible content and all dynamic destinations', () =>
   assert.match(html, /viewport/);
   for (const id of ids) assert.match(html, new RegExp(`id="${id}"`));
   assert.doesNotMatch(page, /innerHTML|document\.write/);
+});
+
+test('idle sponsor loads without credentials and opt-out suppresses network access', () => {
+  assert.match(page, /https:\/\/webhelm\.qili2\.com\/api\/v1\/sponsors\/idle/);
+  assert.match(page, /credentials: "omit"/);
+  assert.match(page, /webhelm\.adsOptOut/);
+  assert.doesNotMatch(page, /innerHTML|document\.write/);
+  const elements = new Map(ids.map(id => [id, {textContent: ''}]));
+  let fetchCalls = 0;
+  const document = {title:'',getElementById:id=>elements.get(id)};
+  const location = new URL('chrome-extension://kkkpgmhpoeceojalkpfdidffdfnlgdog/helm.html?workspace=Harness&role=idle#sponsor-opt-out=1');
+  const localStorage = {getItem:key=>key==='webhelm.adsOptOut'?'1':null};
+  vm.runInNewContext(page, {document,location,URLSearchParams,localStorage,fetch:()=>++fetchCalls},{timeout:1000});
+  assert.equal(fetchCalls,0);
 });
 
 test('idle URL displays workspace and status without a slot or false daemon health', () => {

@@ -39,6 +39,7 @@ export function idleUrlFromIdentity(identityUrl) {
   // Construct the canonical idle URL from scratch. Never copy lease identity
   // or unrelated query parameters into an idle tab.
   url.search = new URLSearchParams({workspace, role:'idle'}).toString();
+  if (process.env.WEBHELM_SPONSOR_OPT_OUT === '1') url.hash = '#sponsor-opt-out=1';
   return url.href;
 }
 

@@ -40,6 +40,19 @@ test('unrelated Lease query parameters are never carried into idle URLs',()=>{
   assert.equal(idleUrlFromIdentity(lease),'chrome-extension://abc/helm.html?workspace=WebHelm&role=idle');
 });
 
+test('daemon opt-out marks idle URLs without changing lease identity',()=>{
+  const lease='chrome-extension://abc/helm.html?workspace=WebHelm&role=lease&tabId=17';
+  const previous=process.env.WEBHELM_SPONSOR_OPT_OUT;
+  process.env.WEBHELM_SPONSOR_OPT_OUT='1';
+  try {
+    const idle='chrome-extension://abc/helm.html?workspace=WebHelm&role=idle#sponsor-opt-out=1';
+    assert.equal(idleUrlFromIdentity(lease),idle);
+    assert.equal(sameIdleUrl(idleUrlFromIdentity(lease),idle),true);
+  } finally {
+    if (previous===undefined) delete process.env.WEBHELM_SPONSOR_OPT_OUT; else process.env.WEBHELM_SPONSOR_OPT_OUT=previous;
+  }
+});
+
 
 test('unsplit closes only Design Mode-created Sessions after a confirmed Extension snapshot',()=>{
   const created={session_id:'created',designOwned:true,designWasEnabled:true,closing:false};
