@@ -33,6 +33,8 @@ Commands:
   webhelm platform run NAME ACTION [...]  Execute an installed site Action
   webhelm platform sync                   Update installed site Actions
   webhelm platform publish --message MSG  Publish reviewed site Action changes
+  webhelm pack install SLUG VERSION       Verify and install a registry Action Pack
+  webhelm pack rollback SLUG VERSION      Select a previously installed Pack version
   webhelm help [command [subcommand]]     Show command help
 Options:
   -h, --help                       Show help without running the command
@@ -447,6 +449,23 @@ Output: JSON publish status and revision.
 
 Example:
   webhelm platform publish --message "fix(z): update composer selector"`,
+  'pack install': `webhelm pack install — verify and install a registry Action Pack
+
+Usage:
+  webhelm pack install SLUG VERSION [--base HTTPS_REGISTRY]
+
+Uses the registry's Ed25519 public key and signed manifest, verifies the
+archive hash, paths and Runtime version, then atomically selects the new
+version under ~/.local/webhelm/registry-packs. Premium downloads use the
+WEBHELM_PACK_TOKEN environment variable. The Actions Git checkout is untouched.
+Output: JSON install result.`,
+  'pack rollback': `webhelm pack rollback — select an installed Pack version
+
+Usage:
+  webhelm pack rollback SLUG VERSION
+
+Changes only the registry Pack's current symlink. The Actions Git checkout
+and browser Runtime are untouched. Output: JSON rollback result.`,
 };
 
 export const helpTopics = Object.freeze(Object.keys(sections).filter(Boolean));

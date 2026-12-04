@@ -31,22 +31,19 @@ function verifyCheckout(){
 export async function ensureActions(){
   if(initialSetup)return initialSetup;
   initialSetup=(async()=>{
-    if(fs.existsSync(ACTIONS_DIR))verifyCheckout();
-    else {
-      fs.mkdirSync(path.dirname(ACTIONS_DIR),{recursive:true});
-      const staging=fs.mkdtempSync(path.join(path.dirname(ACTIONS_DIR),'.webhelm-actions-'));
-      try {
-        await git('clone','--depth','1','--branch','main','--',REMOTE,staging);
-        if(!fs.existsSync(path.join(staging,'platforms')))throw Error('Action repository has no platforms/');
-        fs.renameSync(staging,ACTIONS_DIR);
-      }finally{if(fs.existsSync(staging))fs.rmSync(staging,{recursive:true,force:true});}
+    if (fs.existsSync(path.join(ACTIONS_DIR,'.git'))) {
+      verifyCheckout();
+      return {actions_home:ACTIONS_DIR,platform_dir:path.join(ACTIONS_DIR,'platforms'),revision:await git('-C',ACTIONS_DIR,'rev-parse','--short','HEAD')};
     }
-    return {actions_home:ACTIONS_DIR,platform_dir:path.join(ACTIONS_DIR,'platforms'),revision:await git('-C',ACTIONS_DIR,'rev-parse','--short','HEAD')};
+    fs.mkdirSync(path.join(ACTIONS_DIR,'platforms'),{recursive:true});
+    return {actions_home:ACTIONS_DIR,platform_dir:path.join(ACTIONS_DIR,'platforms'),revision:'local-registry'};
+
   })();
   try{return await initialSetup;}catch(e){initialSetup=undefined;throw e;}
 }
 export async function syncActions(){
   await ensureActions();
+  verifyCheckout();
   const changes=await git('-C',ACTIONS_DIR,'status','--porcelain');
   if(changes)throw Error('Actions checkout has local changes; refusing to overwrite. Review/publish or commit before sync.');
   await git('-C',ACTIONS_DIR,'fetch','--prune','origin','main');
@@ -57,6 +54,7 @@ export async function syncActions(){
 }
 export async function publishActions(message){
   await ensureActions();
+  verifyCheckout();
   if(!message || message.trim().length<8 || message.length>250)throw Error('--message must describe the verified action change (8–250 characters)');
   const staged=await git('-C',ACTIONS_DIR,'diff','--cached','--name-only');
   if(staged.split('\n').filter(Boolean).some(s=>!s.startsWith('platforms/')))

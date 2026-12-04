@@ -8,7 +8,7 @@ import vm from 'node:vm';
 const extensionDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../runtime/extension');
 const html = readFileSync(path.join(extensionDir, 'helm.html'), 'utf8');
 const page = readFileSync(path.join(extensionDir, 'workspace-page.mjs'), 'utf8');
-const ids = ['workspace-name', 'status-label', 'description', 'help-text', 'sponsor-image', 'sponsor-title', 'sponsor-body', 'sponsor-link'];
+const ids = ['workspace-name', 'status-label', 'description', 'help-text', 'sponsor-image', 'sponsor-title', 'sponsor-body', 'sponsor-link', 'sponsor-card', 'sponsor-setting', 'sponsor-opt-out'];
 
 function evaluate(query) {
   const elements = new Map(ids.map(id => [id, {textContent: ''}]));
@@ -46,6 +46,9 @@ test('idle sponsor loads without credentials and opt-out suppresses network acce
   const localStorage = {getItem:key=>key==='webhelm.adsOptOut'?'1':null};
   vm.runInNewContext(page, {document,location,URLSearchParams,localStorage,fetch:()=>++fetchCalls},{timeout:1000});
   assert.equal(fetchCalls,0);
+  assert.equal(elements.get('sponsor-opt-out').checked,true);
+  elements.get('sponsor-opt-out').onchange();
+  assert.equal(elements.get('sponsor-card').hidden,true);
 });
 
 test('idle URL displays workspace and status without a slot or false daemon health', () => {

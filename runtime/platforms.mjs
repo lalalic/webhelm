@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 import { ACTIONS_DIR } from './actions-repo.mjs';
+import { defaultRoot } from './registry-packs.mjs';
 
 
 export const PLATFORMS = path.resolve(process.env.WEBHELM_PLATFORM_DIR || path.join(ACTIONS_DIR,'platforms'));
@@ -14,14 +15,21 @@ function namePart(name) {
   return name;
 }
 
-export function listPlatforms() {
-  return fs.readdirSync(PLATFORMS, { withFileTypes: true })
-    .filter(item => item.isDirectory() && fs.existsSync(path.join(PLATFORMS, item.name, 'manifest.yaml')))
-    .map(item => item.name).sort();
+function registryPlatform(platform) {
+  return path.join(defaultRoot(),namePart(platform),'current','platforms',platform);
 }
-
+function platformDirectory(platform) {
+  const legacy=path.join(PLATFORMS,namePart(platform));
+  if (fs.existsSync(path.join(legacy,'manifest.yaml'))) return legacy;
+  return registryPlatform(platform);
+}
+export function listPlatforms() {
+  const dirs=(root)=>fs.existsSync(root)?fs.readdirSync(root,{withFileTypes:true}).filter(i=>i.isDirectory()).map(i=>i.name):[];
+  const names=[...dirs(PLATFORMS),...dirs(defaultRoot())].filter(name=>/^[a-z0-9][a-z0-9-]*$/i.test(name));
+  return [...new Set(names.filter(name=>fs.existsSync(path.join(platformDirectory(name),'manifest.yaml'))))].sort();
+}
 export function platformManifest(platform) {
-  const file = path.join(PLATFORMS, namePart(platform), 'manifest.yaml');
+  const file = path.join(platformDirectory(platform), 'manifest.yaml');
   if (!fs.existsSync(file)) throw new Error(`unknown platform: ${platform}`);
   const manifest = parseYaml(fs.readFileSync(file, 'utf8'), { uniqueKeys: true });
   if (!manifest || typeof manifest !== 'object' || manifest.platform !== platform) {
@@ -43,8 +51,9 @@ export function actionPath(platform, action) {
   if (typeof relative !== 'string' || !/^actions\/[\w-]+\.mjs$/.test(relative)) {
     throw new Error(`unknown or non-Node platform action ${platform}/${name}`);
   }
-  const file = path.resolve(PLATFORMS, platform, relative);
-  if (!file.startsWith(path.resolve(PLATFORMS, platform) + path.sep) || !fs.existsSync(file)) {
+  const directory = platformDirectory(platform);
+  const file = path.resolve(directory, relative);
+  if (!file.startsWith(path.resolve(directory) + path.sep) || !fs.existsSync(file)) {
     throw new Error(`Node action missing or outside platform: ${platform}/${name}`);
   }
   return file;

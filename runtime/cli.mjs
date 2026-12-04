@@ -10,6 +10,7 @@ import { ACTIONS_DIR, ensureActions, syncActions, publishActions } from './actio
 import { activateRuntime, currentRuntimePath, installLoginGuard, installRuntimeUpdate, migrateLegacyRuntimeCli, stageRuntimeForLoginGuard } from './login-guard.mjs';
 import { upgradeRuntime } from './auto-update.mjs';
 import { cliHelp } from './cli-help.mjs';
+import { installRegistryPack, rollbackRegistryPack } from './registry-packs.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const CLI_WORKSPACE = 'WebHelm';
@@ -74,7 +75,7 @@ async function requireCliSession(sessionId) {
 async function main(args = process.argv.slice(2)) {
   const [group, command] = args;
   if (!group || ['--help', '-h', 'help'].includes(group) || has(args, '--help') || has(args, '-h') ||
-      ((group === 'session' || group === 'platform' || group === 'design' || group === 'demo' || group === 'chatgpt') && (!command || command === 'help'))) {
+      ((group === 'session' || group === 'platform' || group === 'pack' || group === 'design' || group === 'demo' || group === 'chatgpt') && (!command || command === 'help'))) {
     const topics = group === 'help'
       ? args.slice(1).filter(item => !['--help', '-h'].includes(item))
       : ['--help', '-h'].includes(group) ? [] : args.filter(item => !['--help', '-h', 'help'].includes(item));
@@ -82,6 +83,16 @@ async function main(args = process.argv.slice(2)) {
     return console.log(cliHelp(topics));
   }
   rejectWorkspaceOverride(args);
+  if (group === 'pack') {
+    const slug = args[2], version = args[3];
+    if (!slug || !version) throw Error('pack install/rollback requires SLUG VERSION');
+    if (command === 'rollback') return emit(rollbackRegistryPack(slug, version));
+    if (command === 'install') {
+      const runtime = JSON.parse(fs.readFileSync(path.join(ROOT, '..', 'package.json'), 'utf8')).version;
+      return emit(await installRegistryPack(slug, version, {runtime, base:arg(args, '--base') || process.env.WEBHELM_PACK_REGISTRY_URL, token:process.env.WEBHELM_PACK_TOKEN}));
+    }
+    throw Error('unsupported pack command');
+  }
   if (group === 'setup') {
     const repo=await ensureActions();
     const chrome=await ensureDaemon();
