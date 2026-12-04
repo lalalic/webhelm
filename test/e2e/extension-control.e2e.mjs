@@ -718,11 +718,21 @@ actions:
   }
 } finally {
   ws?.close();
-  if(daemon){daemon.kill('SIGTERM');await sleep(350);if(daemon.exitCode===null)daemon.kill('SIGKILL');}
-  chrome.kill('SIGTERM');await sleep(350);if(chrome.exitCode===null)chrome.kill('SIGKILL');
+  async function stopOwned(child){
+    if(!child || child.exitCode!==null || child.signalCode!==null)return;
+    child.kill('SIGTERM');
+    for(let i=0;i<40 && child.exitCode===null && child.signalCode===null;i++)await sleep(100);
+    if(child.exitCode===null && child.signalCode===null){
+      child.kill('SIGKILL');
+      for(let i=0;i<40 && child.exitCode===null && child.signalCode===null;i++)await sleep(100);
+    }
+    if(child.exitCode===null && child.signalCode===null)throw Error('Owned test process did not exit');
+  }
+  await stopOwned(daemon);
+  await stopOwned(chrome);
   for(const item of pending.values())item.reject(Error('test closed'));
   fs.closeSync(browserLog);fs.closeSync(daemonLog);
   const log=fs.readFileSync(path.join(root,'daemon.log'),'utf8');
   if(log.includes('WebHelm extension control sync failed'))console.log('DAEMON WARNINGS:',log.slice(-2000));
-  fs.rmSync(root,{recursive:true,force:true});
+  fs.rmSync(root,{recursive:true,force:true,maxRetries:20,retryDelay:200});
 }
