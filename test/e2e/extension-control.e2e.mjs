@@ -194,6 +194,17 @@ try {
     assert.equal(value.title,'Docs · WebHelm Cloud');
     assert.equal(value.url,'https://webhelm.qili2.com/docs');
     assert.equal((await request({op:'list'})).sessions.length,0);
+    if(process.env.WEBHELM_USER_EVIDENCE_DIR){
+      const dir=path.resolve(process.env.WEBHELM_USER_EVIDENCE_DIR);
+      fs.mkdirSync(dir,{recursive:true});
+      const owned=await request({op:'start',url:'https://webhelm.qili2.com/actions'});
+      try{
+        const sid=await attach(owned.target_id);
+        await waitFor(()=>evaluate(sid,"!!document.querySelector('#catalog article code')"),'public marketplace command',80);
+        const image=await cdp('Page.captureScreenshot',{format:'png'},sid);
+        fs.writeFileSync(path.join(dir,'marketplace-candidate.png'),Buffer.from(image.data,'base64'));
+      }finally{await request({op:'stop',session_id:owned.session_id});}
+    }
     console.log('PUBLIC USER PASS: official signed free pack, no GitHub login, actual daemon browser Action, automatic Session release');
   }else if(process.env.WEBHELM_SPONSOR_ONLY==='1'){
     const sid=await attach(first.target_id);
