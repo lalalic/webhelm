@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {InstallationStats,STATS_INTERVAL_MS} from '../../runtime/installation-stats.mjs';
-test('opt-in, persisted counters and id, per-app payload, 15 minute interval, offline retry',async t=>{
+test('default-on, persisted counters and id, per-app payload, 15 minute interval, offline retry',async t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'wh-stats-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const file=path.join(root,'stats.sqlite3');
  let now=1000000,fail=false;
@@ -13,10 +13,8 @@ test('opt-in, persisted counters and id, per-app payload, 15 minute interval, of
  const opts={now:()=>now,fetcher:async(url,opt)=>{assert.match(url,/\/api\/v3\/apps\/webhelm\/stats$/);assert.equal(opt.credentials,'omit');requests.push(JSON.parse(opt.body));if(fail)throw Error('offline');return Response.json({totalUsers:2,totalCalls:10})}};
  let store=new InstallationStats(file,opts);
  const action={source:'Official',name:'inspect'};
- assert.equal(store.status().enabled,false);
- assert.equal(store.record(action,'chatgpt'),false);
- assert.equal((await store.tick()).status,'skipped');assert.equal(requests.length,0);
- store.setEnabled(true);assert.equal(store.record(action,'chatgpt'),true);
+ assert.equal(store.status().enabled,true);assert.equal(store.status().adsEnabled,true);
+ assert.equal(store.record(action,'chatgpt'),true);
  assert.equal(store.record({...action,name:'heartbeat'},'chatgpt'),false);
  assert.equal(store.record({...action,name:'Heartbeat',source:'Public'},'youtube'),false);
  assert.equal(store.record({...action,source:'Local'},'private'),false);
@@ -24,14 +22,14 @@ test('opt-in, persisted counters and id, per-app payload, 15 minute interval, of
  assert.equal(store.record({...action,source:'Public'},'youtube'),true);
  assert.equal((await store.tick()).status,'synced');
  assert.deepEqual(requests[0].calls,{'chatgpt.inspect':1,'youtube.inspect':1});
- assert.deepEqual(Object.keys(requests[0]).sort(),['calls','installationId']);
+ assert.deepEqual(Object.keys(requests[0]).sort(),['adViews','calls','installationId']);
  assert.match(requests[0].installationId,/^[a-f0-9-]{36}$/);
  now+=STATS_INTERVAL_MS-1;await store.tick();assert.equal(requests.length,1);
  now++;store.record(action,'chatgpt');fail=true;await assert.rejects(store.tick(),/offline/);
  assert.equal(requests[1].calls['chatgpt.inspect'],2);
  store.close();store=new InstallationStats(file,opts);
  fail=false;assert.equal((await store.tick()).status,'synced');assert.deepEqual(requests[2],requests[1]);
- store.setEnabled(false);assert.equal(store.record(action,'chatgpt'),false);now+=STATS_INTERVAL_MS;await store.tick();assert.equal(requests.length,3);
+ store.setEnabled(false);store.setAdsEnabled(false);assert.equal(store.record(action,'chatgpt'),false);now+=STATS_INTERVAL_MS;await store.tick();assert.equal(requests.length,3);
  store.close();
 });
 
@@ -44,8 +42,7 @@ test('Action counters and anonymous ad receipts share one persistent 15-minute u
  }};
  let s=new InstallationStats(file,opts);
  const event={token:randomUUID(),eventId:randomUUID()};
- assert.equal(s.adIdentity(),null);assert.deepEqual(s.recordAdViews([event]),[]);
- s.setEnabled(true);s.setAdsEnabled(true);
+ assert.ok(s.adIdentity());assert.equal(s.status().enabled,true);assert.equal(s.status().adsEnabled,true);
  const id=s.adIdentity();assert.equal(id,s.snapshot().installationId);
  s.record({source:'Official',name:'inspect'},'chatgpt');s.recordAdViews([event,event]);
  assert.equal((await s.tick()).status,'synced');
@@ -58,4 +55,16 @@ test('Action counters and anonymous ad receipts share one persistent 15-minute u
  s.setEnabled(false);await s.tick();assert.deepEqual(reports.at(-1),{installationId:id,adViews:[]});
  s.setAdsEnabled(false);assert.equal(s.adIdentity(),null);assert.deepEqual(s.recordAdViews([event]),[]);
  now+=STATS_INTERVAL_MS;assert.equal((await s.tick()).status,'skipped');s.close();
+});
+
+test('legacy disabled reporting stays disabled; isolated browser tests cannot upload',async t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'wh-stats-migration-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const file=path.join(root,'stats.sqlite3');
+ const {DatabaseSync}=await import('node:sqlite');const db=new DatabaseSync(file);
+ db.exec("CREATE TABLE installation(id TEXT PRIMARY KEY,enabled INTEGER NOT NULL DEFAULT 0,last_sync INTEGER NOT NULL DEFAULT 0); CREATE TABLE ad_consent(enabled INTEGER NOT NULL DEFAULT 0); INSERT INTO ad_consent VALUES(0);");
+ db.prepare('INSERT INTO installation(id) VALUES(?)').run(randomUUID());db.close();
+ const opts={fetcher:async()=>{throw Error('unexpected network')}};
+ let s=new InstallationStats(file,opts);assert.equal(s.status().enabled,false);assert.equal(s.adIdentity(),null);assert.equal((await s.tick()).status,'skipped');s.close();
+ s=new InstallationStats(path.join(root,'isolated.sqlite3'),{...opts,disabled:true});
+ assert.equal(s.status().enabled,false);assert.equal(s.adIdentity(),null);assert.equal((await s.tick()).status,'skipped');s.close();
 });

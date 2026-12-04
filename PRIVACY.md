@@ -4,13 +4,19 @@ Browser Workspace is a Chrome extension that manages named tab-group workspaces 
 
 ## Data handling
 
-Browser Workspace does not send, sell, share, or transfer user data to the developer or to third parties.
+Browser workspace configuration and browsing content remain local. WebHelm sends limited pseudonymous product statistics to its Commerce Cloud service as described below.
 
 The extension uses Chrome's local extension storage only to keep workspace configuration and local lease metadata needed to restore and manage workspaces. This information stays in the user's browser profile.
 
 The extension may read tab identifiers, URLs, tab-group membership, navigation-target relationships, and related browser state only as needed to create, group, navigate, reuse, release, or reclaim workspace tabs. This information is processed locally and is not transmitted to an external service.
 
-Browser Workspace does not collect personally identifiable information, authentication information, financial information, health information, personal communications, location data, website content, or user activity for external storage or analytics.
+Browser Workspace does not collect personally identifiable information, authentication information, financial information, health information, personal communications, location data, website content, or browsing content for external storage or analytics.
+
+## Anonymous product statistics
+
+New WebHelm installations report a randomly generated installation UUID, cumulative counts for published Official/Public Action names (excluding heartbeat and private/local overrides), and anonymous ad assignment tokens and display event IDs approximately every 15 minutes. The same UUID is used to allocate one ad per UTC day. No page contents, browsing URLs, Action inputs, account identities, payment data or wallet balances are included in the statistics payload. The server receives network requests; the persistent UUID is pseudonymous rather than a guarantee of anonymity.
+
+Existing reporting preferences are preserved. Run `webhelm stats status` to inspect them, `webhelm stats disable` to stop collection and uploads, and `webhelm stats enable` to enable both. Previously reported totals remain. Set `WEBHELM_STATS_DISABLED=1` in the daemon environment to prevent reporting.
 
 ## Remote code
 

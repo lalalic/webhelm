@@ -701,12 +701,6 @@
   "ui_language": {
     "message": "en"
   },
-  "stats_consent": {
-    "message": "Share anonymous installation statistics"
-  },
-  "stats_description": {
-    "message": "Every 15 minutes: random installation ID and cumulative calls for published Actions only. No account, payment, browser content or custom Action names. Turning off stops future collection and uploads; previously reported counts remain."
-  },
   "stats_error": {
     "message": "Statistics: $DETAIL$",
     "placeholders": {
@@ -784,12 +778,6 @@
   "error_upload_file": {
     "message": "Select a PNG, JPEG or WebP image up to 500 KB"
   },
-  "ads_stats_consent": {
-    "message": "Share anonymous advertisement views"
-  },
-  "ads_stats_description": {
-    "message": "Use the same anonymous installation ID to allocate one ad per UTC day. Report visible ad displays with the 15-minute statistics upload. No account or browsing content."
-  },
   "ad_start": {
     "message": "Start date (UTC)"
   },
@@ -824,5 +812,11 @@
   },
   "install_missing": {
     "message": "Install missing Actions"
+  },
+  "statistics_notice": {
+    "message": "Anonymous Action and ad statistics are uploaded every 15 minutes. Use webhelm stats disable to stop reporting."
+  },
+  "statistics_notice_partial": {
+    "message": "Reporting follows existing preferences. Use webhelm stats enable or disable to manage both statistics."
   }
 }

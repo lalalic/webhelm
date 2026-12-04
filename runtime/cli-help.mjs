@@ -7,6 +7,7 @@ const sections = {
 
 Usage:
   webhelm <command> [options]
+  webhelm stats status|enable|disable     Manage anonymous statistics reporting
   webhelm credits status                  Read local credit balance and usage
   webhelm credits topup CENTS             Open a prepaid credit Checkout
   webhelm credits refresh                 Import verified payment receipts
@@ -40,6 +41,7 @@ Commands:
   webhelm pack install SLUG VERSION       Verify and install an official Action Pack
   webhelm pack install-public NAME VERSION Install trusted third-party npm Action Pack
   webhelm pack rollback SLUG VERSION      Select a previously installed Pack version
+  webhelm stats status|enable|disable     Manage anonymous statistics reporting
   webhelm credits status                  Read local credit balance and usage
   webhelm credits topup CENTS             Open a prepaid credit Checkout
   webhelm credits refresh                 Import verified payment receipts
@@ -62,6 +64,13 @@ Help never initializes Chrome, changes Sessions, or runs site Actions.
 
 Example:
   webhelm help session exec`,
+  stats: `webhelm stats — anonymous statistics reporting
+
+Usage:
+  webhelm stats status | enable | disable
+
+New installations report published Action counts and ad receipts every 15 minutes. Existing preferences remain unchanged. Disable stops future collection and uploads.
+`,
   setup: `webhelm setup — prepare local Actions and managed Chrome
 
 Usage:

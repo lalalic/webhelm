@@ -10,22 +10,22 @@ const KEY=/^[a-z0-9][a-z0-9-]{0,63}\.[a-z0-9][a-z0-9-]{0,79}$/;
 const MAX_KEYS=512,MAX_CALLS=1_000_000_000;
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 export class InstallationStats {
- constructor(file=path.join(CONFIG_ROOT,'installation-stats.sqlite3'),{fetcher=fetch,now=Date.now}={}){
-  this.fetcher=fetcher;this.now=now;this.running=false;this.controller=null;
+ constructor(file=path.join(CONFIG_ROOT,'installation-stats.sqlite3'),{fetcher=fetch,now=Date.now,disabled=false}={}){
+  this.fetcher=fetcher;this.now=now;this.disabled=disabled;this.running=false;this.controller=null;
   fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
   if(fs.existsSync(file)&&!fs.lstatSync(file).isFile())throw Error('Invalid installation stats database');
   this.db=new DatabaseSync(file);fs.chmodSync(file,0o600);
   this.db.exec(`PRAGMA busy_timeout=5000;PRAGMA journal_mode=WAL;
-   CREATE TABLE IF NOT EXISTS installation(id TEXT PRIMARY KEY,enabled INTEGER NOT NULL DEFAULT 0,last_sync INTEGER NOT NULL DEFAULT 0);
+   CREATE TABLE IF NOT EXISTS installation(id TEXT PRIMARY KEY,enabled INTEGER NOT NULL DEFAULT 1,last_sync INTEGER NOT NULL DEFAULT 0);
    CREATE TABLE IF NOT EXISTS counters(action TEXT PRIMARY KEY,calls INTEGER NOT NULL CHECK(calls>=0));
-   CREATE TABLE IF NOT EXISTS ad_consent(enabled INTEGER NOT NULL DEFAULT 0);
+   CREATE TABLE IF NOT EXISTS ad_consent(enabled INTEGER NOT NULL DEFAULT 1);
    CREATE TABLE IF NOT EXISTS ad_views(event_id TEXT PRIMARY KEY,token TEXT NOT NULL,created_at INTEGER NOT NULL);
-   INSERT INTO ad_consent(enabled) SELECT 0 WHERE NOT EXISTS(SELECT 1 FROM ad_consent);`);
+   INSERT INTO ad_consent(enabled) SELECT CASE WHEN EXISTS(SELECT 1 FROM installation) THEN 0 ELSE 1 END WHERE NOT EXISTS(SELECT 1 FROM ad_consent);`);
   this.db.exec('BEGIN IMMEDIATE');
-  try{if(!this.db.prepare('SELECT id FROM installation').get())this.db.prepare('INSERT INTO installation(id) VALUES(?)').run(randomUUID());this.db.exec('COMMIT')}
+  try{if(!this.db.prepare('SELECT id FROM installation').get())this.db.prepare('INSERT INTO installation(id,enabled) VALUES(?,1)').run(randomUUID());this.db.exec('COMMIT')}
   catch(e){this.db.exec('ROLLBACK');throw e}
  }
- status(){const row=this.db.prepare('SELECT enabled,last_sync FROM installation').get();return {enabled:row.enabled===1,adsEnabled:this.db.prepare("SELECT enabled FROM ad_consent").get().enabled===1,lastSync:row.last_sync||null}}
+ status(){const row=this.db.prepare('SELECT enabled,last_sync FROM installation').get();return {enabled:!this.disabled&&row.enabled===1,adsEnabled:!this.disabled&&this.db.prepare("SELECT enabled FROM ad_consent").get().enabled===1,lastSync:row.last_sync||null}}
  setEnabled(enabled){if(typeof enabled!=='boolean')throw Error('Expected boolean statistics consent');this.db.prepare('UPDATE installation SET enabled=?,last_sync=CASE WHEN enabled<>? THEN 0 ELSE last_sync END').run(Number(enabled),Number(enabled));if(!enabled)this.controller?.abort();return this.status()}
  setAdsEnabled(enabled){
   if(typeof enabled!=='boolean')throw Error('Expected boolean advertisement statistics consent');
@@ -77,4 +77,4 @@ export class InstallationStats {
  close(){this.db.close()}
 }
 let store;
-export function installationStats(){return store??=new InstallationStats()}
+export function installationStats(){return store??=new InstallationStats(undefined,{disabled:process.env.WEBHELM_STATS_DISABLED==="1"||!!process.env.WEBHELM_CDP_URL})}

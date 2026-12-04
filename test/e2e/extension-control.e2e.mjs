@@ -328,8 +328,9 @@ actions:
     assert.equal(await evaluate(sid,"document.querySelectorAll('#usage-chart .chart-bar').length"),30);
     assert.ok(await evaluate(sid,"document.getElementById('history').innerText.includes('e2e-platform/seven')"));
     await waitFor(()=>evaluate(sid,"!document.getElementById('usage-refresh').disabled"),'Usage refresh finished',180);
-    assert.equal(await evaluate(sid,"document.getElementById('stats-consent').checked"),false);
-    assert.equal(await evaluate(sid,"document.getElementById('stats-consent').disabled"),false);
+    assert.equal(await evaluate(sid,"!!document.querySelector('#stats-consent,#ads-stats-consent')"),false);
+    assert.ok(await evaluate(sid,"!!document.getElementById('statistics-note')"));
+    assert.equal((await request({op:'stats-status'})).enabled,false);
     const dir=process.env.WEBHELM_USER_EVIDENCE_DIR;
     if(dir){fs.mkdirSync(dir,{recursive:true});const image=await cdp('Page.captureScreenshot',{format:'png'},sid);fs.writeFileSync(path.join(dir,paidFixture?'stripe-spend-neo-master.png':`local-credits-${process.env.WEBHELM_TEST_NODE||'neo-master'}.png`),Buffer.from(image.data,'base64'));}
     await cdp('Target.closeTarget',{targetId:target.targetId});
@@ -362,7 +363,8 @@ actions:
     assert.equal(await layout(),settledLayout,'settling must not move catalog');
     assert.equal(await evaluate(catalogSid,"document.getElementById('loading-state').getBoundingClientRect().height"),36);
     console.log('STABLE LOADING PASS: same search, tabs and grid geometry before, during and after refresh.');
-    assert.deepEqual(await evaluate(catalogSid,"[...document.querySelectorAll('#tags button')].slice(0,5).map(e=>e.dataset.tag)"),['','Official','Public','Local','Override']);
+    assert.deepEqual(await evaluate(catalogSid,"[...document.querySelectorAll('#tags button')].slice(0,4).map(e=>e.dataset.tag)"),['','Official','Public','Local']);
+    assert.equal(await evaluate(catalogSid,"!!document.querySelector('#tags [data-tag=Override]')"),false);
     assert.equal(await evaluate(catalogSid,"document.querySelectorAll('#results .action-row').length"),0);
     assert.equal(await tag('automation'),'true');
     assert.equal(await state(),1);

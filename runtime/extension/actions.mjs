@@ -4,7 +4,7 @@ import {api} from "./commerce-config.mjs";
 import {usageSeries} from "./usage.mjs";
 localizePage();
 const $=id=>document.getElementById(id);
-let items=[],packs=[],selectedTag="",busy=false,billingEnabled=false,balanceLoaded=false,pendingTopups=false,lastReceiptCheck=0,statsLoaded=false,statsEnabled=false,adsStatsEnabled=false;
+let items=[],packs=[],selectedTag="",busy=false,billingEnabled=false,balanceLoaded=false,pendingTopups=false,lastReceiptCheck=0;
 let openedPlatform=null;
 const CACHE_KEY="advance.cache.v1";
 let catalogLoaded=false,catalogFresh=false,cacheShown=false,operation="";
@@ -58,8 +58,8 @@ async function refresh(){
 function applyCatalog(data){
  if(!Array.isArray(data?.items))throw Error(t("catalog_unavailable","Local catalog did not respond"));
  items=data.items;packs=Array.isArray(data.packs)?data.packs:[];catalogLoaded=true;
- const sources=["Official","Public","Local","Override"];
- const tags=[...sources,...[...new Set([...items.flatMap(x=>[...x.tags,...(x.platformTags||[])]),...packs.flatMap(x=>[...x.tags,...Object.values(x.platformCatalog||{}).flatMap(m=>[...m.tags,...m.actions.flatMap(a=>a.tags)])]),...items.filter(x=>x.blocked).map(x=>x.source)])].filter(t=>!sources.includes(t)).sort((a,b)=>a.localeCompare(b))];
+ const sources=["Official","Public","Local"];
+ const tags=[...sources,...[...new Set([...items.flatMap(x=>[...x.tags,...(x.platformTags||[])]),...packs.flatMap(x=>[...x.tags,...Object.values(x.platformCatalog||{}).flatMap(m=>[...m.tags,...m.actions.flatMap(a=>a.tags)])]),...items.filter(x=>x.blocked).map(x=>x.source)])].filter(t=>!sources.includes(t)&&t!=="Override").sort((a,b)=>a.localeCompare(b))];
  if(selectedTag&&!tags.includes(selectedTag))selectedTag="";
  renderTabs(tags);
  const messages=[...(data.errors||[]).map(e=>[e.platform,e.action,e.error].filter(Boolean).join(" · ")),...(data.registryErrors||[]).map(e=>t("registry_error","Registry: $1",[e.pack,e.error].filter(Boolean).join(" · ")))];
@@ -110,7 +110,7 @@ function render(){
  const q=$("search").value.trim().toLowerCase(),groups=new Map(),all=new Set([...items.map(a=>a.platform),...packs.flatMap(p=>p.platforms)]);
  const group=platform=>{if(!groups.has(platform))groups.set(platform,{actions:[],packs:[]});return groups.get(platform)};
  for(const a of items){
-  if((!q||[a.title,a.name,a.platform,a.platformName,a.description,...actionTags(a)].join(" ").toLowerCase().includes(q))&&(!selectedTag||(actionTags(a).includes(selectedTag)||a.source===selectedTag)))group(a.platform).actions.push(a);
+  if((!q||[a.title,a.name,a.platform,a.platformName,a.description,...actionTags(a)].join(" ").toLowerCase().includes(q))&&(!selectedTag||(actionTags(a).includes(selectedTag)||a.source===selectedTag||(selectedTag==="Local"&&a.source==="Override"))))group(a.platform).actions.push(a);
  }
  for(const p of packs)for(const platform of p.platforms){
   const m=platformMetadata(p,platform);const tags=allPlatformTags(p,platform);const match=(!q||[platform,p.title,p.description,m?.title,...tags,...(m?.actions||[]).map(a=>a.title)].join(" ").toLowerCase().includes(q))&&(!selectedTag||(tags.includes(selectedTag)||p.registry===selectedTag));
@@ -169,7 +169,6 @@ function render(){
 }
 function syncButtons(){
  syncLoading();
- $("stats-consent").disabled=busy||!statsLoaded;$("ads-stats-consent").disabled=busy||!statsLoaded;
  $("reload").disabled=busy;$("usage-refresh").disabled=busy;$("topup").disabled=busy||!billingEnabled||!balanceLoaded;
 }
 function renderWallet(data,fresh=true){
@@ -203,16 +202,9 @@ async function refreshWallet(claim=false){
  await saveCache({wallet:{balance:data.balance,usage:data.usage||[],history:(data.history||[]).map(({platform,action,finished_at,created_at,state,credits})=>({platform,action,finished_at,created_at,state,credits}))}});
 }
 async function refreshStats(){
- const data=await request("stats-status");statsEnabled=data.enabled===true;statsLoaded=true;$("stats-consent").checked=statsEnabled;adsStatsEnabled=data.adsEnabled===true;$("ads-stats-consent").checked=adsStatsEnabled;
+ const data=await request("stats-status");
+ $("statistics-note").textContent=data.enabled&&data.adsEnabled?t("statistics_notice","Anonymous Action and ad statistics are uploaded every 15 minutes. Use webhelm stats disable to stop reporting."):t("statistics_notice_partial","Reporting follows existing preferences. Use webhelm stats enable or disable to manage both statistics.");
 }
-$("stats-consent").onchange=()=>{
- const enabled=$("stats-consent").checked;
- work(async()=>{try{const data=await request(enabled?"stats-enable":"stats-disable");statsEnabled=data.enabled===true}finally{$("stats-consent").checked=statsEnabled}});
-};
-$("ads-stats-consent").onchange=()=>{
- const enabled=$("ads-stats-consent").checked;
- work(async()=>{try{const data=await request(enabled?"stats-ads-enable":"stats-ads-disable");adsStatsEnabled=data.adsEnabled===true}finally{$("ads-stats-consent").checked=adsStatsEnabled}});
-};
 function selectTab(usage){
  $("actions-panel").hidden=usage;$("usage-panel").hidden=!usage;
  $("actions-tab").setAttribute("aria-selected",String(!usage));$("usage-tab").setAttribute("aria-selected",String(usage));

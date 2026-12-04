@@ -92,6 +92,10 @@ async function main(args = process.argv.slice(2)) {
   }
   rejectWorkspaceOverride(args);
   if (group === '--version' || group === '-V') return console.log(JSON.parse(fs.readFileSync(path.join(ROOT,'..','package.json'),'utf8')).version);
+  if(group==='stats'){
+    if(args.length!==2||!['status','enable','disable'].includes(command))throw Error('stats status | enable | disable');
+    return emit(await request(command==='status'?{op:'stats-status'}:{op:'stats-settings',enabled:command==='enable'}));
+  }
   if(group==='credits'){
     if(command==='status'||command==='history')return emit(await request({op:'credits-status'}));
     if(command==='topup')return emit(await request({op:'credits-topup',cents:Number(args[2])}));

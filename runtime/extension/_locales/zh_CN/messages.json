@@ -701,12 +701,6 @@
   "ui_language": {
     "message": "zh-CN"
   },
-  "stats_consent": {
-    "message": "分享匿名安装统计"
-  },
-  "stats_description": {
-    "message": "每 15 分钟上传随机安装 ID 和公开 Actions 的累计调用次数。不包含账号、付款、浏览器内容或自定义 Action 名称。关闭后停止收集与上传，已上报的累计数据保留。"
-  },
   "stats_error": {
     "message": "统计：$DETAIL$",
     "placeholders": {
@@ -784,12 +778,6 @@
   "error_upload_file": {
     "message": "请选择不超过 500 KB 的 PNG、JPEG 或 WebP 图片"
   },
-  "ads_stats_consent": {
-    "message": "分享匿名广告展示统计"
-  },
-  "ads_stats_description": {
-    "message": "使用同一个匿名安装 ID，每个 UTC 日分配一条广告。实际可见的广告展示随每 15 分钟统计请求一起上传。不包含账号或浏览内容。"
-  },
   "ad_start": {
     "message": "开始日期（UTC）"
   },
@@ -824,5 +812,11 @@
   },
   "install_missing": {
     "message": "安装缺少的 Actions"
+  },
+  "statistics_notice": {
+    "message": "匿名 Action 与广告统计每 15 分钟上传。使用 webhelm stats disable 停止上报。"
+  },
+  "statistics_notice_partial": {
+    "message": "统计沿用现有设置。使用 webhelm stats enable 或 disable 管理两类统计。"
   }
 }
