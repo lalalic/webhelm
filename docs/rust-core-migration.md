@@ -48,9 +48,20 @@ receipts, cross-target rejection and idle release.
 
 R3 is **partial**. It is single-tab only; production Session registry,
 continuous Extension heartbeat/control polling, reconnect reconciliation,
-popup adoption, WebMCP, response monitoring, uploads, custom user helpers,
+popup adoption, custom user helpers,
 Design Mode, and other helper parity remain outstanding. This is not
 selectable as the production runtime.
+
+### R3 helper expansion
+
+Rust now implements attachment-scoped native WebMCP discovery/invocation
+and cancellation, bounded one-shot JSON network observation, SHA-256
+verified file upload with deep DOM search, and screenshot file output.
+The real disposable Chrome fixture exercises native WebMCP list/read/write,
+absent tools, JSON matching by origin/path/query and navigation loader,
+response size rejection, actual file input upload and PNG output.
+URL matching accepts a conservative HTTP URI subset; full WHATWG URL
+normalization and multiple-tab ownership are not yet implemented.
 
 ## Phase R4: initial legacy daemon IPC integration
 

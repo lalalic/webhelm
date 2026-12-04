@@ -2,9 +2,12 @@
 //! Session/Action helper contract will be migrated incrementally.
 mod diagnostics;
 pub mod extension;
+mod files;
 mod helpers;
 pub mod lease;
+mod network;
 pub mod registry;
+mod webmcp;
 use crate::{
     browser::CdpClient,
     worker::{Invocation, RunReceipt, SessionWorker},

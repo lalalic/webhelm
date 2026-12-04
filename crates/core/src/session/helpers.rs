@@ -16,12 +16,13 @@ use webhelm_protocol::undefined;
 
 #[derive(Clone)]
 pub struct BrowserBroker {
-    browser: CdpClient,
-    lease: Lease,
+    pub(super) browser: CdpClient,
+    pub(super) lease: Lease,
     revoked: Arc<AtomicBool>,
     diagnostics: Diagnostics,
     session_id: String,
     generation: Arc<std::sync::atomic::AtomicU64>,
+    pub(super) webmcp_gate: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl BrowserBroker {
@@ -35,6 +36,7 @@ impl BrowserBroker {
             diagnostics,
             session_id,
             generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            webmcp_gate: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
     pub fn names() -> Vec<String> {
@@ -56,6 +58,8 @@ impl BrowserBroker {
             "events",
             "press_key",
             "snapshot",
+            "upload_file",
+            "wait_for_response",
         ]
         .into_iter()
         .map(str::to_owned)
@@ -65,14 +69,14 @@ impl BrowserBroker {
         self.revoked.store(true, Ordering::Release);
         self.diagnostics.stop();
     }
-    fn check(&self) -> Result<(), String> {
+    pub(super) fn check(&self) -> Result<(), String> {
         if self.revoked.load(Ordering::Acquire) || self.browser.is_closed() {
             Err("Session capability expired".into())
         } else {
             Ok(())
         }
     }
-    async fn cdp(&self, method: &str, params: Value) -> Result<Value, String> {
+    pub(super) async fn cdp(&self, method: &str, params: Value) -> Result<Value, String> {
         self.check()?;
         let r = self
             .browser
@@ -253,15 +257,10 @@ impl BrowserBroker {
                 .await;
                 Ok(undefined())
             }
-            "capture_screenshot" => {
-                if a != undefined() {
-                    return Err("Screenshot file output not yet migrated".into());
-                }
-                let r = self
-                    .cdp("Page.captureScreenshot", json!({"format":"png"}))
-                    .await?;
-                Ok(r["data"].clone())
-            }
+            "capture_screenshot" => self.screenshot(&a).await,
+            "upload_file" => self.upload(args).await,
+            "wait_for_response" => self.observe_response(&a).await,
+            "webmcp.tools" | "webmcp.tool" => self.webmcp(name, args).await,
             _ => Err(format!("Helper not yet migrated: {name}")),
         }
     }
