@@ -13,3 +13,5 @@ uv.lock
 node_modules/
 
 /test/interop/worker-wire/target/
+
+/target/

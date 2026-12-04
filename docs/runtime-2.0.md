@@ -2,8 +2,8 @@
 
 ## Status: isolated Node.js workers and Worker Protocol v1
 
-The 2.0 development branch is intentionally separate from the deployed 1.x
-runtime. The refactor preserves existing CLI and daemon IPC contracts,
+The verified Node.js 2.0 baseline is tagged `v2.0.0` and is live on
+Neo Master. Rust migration proceeds in a separate development branch. The refactor preserves existing CLI and daemon IPC contracts,
 browser ownership rules, Extension identity, Action API, and persistent queue
 behavior. Actions and persistent Session VM execution run in supervised
 Node.js child processes. The production Core is still Node.js; a standalone
@@ -38,9 +38,12 @@ retained; the source layout does not change the installation layout.
 
 ## Next migration boundary
 
-The next migration can replace Core services in Rust while retaining the
-Node.js worker and the existing CLI/daemon protocol. Start by extracting
-browser transport and composition contracts. Keep one CDP owner and one queue
+Rust migration starts with the reusable worker protocol and Session Worker
+implementation in `crates/webhelm-protocol` and `crates/webhelm-core`.
+These are compiled and exercised directly against the existing Node worker;
+they are not yet selected by the production daemon.
+See [Rust Core migration](rust-core-migration.md).
+Next, extract browser transport and composition contracts. Keep one CDP owner and one queue
 dispatcher. Queue policy callbacks are still JavaScript in Core; their
 transaction and ordering semantics require separate migration design.
 

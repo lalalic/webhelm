@@ -1,0 +1,69 @@
+# Rust Core migration
+
+Baseline: Node.js WebHelm 2.0.0, tag `v2.0.0`, commit `d26c548`.
+Neo Master real ChatGPT MVP1/2/3 passed on this baseline, including the
+native persistent queue. The Rust development branch is not deployed.
+
+## Phase R1: worker lifecycle and wire transport
+
+- `crates/webhelm-protocol`: Worker Protocol v1 bounded JSON frames,
+  async reader with cancellation-safe partial reads and common wire limits.
+- `crates/webhelm-core/src/worker/process.rs`: actual Node worker process
+  with private inherited async and sync sockets, explicit kill and reap.
+- `worker/mod.rs`: startup handshake, persistent per-Session worker,
+  independent deadlines, cancellation guard and poisoned state.
+- `worker/run.rs`: concurrent async and sync capability dispatch, run IDs,
+  logs, errors, outgoing frame backpressure and stale reply rejection.
+- `worker/broker.rs`: semantic helper contract and effect accounting.
+
+No JavaScript Action modules or Node production runtime are changed.
+Rust invokes the real `runtime/action-worker/session-process.mjs`, with
+unchanged wire framing. Wire values remain encoded JSON, including tagged
+values. The integration tests use synthetic Core helper responses, not CDP.
+
+## Ownership and remaining integration work
+
+The future Rust Session manager must serialize runs per Session, retain
+the worker's pending-effect counter until all issued effects settle,
+and refuse to release a tab with unresolved side effects. A timed-out
+worker is poisoned and not reused. No automatic retries of uncertain
+external sends. The broker must enforce target ownership and implement
+all semantic capabilities; it is not an arbitrary CDP forwarding API.
+Synchronous broker calls must use immediate cached values.
+
+The first worker component pumps messages while executing a run. Idle
+unsolicited traffic is handled at the next run, not by a persistent idle
+actor yet. Before production integration, add the idle lifecycle pump,
+continuous process-health handling, bounded outgoing/log queues, and
+full lease/cancellation integration. The worker is not a sandbox.
+
+## Migration order
+
+1. Worker process and wire protocol (implemented, fixture-tested).
+2. Shared CDP transport, request correlation, event routing and reconnect.
+3. Session/lease ownership, browser helpers, Extension management.
+4. Existing public daemon IPC and CLI adapter.
+5. Durable queue and JavaScript queue policy boundary, preserving atomicity.
+6. Node executable bundling, packaging and OS compatibility.
+7. Isolated Chrome, real ChatGPT MVP1/2/3, Design Mode and three-node
+   acceptance before selecting a Rust Core in production.
+
+Never start a second CDP owner or queue dispatcher against a production
+profile. Keep all maintained repository text files at most 500 lines.
+
+## Verification
+
+From the repository root on macOS/Linux with Node and Rust installed:
+
+```sh
+cargo fmt --all -- --check
+cargo test --locked --workspace
+cargo clippy --locked --workspace --all-targets -- -D warnings
+npm test
+```
+
+The Rust suite launches actual Node workers and exercises VM persistence,
+Action imports, sync/async helpers, WebMCP dispatch, UTF-8/undefined,
+backpressure, stale capabilities, crash/timeout isolation, process
+reaping and pending-effect accounting. Rust-owned live Chrome and
+macOS 11 compatibility are not yet verified.
