@@ -22,6 +22,13 @@ const arg = (items, name) => {
 };
 const has = (items, name) => items.includes(name);
 
+function sessionDestination(args, required=false) {
+  const options=args.slice(2);
+  if(!options.length&&!required)return {};
+  if(options.length!==2||!['--url','--file'].includes(options[0])||!options[1]||options[1].startsWith('--'))
+    throw Error('Specify exactly one of --url URL or --file HTML_FILE');
+  return options[0]==='--file'?{file:path.resolve(options[1])}:{url:options[1]};
+}
 
 function loadConfig(args) {
   const file = arg(args, '--config');
@@ -160,9 +167,8 @@ async function main(args = process.argv.slice(2)) {
   if (group === 'design') {
     if (command === 'status') return emit(await request({op:'design-status'}));
     if (command === 'start') {
-      const url=arg(args,'--url');
-      if (!url) throw Error('design start requires --url URL; select a native reference site');
-      return emit(await request({op:'design-start',url}));
+      const destination=sessionDestination(args,true);
+      return emit(await request({op:destination.file?'design-start-local-file':'design-start',...destination}));
     }
     if (command === 'attach') {
       await requireCliSession(args[2]);
@@ -190,7 +196,10 @@ async function main(args = process.argv.slice(2)) {
     return;
   }
   if (group === 'session') {
-    if (command === 'start') return emit(await request({op:'start', workspace:CLI_WORKSPACE, url:arg(args,'--url')}));
+    if (command === 'start') {
+      const destination=sessionDestination(args);
+      return emit(await request({op:destination.file?'start-local-file':'start',workspace:CLI_WORKSPACE,...destination}));
+    }
     if (command === 'list') {
       const result=await request({op:'list'});
       const sessions=onlyCliWorkspace(result.sessions);

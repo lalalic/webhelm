@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import net from 'node:net';
+import {startLocalFileServer} from './local-file-server.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -694,6 +695,11 @@ async function createSession(req={}) {
     inFlight:0, pendingEffects:0, closing:false, poisoned:false, last_used_at:Date.now(), snapshotGeneration:0, snapshotTargetId:null};
   let targetId,lease;
   try {
+    if(req.file!==undefined){
+      if(req.url!==undefined)throw Error('--file and --url are mutually exclusive');
+      s.localFileServer=await startLocalFileServer(req.file);
+      req={...req,url:s.localFileServer.url};
+    }
     if(await extensionSupported()) {
       ({lease,targetId}=await acquireIdentityLease(s));
       s.leasedTabs.set(targetId,lease.tabId);
@@ -716,6 +722,7 @@ async function createSession(req={}) {
     return {session_id:sid,workspace:s.workspace,target_id:targetId,
       url:req.url||'about:blank',workspace_supported:!!lease};
   }catch(error){
+    await s.localFileServer?.close();
     if(lease){
       try{await extensionCall(s,'workspace.release',{name:s.workspace,tabId:lease.tabId});}
       catch{if(targetId)await browser.send('Target.closeTarget',{targetId}).catch(()=>{});}
@@ -746,19 +753,22 @@ function requireCliDesignSession(id) {
 }
 
 async function startDesignMode(req) {
+  if(req.file!==undefined&&req.url!==undefined)throw Error('--file and --url are mutually exclusive');
   const raw=String(req.url||'');
   let url;
-  try { url=new URL(raw); } catch { throw Error('Design Mode requires a valid site URL'); }
-  if(url.protocol!=='https:' && !(url.protocol==='http:' &&
-      ['localhost','127.0.0.1','[::1]'].includes(url.hostname)))
-    throw Error('Design Mode requires HTTPS (or local HTTP)');
-  const started=await createSession({workspace:'WebHelm',url:url.href});
+  if(req.file===undefined){
+    try { url=new URL(raw); } catch { throw Error('Design Mode requires a valid site URL'); }
+    if(url.protocol!=='https:' && !(url.protocol==='http:' &&
+        ['localhost','127.0.0.1','[::1]'].includes(url.hostname)))
+      throw Error('Design Mode requires HTTPS (or local HTTP)');
+  }
+  const started=await createSession({workspace:'WebHelm',...(req.file!==undefined?{file:req.file}:{url:url.href})});
   const s=requireCliDesignSession(started.session_id);
   s.designOwned=true;
-  s.designUrl=url.href;
+  s.designUrl=started.url;
   try {
     const split=await enableDesignMode(s);
-    return {...started,design_mode:true,split,site:url.href};
+    return {...started,design_mode:true,split,site:started.url};
   } catch(error) {
     try { await stopSession(s.session_id); }
     catch(cleanup) { throw Error(error.message+'; Session rollback failed: '+cleanup.message); }
@@ -887,6 +897,7 @@ async function closeSessionOwned(s){
       for(const [tid,disposers] of s.eventDisposers){for(const dispose of disposers)dispose();targets.delete(tid);}
       for(const tid of s.targets)targets.delete(tid);
       s.targets.clear();s.attachments.clear();s.leasedTabs.clear();s.idleUrls.clear();s.eventDisposers.clear();
+      await s.localFileServer?.close();
       sessions.delete(s.session_id);
     });
     return {session_id:s.session_id,workspace:s.workspace,target_id:s.rootTargetId,closed_tabs:closedChildTabs,returned_tabs:returnedTabs,returned_to_idle:true,release_error};
@@ -1204,7 +1215,7 @@ export async function handle(req){
     setTimeout(()=>process.kill(process.pid,'SIGTERM'),150).unref();
     return {ok:true,stopping:true,pid:process.pid};
   }
-  case'ping':return {ok:true,pid:process.pid,version:PACKAGE_VERSION,queue_paused:process.env.WEBHELM_QUEUE_PAUSED==='1',session_count:sessions.size,managed_chrome:managedChrome||{profile_dir:PROFILE_DIR, endpoint:process.env.WEBHELM_CDP_URL||'http://127.0.0.1:9222',reused:true},chrome_guard:managedChromeGuard.status()};case'guard-check':{let status=await managedChromeGuard.tick();for(let retry=0;retry<6 && status.status!=='healthy' && !status.skipped;retry++){await delay(800);status=await managedChromeGuard.tick();}if(status.status!=='healthy' && !status.skipped)throw Error(`WebHelm Chrome health degraded: ${status.error||status.status}`);return {ok:true,chrome_guard:status};}case'heartbeat':return heartbeatSession(req.session_id);case'list':return {session_count:sessions.size,sessions:[...sessions.values()].map(s=>({session_id:s.session_id,workspace:s.workspace,target_id:s.targetId,last_used_at:s.last_used_at}))};case'start':return createSession(req);case'exec':return execute(req);case'stop':return stopSession(req.session_id);case'stop-all':return stopAllSessions();case'stop-workspace':{if(typeof req.workspace!=='string'||!req.workspace.trim())throw Error('workspace required');return stopWorkspaceSessions(req.workspace)}case'capacity':return workspaceCapacity(req);case'workspace-create':case'workspace-configure':case'workspace-resize':case'workspace-delete':return workspaceOp(req);case'queue-enqueue':return (await getQueueRegistry()).enqueue(req);case'queue-list':return (await getQueueRegistry()).list();case'queue-cancel':return (await getQueueRegistry()).cancel(req.queue_id);case'design-start':return startDesignMode(req);case'design-attach':return attachDesignMode(req.session_id);case'design-stop':return stopDesignMode(req.session_id);case'design-status':return designStatus();case'demo':return demoRequest(req);case'credits-status':return localCredits().status();case'credits-topup':return localCredits().topup(req.cents);case'credits-refresh':return localCredits().refresh();case'credits-import':return localCredits().importReceipt(req.receipt);case'platform-run':return runPlatform(req);default:throw Error(`unknown op: ${req.op}`)}}
+  case'ping':return {ok:true,pid:process.pid,version:PACKAGE_VERSION,queue_paused:process.env.WEBHELM_QUEUE_PAUSED==='1',session_count:sessions.size,managed_chrome:managedChrome||{profile_dir:PROFILE_DIR, endpoint:process.env.WEBHELM_CDP_URL||'http://127.0.0.1:9222',reused:true},chrome_guard:managedChromeGuard.status()};case'guard-check':{let status=await managedChromeGuard.tick();for(let retry=0;retry<6 && status.status!=='healthy' && !status.skipped;retry++){await delay(800);status=await managedChromeGuard.tick();}if(status.status!=='healthy' && !status.skipped)throw Error(`WebHelm Chrome health degraded: ${status.error||status.status}`);return {ok:true,chrome_guard:status};}case'heartbeat':return heartbeatSession(req.session_id);case'list':return {session_count:sessions.size,sessions:[...sessions.values()].map(s=>({session_id:s.session_id,workspace:s.workspace,target_id:s.targetId,last_used_at:s.last_used_at}))};case'start-local-file':if(typeof req.file!=='string')throw Error('--file required');return createSession(req);case'start':return createSession(req);case'exec':return execute(req);case'stop':return stopSession(req.session_id);case'stop-all':return stopAllSessions();case'stop-workspace':{if(typeof req.workspace!=='string'||!req.workspace.trim())throw Error('workspace required');return stopWorkspaceSessions(req.workspace)}case'capacity':return workspaceCapacity(req);case'workspace-create':case'workspace-configure':case'workspace-resize':case'workspace-delete':return workspaceOp(req);case'queue-enqueue':return (await getQueueRegistry()).enqueue(req);case'queue-list':return (await getQueueRegistry()).list();case'queue-cancel':return (await getQueueRegistry()).cancel(req.queue_id);case'design-start-local-file':if(typeof req.file!=='string')throw Error('--file required');return startDesignMode(req);case'design-start':return startDesignMode(req);case'design-attach':return attachDesignMode(req.session_id);case'design-stop':return stopDesignMode(req.session_id);case'design-status':return designStatus();case'demo':return demoRequest(req);case'credits-status':return localCredits().status();case'credits-topup':return localCredits().topup(req.cents);case'credits-refresh':return localCredits().refresh();case'credits-import':return localCredits().importReceipt(req.receipt);case'platform-run':return runPlatform(req);default:throw Error(`unknown op: ${req.op}`)}}
 export function serve(conn) {
   let buffer = '', dispatched = false;
   conn.on('error',()=>{ /* A disconnected client must not crash the daemon. */ });
@@ -1262,7 +1273,7 @@ export function ipcTimeoutMs(op) {
     return Math.max(50,Math.min(300000,override));
   return ({ping:5000,heartbeat:15000,list:15000,capacity:30000,
     stop:90000,'stop-all':120000,'stop-workspace':120000,
-    exec:45000,'platform-run':240000,start:90000}[op] || 60000);
+    exec:45000,'platform-run':240000,start:90000,'start-local-file':90000,'design-start-local-file':90000}[op] || 60000);
 }
 async function request(payload,ensure=true){
   if(ensure)await ensureDaemon();

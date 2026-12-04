@@ -38,6 +38,20 @@ Public users install all Official Actions with `webhelm pack install --all` or f
 Use `npx skills add lalalic/webhelm --skill webhelm` to install agent guidance.
 The Extension is bundled with the npm Runtime and staged by WebHelm Daemon at `~/.local/webhelm/extension`. The Skill lives **in this repo** at `skills/webhelm/SKILL.md`. No Chrome Web Store publication or manual Extension installation is required.
 
+### Local HTML
+
+```sh
+webhelm session start --file ./index.html
+webhelm design start --file ./index.html
+```
+
+Use either `--file` or `--url`. The daemon serves the HTML file and
+assets in its parent directory on an ephemeral loopback port, with no
+directory listings or caching. Serve only a directory intended for browser
+access. Hidden paths and escapes outside the directory are denied. The
+server is released when the owning Session stops, including Design Mode.
+Refresh the page after editing local files.
+
 ### Browser helpers and local extensions
 
 Use semantic built-in browser helpers for navigation, input, tab allocation,

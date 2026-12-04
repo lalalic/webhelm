@@ -33,6 +33,8 @@ console.log(await snapshot());  // Page structure; use await click('a') only if 
 JS
 ```
 
+For local HTML, use `webhelm session start --file ./index.html` or `webhelm design start --file ./index.html` instead of `--url`. The daemon serves the file's parent directory on a temporary loopback port until the Session closes. Only serve directories intended for browser access.
+
 The shell trap releases your Session even if `exec` fails. The Session's JavaScript context persists between `exec` calls. Browser helpers include:
 
 - **Inspect/navigation:** `snapshot`, `page_info`, `goto_url`, `wait_for_response({url, navigate, timeout_ms})`, `wait_for_load`, `wait_for_element`.

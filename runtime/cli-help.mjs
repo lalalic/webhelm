@@ -18,7 +18,7 @@ Commands:
   webhelm ensure                           Check and recover managed Chrome health
   webhelm upgrade [--force]                Check npm and upgrade the Runtime
   webhelm capacity                         Report available browser capacity (JSON)
-  webhelm session start [--url URL]        Start a persistent browser Session
+  webhelm session start [--url URL | --file HTML_FILE]        Start a persistent browser Session
   webhelm session list                    List CLI-owned Sessions
   webhelm chatgpt identify MARKER         Resolve calling ChatGPT conversation (experimental)
   webhelm session tools ID                Discover native WebMCP tools (JSON)
@@ -126,13 +126,14 @@ Examples:
   'design start': `webhelm design start — open the selected design reference site and split with ChatGPT
 
 Usage:
-  webhelm design start --url HTTPS_URL
+  webhelm design start (--url HTTPS_URL | --file HTML_FILE)
 
 The native reference URL is selected by the Agent using
 skills/webhelm/references/design-mode.md. Requires an existing ChatGPT
 conversation tab in WebHelm managed Chrome (Chrome 155+).
 No screenshot, iframe aggregator, or duplicate ChatGPT tab is created.
 If no suitable thread exists, the new Session is rolled back.
+--file serves local HTML and sibling assets on a temporary loopback port.
 
 Example:
   webhelm design start --url https://www.motionlex.online/`,
@@ -224,10 +225,11 @@ Run 'webhelm session <subcommand> --help' for detailed usage.`,
   'session start': `webhelm session start — open a persistent browser Session
 
 Usage:
-  webhelm session start [--url URL]
+  webhelm session start [--url URL | --file HTML_FILE]
 
 Options:
   --url URL     Optional initial http(s) destination
+  --file FILE   Serve local HTML and sibling assets until Session stop
   -h, --help   Show help without opening a browser Session
 
 Output: JSON containing the new session_id. Retain it for exec and stop.

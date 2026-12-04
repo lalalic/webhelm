@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import {handle} from '../../runtime/node-daemon.mjs';
 process.env.WEBHELM_CDP_URL='http://127.0.0.1:9222';
 process.env.WEBHELM_NO_PROFILE_EXTENSION_PROBE='1';
@@ -76,6 +79,27 @@ test('session lifecycle: managed stop reuses physical tab; orphan reclaimed; hea
     assert.equal(stopA.returned_to_idle,true);
     assert.equal(browser.targets.find(t=>t.targetId==='slot1')?.url,idle(1));
     assert.equal(browser.operations.some(o=>o.method==='Target.closeTarget'&&o.target==='slot1'),false);
+    const localDir=await fs.mkdtemp(path.join(os.tmpdir(),'webhelm-local-session-'));
+    try{
+      const file=path.join(localDir,'index.html');
+      await fs.writeFile(file,'<title>local fixture</title>');
+      const local=await handle({op:'start-local-file',file});
+      assert.equal(browser.targets.find(t=>t.targetId===local.target_id).url,local.url);
+      assert.equal(await (await previousFetch(local.url)).text(),'<title>local fixture</title>');
+      await handle({op:'stop',session_id:local.session_id});
+      await assert.rejects(previousFetch(local.url));
+      const design=await handle({op:'design-start-local-file',file});
+      assert.equal(design.design_mode,true);
+      assert.equal(design.site,design.url);
+      assert.equal(await (await previousFetch(design.url)).text(),'<title>local fixture</title>');
+      await handle({op:'design-stop',session_id:design.session_id});
+      await assert.rejects(previousFetch(design.url));
+      const stale=await handle({op:'start-local-file',file});
+      logicalNow+=5*60*1000+1;
+      const replacement=await handle({op:'start',url:'https://test.invalid/local-replacement'});
+      await assert.rejects(previousFetch(stale.url));
+      await handle({op:'stop',session_id:replacement.session_id});
+    }finally{await fs.rm(localDir,{recursive:true,force:true});}
     const b=await handle({op:'start',url:'https://test.invalid/b'});
     assert.equal(b.target_id,a.target_id,'reuses physical Chrome tab');
     logicalNow+=5*60*1000+1;

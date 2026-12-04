@@ -164,3 +164,15 @@ test('chatgpt identify has its own detailed help',()=>{
   assert.match(result.stdout,/first ten ordinary visible Recents/);
   assert.match(result.stdout,/Inconclusive exits nonzero/);
 });
+
+
+test('local HTML options are documented and reject conflicting or missing arguments before IPC',()=>{
+  for(const group of ['session','design']){
+    assert.match(run(group,'start','--help').stdout,/--file HTML_FILE/);
+    for(const args of [['--file'],['--file','index.html','--url','https://example.com'],['--file','a.html','--file','b.html']]){
+      const result=run(group,'start',...args);
+      assert.equal(result.status,1);
+      assert.match(result.stderr,/exactly one of --url URL or --file HTML_FILE/);
+    }
+  }
+});
