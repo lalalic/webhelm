@@ -98,7 +98,7 @@ async function cdp(method,params={},sid){
   const id=++seq;
   const promise=new Promise((resolve,reject)=>pending.set(id,{resolve,reject}));
   ws.send(JSON.stringify({id,method,params,...(sid?{sessionId:sid}:{})}));
-  return Promise.race([promise,sleep(12000).then(()=>{pending.delete(id);throw Error('CDP timeout: '+method)})]);
+  return Promise.race([promise,sleep(chromeMajor<=138?30000:12000).then(()=>{pending.delete(id);throw Error('CDP timeout: '+method)})]);
 }
 const attach=async tid=>(await cdp('Target.attachToTarget',{targetId:tid,flatten:true})).sessionId;
 async function evaluate(sid,expr){
@@ -107,6 +107,8 @@ async function evaluate(sid,expr){
   return result.result?.value;
 }
 async function mouseClick(sid,selector){
+  // Older headless Chrome can suspend input for a background extension tab.
+  await cdp("Page.bringToFront",{},sid);
   const rect=await evaluate(sid,`(()=>{const r=document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect();return r&&{x:r.x+r.width/2,y:r.y+r.height/2}})()`);
   assert.ok(rect,`visible element ${selector}`);
   await cdp('Input.dispatchMouseEvent',{type:'mouseMoved',x:rect.x,y:rect.y},sid);
@@ -169,11 +171,17 @@ try {
     const sid=await attach(first.target_id);
     let hits=0,mode='active',expiry=Date.now()+60000;
     const sponsorUrl='https://webhelm.qili2.com/api/v1/sponsors/idle';
+    const creativeUrl='https://webhelm.qili2.com/sponsor.svg';
+    let imageHits=0;
     const onPause=async event=>{
       const msg=JSON.parse(event.data);
       if(msg.method!=='Fetch.requestPaused'||msg.sessionId!==sid)return;
       const {requestId,request}=msg.params;
-      if(request.url!==sponsorUrl)return cdp('Fetch.continueRequest',{requestId},sid);
+      if(![sponsorUrl,creativeUrl].includes(request.url))return cdp('Fetch.continueRequest',{requestId},sid);
+      if(request.url===creativeUrl){
+        imageHits++;assert.ok(!Object.keys(request.headers).some(k=>['cookie','authorization','referer'].includes(k.toLowerCase())),'no creative request credentials');
+        return cdp('Fetch.fulfillRequest',{requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:'image/svg+xml'},{name:'Access-Control-Allow-Origin',value:'*'}],body:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><rect width="12" height="12" fill="gray"/></svg>').toString('base64')},sid);
+      }
       hits++;
       assert.ok(!Object.keys(request.headers).some(k=>['cookie','authorization','referer'].includes(k.toLowerCase())),'no sensitive sponsor request headers');
       const body=mode==='offline'?{}:{sponsor:{title:'Synthetic idle sponsor',body:'Isolated Chrome fixture',imageUrl:'https://webhelm.qili2.com/sponsor.svg',destinationUrl:'https://example.invalid/',endsAt:new Date(mode==='expired'?Date.now()-1000:expiry).toISOString()}};
@@ -182,12 +190,14 @@ try {
     let interceptionError;
     const listener=e=>onPause(e).catch(err=>{interceptionError=err});
     ws.addEventListener('message',listener);
-    await cdp('Fetch.enable',{patterns:[{urlPattern:sponsorUrl}]},sid);
+    await cdp('Fetch.enable',{patterns:[{urlPattern:sponsorUrl},{urlPattern:creativeUrl}]},sid);
     const stopped=await request({op:'stop',session_id:first.session_id});
     assert.equal(stopped.returned_to_idle,true);
     await cdp('Target.activateTarget',{targetId:first.target_id});
     await waitFor(()=>evaluate(sid,"document.title==='WebHelm · Idle' && !document.getElementById('sponsor-card')?.hidden"),'visible sponsor',40);
     assert.equal(await evaluate(sid,"document.getElementById('sponsor-title').textContent"),'Synthetic idle sponsor');
+    assert.ok(await evaluate(sid,"document.getElementById('sponsor-image').src.startsWith('blob:')"));
+    assert.ok(imageHits>0);
     await evaluate(sid,"document.getElementById('sponsor-opt-out').click()");
     assert.equal(await evaluate(sid,"document.getElementById('sponsor-card').hidden && !document.getElementById('sponsor-image').hasAttribute('src')"),true);
     const optedHits=hits;

@@ -33,13 +33,14 @@ if (role === "idle" && workspace) {
   const image=document.getElementById("sponsor-image");
   const link=document.getElementById("sponsor-link");
   if (setting && control && card && image && link) {
-    let generation=0, timer, controller;
+    let generation=0, timer, controller, imageObjectUrl;
     function hideSponsor(){
       generation++;
       controller?.abort();
       if(timer)clearTimeout(timer);
       card.hidden=true;
       image.removeAttribute?.("src");
+      if(imageObjectUrl){URL.revokeObjectURL(imageObjectUrl);imageObjectUrl=undefined;}
       link.removeAttribute?.("href");
     }
     setting.hidden = false;
@@ -66,10 +67,21 @@ if (role === "idle" && workspace) {
         if (!Number.isFinite(expires) || expires<=Date.now()) return;
         const creative=new URL(sponsor.imageUrl),destination=new URL(sponsor.destinationUrl);
         if(creative.origin!=="https://webhelm.qili2.com"||creative.username||creative.password||creative.search||creative.hash||destination.protocol!=="https:"||destination.username||destination.password)return;
+        const creativeResponse=await fetch(creative.href,{credentials:"omit",referrerPolicy:"no-referrer",cache:"no-store",redirect:"error",signal:activeController.signal});
+        const contentType=(creativeResponse.headers.get("content-type")||"").split(";")[0];
+        if(!creativeResponse.ok||!["image/svg+xml","image/png","image/jpeg","image/webp"].includes(contentType))return;
+        const reader=creativeResponse.body?.getReader();
+        if(!reader)return;
+        const chunks=[];let length=0;
+        try{
+          while(true){const {done,value}=await reader.read();if(done)break;length+=value.length;if(length>1048576){await reader.cancel();return}chunks.push(value)}
+        }finally{reader.releaseLock()}
+        if(!length||request!==generation||sponsorOptedOut()||document.visibilityState!=="visible"||expires<=Date.now())return;
+        imageObjectUrl=URL.createObjectURL(new Blob(chunks,{type:contentType}));
         setText("sponsor-title", sponsor.title);
         setText("sponsor-body", sponsor.body);
         image.referrerPolicy="no-referrer";
-        image.src = creative.href;
+        image.src = imageObjectUrl;
         link.href = destination.href;
         card.hidden = false;
         timer=setTimeout(hideSponsor,Math.min(expires-Date.now(),2147483647));
