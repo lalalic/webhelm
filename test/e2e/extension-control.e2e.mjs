@@ -538,7 +538,7 @@ try {
   },'thread ID link opens thread');
   assert.equal(opened,true);
   await mouseClick(popupSid,'.queue-thread-link');
-  const focusedQueueTabs=await evaluate(workerSid,"chrome.tabs.query({}).then(tabs=>tabs.filter(tab=>tab.url?.startsWith('https://chatgpt.com/c/webhelm-e2e-title-test')).map(tab=>({id:tab.id,active:tab.active})))");
+  const focusedQueueTabs=await waitFor(async()=>{const tabs=await evaluate(workerSid,"chrome.tabs.query({}).then(tabs=>tabs.filter(tab=>tab.url?.startsWith('https://chatgpt.com/c/webhelm-e2e-title-test')).map(tab=>({id:tab.id,active:tab.active})))");return tabs.length===1&&tabs[0].active?tabs:null},"existing queue destination focused");
   assert.equal(focusedQueueTabs.length,1,'repeated title click focuses the existing destination instead of opening a duplicate');
   assert.equal(focusedQueueTabs[0].active,true);
   await mouseClick(popupSid,'.queue-row button:last-child');
