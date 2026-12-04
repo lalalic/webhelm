@@ -764,7 +764,7 @@
     "message": "Upload image"
   },
   "image_file": {
-    "message": "PNG, JPEG or WebP · up to 500 KB"
+    "message": "PNG, JPEG or WebP · up to 5 MB"
   },
   "preview_image": {
     "message": "Preview image"
@@ -776,7 +776,7 @@
     "message": "Preparing image and checkout…"
   },
   "error_upload_file": {
-    "message": "Select a PNG, JPEG or WebP image up to 500 KB"
+    "message": "Select a PNG, JPEG or WebP image up to 5 MB"
   },
   "ad_start": {
     "message": "Start date (UTC)"
@@ -791,7 +791,7 @@
     "message": "Daily budget cap (USD)"
   },
   "ad_unit_price": {
-    "message": "USD $PRICE$ / installation-day · Sandbox",
+    "message": "USD $PRICE$ / person / day · Sandbox",
     "placeholders": {
       "price": {
         "content": "$1"
@@ -833,6 +833,26 @@
     "placeholders": {
       "platform": {
         "content": "$1"
+      }
+    }
+  },
+  "ad_days": {
+    "message": "days"
+  },
+  "ad_persons": {
+    "message": "persons / day"
+  },
+  "ad_reach_note": {
+    "message": "Starts today (UTC). Persons are reporting installations per day, not guaranteed viewers."
+  },
+  "ad_budget_range": {
+    "message": "Budget range: USD $MIN$–$MAX$",
+    "placeholders": {
+      "min": {
+        "content": "$1"
+      },
+      "max": {
+        "content": "$2"
       }
     }
   }

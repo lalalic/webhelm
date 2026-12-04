@@ -764,7 +764,7 @@
     "message": "上传图片"
   },
   "image_file": {
-    "message": "PNG、JPEG 或 WebP · 最大 500 KB"
+    "message": "PNG、JPEG 或 WebP · 最大 5 MB"
   },
   "preview_image": {
     "message": "预览图片"
@@ -776,7 +776,7 @@
     "message": "正在准备图片和付款…"
   },
   "error_upload_file": {
-    "message": "请选择不超过 500 KB 的 PNG、JPEG 或 WebP 图片"
+    "message": "请选择不超过 5 MB 的 PNG、JPEG 或 WebP 图片"
   },
   "ad_start": {
     "message": "开始日期（UTC）"
@@ -791,7 +791,7 @@
     "message": "每日预算上限（美元）"
   },
   "ad_unit_price": {
-    "message": "USD $PRICE$ / 安装人天 · 沙盒",
+    "message": "USD $PRICE$ / 人 / 天 · 沙盒",
     "placeholders": {
       "price": {
         "content": "$1"
@@ -833,6 +833,26 @@
     "placeholders": {
       "platform": {
         "content": "$1"
+      }
+    }
+  },
+  "ad_days": {
+    "message": "天"
+  },
+  "ad_persons": {
+    "message": "人 / 天"
+  },
+  "ad_reach_note": {
+    "message": "从今天（UTC）开始。人数按每日上报的安装实例计，并非保证观看人数。"
+  },
+  "ad_budget_range": {
+    "message": "预算范围：USD $MIN$–$MAX$",
+    "placeholders": {
+      "min": {
+        "content": "$1"
+      },
+      "max": {
+        "content": "$2"
       }
     }
   }

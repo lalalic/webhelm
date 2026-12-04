@@ -1,12 +1,20 @@
 import {t, localizeError} from "./i18n.mjs";
 import {api,ads,publicStats} from "./commerce-config.mjs";
-import {httpsUrl,loadAdImage,encodeAdUpload,decodeAdPreview} from "./ad-creative.mjs";
+import {httpsUrl,loadAdImage,encodeAdUpload,decodeAdPreview,campaignQuote} from "./ad-creative.mjs";
 const params=new URLSearchParams(location.search);
 if(params.get("role")==="idle"&&params.get("workspace")){
  const $=id=>document.getElementById(id),link=$("sponsor-link"),image=$("sponsor-image"),dialog=$("reserve-dialog");
  let generation=0,timer,objectUrl=null,placeholder=true,pending=null,loadingSlots=false;
  let statsCheckedAt=0,stats=null,statsPending=null;
- let previewUrl=null,previewGeneration=0,submitting=false,billingReady=false,unitCents=2,viewTimer=null,visibleEvents=new Set();
+ let previewUrl=null,previewGeneration=0,submitting=false,billingReady=false,pricing=null,viewTimer=null,visibleEvents=new Set();
+ function quote(){return campaignQuote($("days").valueAsNumber,$("persons").valueAsNumber,pricing||{})}
+ function updateBudget(){
+  let valid=false;
+  try{const q=quote();$("budget").textContent="$"+(q.budgetCents/100).toFixed(2);valid=q.valid}catch{$("budget").textContent="—"}
+  $("pay").disabled=!billingReady||submitting||!valid;
+  $("days").disabled=submitting;$("persons").disabled=submitting;
+ }
+ $("days").oninput=$("persons").oninput=updateBudget;
  async function localAds(method,args={}){const r=await chrome.runtime.sendMessage({method,args});return r?.ok?r.result:null}
  function scheduleView(sponsor,request){
   if(!sponsor.token||visibleEvents.has(sponsor.token))return;
@@ -93,30 +101,26 @@ if(params.get("role")==="idle"&&params.get("workspace")){
  link.addEventListener("click",async e=>{
   if(!placeholder)return; // Same-tab, direct advertiser hyperlink.
   e.preventDefault();if(loadingSlots||dialog.open)return;
-  loadingSlots=true;billingReady=false;$("slot-status").textContent="";$("pay").disabled=true;dialog.showModal();
+  loadingSlots=true;billingReady=false;pricing=null;updateBudget();$("slot-status").textContent="";$("pay").disabled=true;dialog.showModal();
   try{
-   const d=await ads("catalog");unitCents=d.unitCents;
-   if(!Number.isSafeInteger(unitCents)||unitCents<=0)throw Error("Invalid advertising price");
-   $("start-day").min=d.today;$("end-day").min=d.today;
-   if(!$("start-day").value)$("start-day").value=d.today;
-   if(!$("end-day").value)$("end-day").value=new Date(Date.parse(d.today+"T00:00:00Z")+6*86400000).toISOString().slice(0,10);
-   $("budget").min=(d.minBudgetCents/100).toFixed(2);$("budget").max=(d.maxBudgetCents/100).toFixed(2);
-   $("daily-budget").min=(unitCents/100).toFixed(2);
-   $("budget").step=$("daily-budget").step=(unitCents/100).toFixed(2);
-   $("slot-price").textContent=t("ad_unit_price","USD $1 / installation-day · Sandbox",(unitCents/100).toFixed(2));
-   billingReady=d.billingEnabled===true;$("pay").disabled=!billingReady;
+   const d=await ads("catalog");
+   campaignQuote(1,1,d);pricing=d;
+   $("persons").max=Math.floor(d.maxBudgetCents/d.unitCents);
+   $("slot-price").textContent=t("ad_unit_price","USD $1 / person / day · Sandbox",(d.unitCents/100).toFixed(2));
+   $("budget-hint").textContent=t("ad_budget_range","Budget range: USD $1–$2",(d.minBudgetCents/100).toFixed(2),(d.maxBudgetCents/100).toFixed(2));
+   billingReady=d.billingEnabled===true;updateBudget();
   }catch(e){$("slot-status").textContent=localizeError(e.message)}finally{loadingSlots=false}
  });
  $("close-reserve").onclick=()=>{if(!submitting)dialog.close()};
  dialog.addEventListener("cancel",e=>{if(submitting)e.preventDefault()});
  $("reserve-form").onsubmit=async e=>{
   e.preventDefault();if(submitting||!billingReady)return;submitting=true;$("pay").disabled=true;
-  $("close-reserve").disabled=true;syncSource();
+  $("close-reserve").disabled=true;syncSource();updateBudget();
   $("slot-status").textContent=t("preparing_checkout","Preparing image and checkout…");
   try{
-   const budgetCents=Math.round(Number($("budget").value)*100),dailyCents=Math.round(Number($("daily-budget").value)*100);
-   if(!Number.isSafeInteger(budgetCents)||!Number.isSafeInteger(dailyCents)||dailyCents<unitCents||dailyCents>budgetCents||dailyCents%unitCents||budgetCents%unitCents)throw Error("Invalid advertising budget");
-   const payload={startDay:$("start-day").value,endDay:$("end-day").value,budgetCents,dailyCents,destination:httpsUrl($("destination").value)};
+   const {valid,...amounts}=quote();
+   if(!valid)throw Error("Invalid advertising budget");
+   const payload={...amounts,destination:httpsUrl($("destination").value)};
    let blob;
    if($("image-source").value==="upload"){
     blob=$("image-file").files[0];payload.imageUpload=await encodeAdUpload(blob);
@@ -128,7 +132,7 @@ if(params.get("role")==="idle"&&params.get("workspace")){
    const d=await ads("checkout",{...payload,id:pending.id});const u=new URL(d.checkoutUrl);
    if(u.protocol!=="https:"||u.hostname!=="checkout.stripe.com"||u.username||u.password||u.port)throw Error(t("invalid_payment","Invalid payment link"));
    location.assign(u.href);
-  }catch(e){$("slot-status").textContent=localizeError(e.message)}finally{submitting=false;$("close-reserve").disabled=false;syncSource();$("pay").disabled=!billingReady}
+  }catch(e){$("slot-status").textContent=localizeError(e.message)}finally{submitting=false;$("close-reserve").disabled=false;syncSource();updateBudget()}
  };
  document.addEventListener("visibilitychange",()=>{if(document.visibilityState!=="visible")visibleEvents.clear();load()});window.addEventListener("pagehide",hide);load();
 }

@@ -556,11 +556,26 @@ actions:
       await save('idle-placeholder-image.png');
       const before=(await cdp('Target.getTargets')).targetInfos.filter(t=>t.type==='page').length;
       await evaluate(sid,"document.getElementById('sponsor-link').click()");
-      await waitFor(()=>evaluate(sid,"document.getElementById('reserve-dialog').open && document.getElementById('start-day')?.value"),'inline campaign reservation and fixture pricing',120);
+      await waitFor(()=>evaluate(sid,"document.getElementById('reserve-dialog').open && document.getElementById('budget')?.textContent==='$10.00'"),'inline campaign reservation and fixture pricing',120);
       assert.equal((await cdp('Target.getTargets')).targetInfos.filter(t=>t.type==='page').length,before);
       assert.equal(await evaluate(sid,"document.getElementById('image-source').value"),'upload');
+      assert.equal(await evaluate(sid,"document.getElementById('pay').textContent.trim()"),'Top up');
+      const setQuantity=(days,persons)=>evaluate(sid,`(()=>{const d=document.getElementById('days'),p=document.getElementById('persons');d.value=${days};p.value=${persons};p.dispatchEvent(new Event('input'));return [document.getElementById('budget').textContent,document.getElementById('pay').disabled]})()`);
+      assert.deepEqual(await setQuantity(3,200),['$12.00',false]);
+      assert.deepEqual(await setQuantity(1,100),['$2.00',true]);
+      assert.deepEqual(await setQuantity(5,100),['$10.00',false]);
+      console.log('CAMPAIGN QUANTITY PASS: live budget calculation and minimum budget gating.');
+      assert.match(await evaluate(sid,"document.querySelector('label[for=image-file]').textContent"),/5 MB/);
       await evaluate(sid,`(()=>{const file=new File([Uint8Array.from(atob(${JSON.stringify(png)}),c=>c.charCodeAt(0))],"test.png",{type:"image/png"});const dt=new DataTransfer();dt.items.add(file);const el=document.getElementById("image-file");el.files=dt.files;el.dispatchEvent(new Event("change"));})()`);
       await waitFor(()=>evaluate(sid,"!document.getElementById('ad-preview').hidden && document.getElementById('ad-preview').naturalWidth>0"),'local upload preview',100);
+      // Valid PNG with a large ancillary tEXt chunk. Generate inside Chrome
+      // so CDP need not carry a multi-megabyte base64 command.
+      const setFileSize=async size=>evaluate(sid,`(()=>{const src=Uint8Array.from(atob(${JSON.stringify(png)}),c=>c.charCodeAt(0)),len=${size}-src.length-12,chunk=new Uint8Array(len+12),view=new DataView(chunk.buffer);view.setUint32(0,len);chunk.set([116,69,88,116,88,0],4);chunk.fill(65,10,chunk.length-4);let crc=0xffffffff;for(const b of chunk.subarray(4,-4)){crc^=b;for(let j=0;j<8;j++)crc=(crc>>>1)^(crc&1?0xedb88320:0)}view.setUint32(chunk.length-4,(crc^0xffffffff)>>>0);const file=new File([src.subarray(0,-12),chunk,src.subarray(-12)],"large.png",{type:"image/png"}),dt=new DataTransfer();dt.items.add(file);const el=document.getElementById("image-file");el.files=dt.files;el.dispatchEvent(new Event("change"));return file.size;})()`);
+      assert.equal(await setFileSize(5*1024*1024),5*1024*1024);
+      await waitFor(()=>evaluate(sid,"!document.getElementById('ad-preview').hidden && document.getElementById('ad-preview').naturalWidth>0 && document.getElementById('image-file').files[0].size===5242880"),'5 MiB image preview',150);
+      await setFileSize(5*1024*1024+1);
+      await waitFor(()=>evaluate(sid,"document.getElementById('ad-preview').hidden && document.getElementById('preview-status').textContent.includes('5 MB')"),'reject one byte over limit',150);
+      console.log('5 MB TOP UP PASS: button label, exact upload boundary and oversize rejection.');
       await evaluate(sid,`(()=>{const src=document.getElementById("image-source");src.value="url";src.dispatchEvent(new Event("change"));document.getElementById("image-url").value=${JSON.stringify(imageUrl)};document.getElementById("preview-url").click()})()`);
       await waitFor(()=>evaluate(sid,"!document.getElementById('ad-preview').hidden && document.getElementById('ad-preview').naturalWidth>0"),'HTTPS image URL preview',100);
       await save('inline-ad-reservation.png');await evaluate(sid,"document.getElementById('close-reserve').click()");
