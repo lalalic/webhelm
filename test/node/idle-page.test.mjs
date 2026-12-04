@@ -29,7 +29,9 @@ test('idle page contains a single image hyperlink, inline reservation and no tex
  assert.match(html, /<main aria-label="Sponsored placement"[^>]*>/);
  assert.match(html, /<a id="sponsor-link" hidden rel="noreferrer"/);
  assert.match(html, /<img id="sponsor-image"/);
- assert.match(html, /<dialog id="reserve-dialog"/);
+ assert.doesNotMatch(html, /<dialog\b/);
+ assert.match(html, /<aside id="reserve-panel" hidden/);
+ assert.match(html, /id="upload-ad"/);
  assert.doesNotMatch(html,/target="_blank"|id="sponsor-title"|id="sponsor-body"|id="sponsor-opt-out"/);
  const popup=readFileSync(path.join(extensionDir,'popup.html'),'utf8');
  assert.match(popup,/href="actions.html" target="_blank"[^>]*>Advance</);
@@ -42,10 +44,12 @@ test('idle sponsor requires visible idle tab and uses direct same-tab image link
  const sponsor=readFileSync(path.join(extensionDir,'idle-commerce.mjs'),'utf8');
  const config=readFileSync(path.join(extensionDir,'commerce-config.mjs'),'utf8');
  assert.doesNotMatch(sponsor,/adsOptOut|advertise.html|tabs.create|window.open/);
- assert.match(sponsor,/visibilityState!=="visible"/);
+ assert.match(sponsor,/visibilityState==="visible"/);
+ assert.match(sponsor,/!visible\(\)\|\|link.hidden\|\|draft\|\|previewing/);
  assert.match(sponsor,/sponsor\?\.imageUrl/);
  assert.match(sponsor,/link.href=destination/);
- assert.match(sponsor,/dialog.showModal/);
+ assert.doesNotMatch(sponsor,/showModal|reserve-dialog/);
+ assert.match(sponsor,/image.src=draft.url/);
  assert.match(config,/credentials:"omit"/);
  assert.doesNotMatch(sponsor,/innerHTML|document\.write/);
 });

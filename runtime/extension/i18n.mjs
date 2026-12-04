@@ -44,6 +44,7 @@ const errorKeys = new Map([
   ["Pinned Session tabs are not supported", "error_design_pinned"],
   ["Active ChatGPT tab is already owned, split or pinned", "error_design_chat_owned"],
   ["Chrome could not place ChatGPT adjacent to the Session tab", "error_design_adjacent"],
+  ["Invalid advertising start date", "error_ad_start"],
   ["Invalid HTTPS URL", "error_image_url"],
   ["Select a PNG, JPEG or WebP image up to 5 MB", "error_upload_file"],
   ["Invalid advertisement image", "error_ad_image"],

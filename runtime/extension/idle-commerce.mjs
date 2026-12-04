@@ -1,138 +1,142 @@
-import {t, localizeError} from "./i18n.mjs";
+import {t,localizeError} from "./i18n.mjs";
 import {api,ads,publicStats} from "./commerce-config.mjs";
-import {httpsUrl,loadAdImage,encodeAdUpload,decodeAdPreview,campaignQuote} from "./ad-creative.mjs";
+import {httpsUrl,loadAdImage,validateAdUpload,encodeAdUpload,decodeAdPreview,campaignQuote} from "./ad-creative.mjs";
 const params=new URLSearchParams(location.search);
 if(params.get("role")==="idle"&&params.get("workspace")){
- const $=id=>document.getElementById(id),link=$("sponsor-link"),image=$("sponsor-image"),dialog=$("reserve-dialog");
- let generation=0,timer,objectUrl=null,placeholder=true,pending=null,loadingSlots=false;
- let statsCheckedAt=0,stats=null,statsPending=null;
- let previewUrl=null,previewGeneration=0,submitting=false,billingReady=false,pricing=null,viewTimer=null,visibleEvents=new Set();
- function quote(){return campaignQuote($("days").valueAsNumber,$("persons").valueAsNumber,pricing||{})}
+ const $=id=>document.getElementById(id),area=$("sponsor-area"),link=$("sponsor-link"),image=$("sponsor-image"),panel=$("reserve-panel");
+ let generation=0,timer,objectUrl=null,pending=null,viewTimer=null;
+ let statsCheckedAt=0,stats=null,statsPending=null,visibleEvents=new Set();
+ let draft=null,previewGeneration=0,previewing=false,submitting=false,pricing=null,priceGeneration=0;
+ const visible=()=>document.visibilityState==="visible";
+ function quote(){return campaignQuote($("days").valueAsNumber,$("persons").valueAsNumber,pricing||{},$("start-day").value)}
  function updateBudget(){
   let valid=false;
   try{const q=quote();$("budget").textContent="$"+(q.budgetCents/100).toFixed(2);valid=q.valid}catch{$("budget").textContent="—"}
-  $("pay").disabled=!billingReady||submitting||!valid;
-  $("days").disabled=submitting;$("persons").disabled=submitting;
+  let destinationValid=false;try{httpsUrl($("destination").value);destinationValid=true}catch{}
+  $("pay").disabled=!draft||previewing||submitting||pricing?.billingEnabled!==true||!valid||!destinationValid;
+  for(const id of ["days","persons","start-day","destination","upload-ad","use-url","image-file","preview-url","image-url","cancel-url","close-reserve"])$(id).disabled=submitting;
  }
- $("days").oninput=$("persons").oninput=updateBudget;
+ for(const id of ["days","persons","start-day","destination"])$(id).oninput=updateBudget;
  async function localAds(method,args={}){const r=await chrome.runtime.sendMessage({method,args});return r?.ok?r.result:null}
  function scheduleView(sponsor,request){
   if(!sponsor.token||visibleEvents.has(sponsor.token))return;
   const eventId=crypto.randomUUID();
   viewTimer=setTimeout(async()=>{
-   if(request!==generation||document.visibilityState!=="visible"||link.hidden||dialog.open||!image.complete||!image.naturalWidth)return;
-   const rect=image.getBoundingClientRect(),visible=Math.max(0,Math.min(rect.right,innerWidth)-Math.max(rect.left,0))*Math.max(0,Math.min(rect.bottom,innerHeight)-Math.max(rect.top,0));
-   if(!rect.width||!rect.height||visible<rect.width*rect.height*.5)return;
-   try{const result=await localAds("ads.displayed",{token:sponsor.token,eventId});if(result?.recorded)visibleEvents.add(sponsor.token)}catch{/* Retry on a later visible refresh. */}
+   if(request!==generation||!visible()||link.hidden||draft||previewing||!$("url-entry").hidden||area.matches(":hover")||!image.complete||!image.naturalWidth)return;
+   const rect=image.getBoundingClientRect(),shown=Math.max(0,Math.min(rect.right,innerWidth)-Math.max(rect.left,0))*Math.max(0,Math.min(rect.bottom,innerHeight)-Math.max(rect.top,0));
+   if(!rect.width||!rect.height||shown<rect.width*rect.height*.5)return;
+   try{const result=await localAds("ads.displayed",{token:sponsor.token,eventId});if(result?.recorded)visibleEvents.add(sponsor.token)}catch{}
   },1000);
  }
- function clearPreview(){previewGeneration++;if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=null;$("ad-preview").hidden=true;$("ad-preview").removeAttribute("src");$("preview-status").textContent=""}
- function syncSource(){
-  const upload=$("image-source").value==="upload";
-  $("upload-fields").hidden=!upload;$("url-fields").hidden=upload;
-  $("image-file").disabled=!upload||submitting;$("image-file").required=upload;
-  $("image-url").disabled=upload||submitting;$("image-url").required=!upload;
-  $("image-source").disabled=submitting;$("preview-url").disabled=submitting;
+ function clearImage(){if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null}}
+ function stopRefresh(){generation++;clearTimeout(timer);clearTimeout(viewTimer)}
+ function showPlaceholder(){
+  clearImage();link.dataset.empty="true";link.dataset.preview="false";link.href="#upload";image.src=chrome.runtime.getURL(t("placeholder_asset","ad-placeholder.svg"));image.alt=t("reserve_ad_alt","Reserve advertising space");area.hidden=link.hidden=false;
  }
- async function preview(){
-  clearPreview();const current=previewGeneration;
-  $("preview-status").textContent=t("loading","Loading…");
-  try{
-   const file=$("image-file").files[0],upload=$("image-source").value==="upload";
-   if(upload)await encodeAdUpload(file);
-   const blob=upload?file:await loadAdImage($("image-url").value);
-   const url=await decodeAdPreview(blob);
-   if(current!==previewGeneration){URL.revokeObjectURL(url);return}
-   previewUrl=url;$("ad-preview").src=url;$("ad-preview").hidden=false;$("preview-status").textContent="";
-  }catch(e){if(current===previewGeneration)$("preview-status").textContent=localizeError(e.message)}
+ function showSponsor(url,destination){
+  clearImage();objectUrl=url;link.dataset.empty="false";link.dataset.preview="false";link.href=destination;image.src=url;image.alt=t("sponsor_alt","Sponsored advertisement");area.hidden=link.hidden=false;
  }
- $("image-source").onchange=()=>{clearPreview();syncSource();if($("image-source").value==="upload"&&$("image-file").files.length)void preview()};
- $("image-file").onchange=()=>void preview();$("image-url").oninput=clearPreview;$("preview-url").onclick=()=>void preview();
- dialog.addEventListener("close",()=>clearPreview());
- syncSource();
- function renderStats(){const panel=$("global-stats");panel.hidden=!stats||document.visibilityState!=="visible";if(stats){$("total-calls").textContent=stats.totalCalls.toLocaleString();$("total-users").textContent=stats.totalUsers.toLocaleString()}}
+ function showDraft(){
+  clearImage();link.dataset.empty="false";link.dataset.preview="true";link.href="#preview";image.src=draft.url;image.alt=t("ad_preview","Advertisement preview");area.hidden=link.hidden=panel.hidden=false;
+ }
+ function renderStats(){const p=$("global-stats");p.hidden=!stats||!visible();if(stats){$("total-calls").textContent=stats.totalCalls.toLocaleString();$("total-users").textContent=stats.totalUsers.toLocaleString()}}
  async function refreshStats(request){
   if(!statsPending&&Date.now()-statsCheckedAt>=900000){
    statsCheckedAt=Date.now();
-   statsPending=(async()=>{try{const d=await publicStats();if(!Number.isSafeInteger(d.totalCalls)||d.totalCalls<0||!Number.isSafeInteger(d.totalUsers)||d.totalUsers<0)throw Error("Invalid totals");stats=d}catch{/* No fabricated fallback. */}finally{statsPending=null}})();
+   statsPending=(async()=>{try{const d=await publicStats();if(!Number.isSafeInteger(d.totalCalls)||d.totalCalls<0||!Number.isSafeInteger(d.totalUsers)||d.totalUsers<0)throw Error("Invalid totals");stats=d}catch{}finally{statsPending=null}})();
   }
   if(statsPending)await statsPending;
   if(request===generation)renderStats();
  }
- function clearImage(){if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null}}
- function hide(){generation++;clearTimeout(timer);clearTimeout(viewTimer);clearImage();link.hidden=true;$("global-stats").hidden=true;link.removeAttribute("href");image.removeAttribute("src");if(dialog.open)dialog.close()}
- function showPlaceholder(){
-  clearImage();placeholder=true;link.dataset.empty="true";link.href="#reserve";image.src=chrome.runtime.getURL(t("placeholder_asset","ad-placeholder.svg"));image.alt=t("reserve_ad_alt","Reserve advertising space");link.hidden=false;
- }
- function showSponsor(url,destination){
-  clearImage();objectUrl=url;placeholder=false;link.dataset.empty="false";link.href=destination;image.src=url;image.alt=t("sponsor_alt","Sponsored advertisement");link.hidden=false;
- }
  async function load(){
-  if(dialog.open&&document.visibilityState==="visible"){clearTimeout(timer);timer=setTimeout(load,60000);return}
-  hide();if(document.visibilityState!=="visible")return;
-  showPlaceholder();const request=generation;void refreshStats(request);
+  stopRefresh();if(!visible()){area.hidden=panel.hidden=$("global-stats").hidden=true;return}
+  const request=generation;void refreshStats(request);
+  if(draft){showDraft();void refreshPricing();return}
+  if(previewing){area.hidden=link.hidden=false;return}
+  panel.hidden=true;showPlaceholder();
   try{
-   const d=await api("slot");if(request!==generation||document.visibilityState!=="visible")return;
+   const d=await api("slot");if(request!==generation||!visible())return;
    let sponsor=d.sponsor,expiry=Date.parse(d.endsAt);
    if(!sponsor){
     const identity=await localAds("ads.identity").catch(()=>null);
     if(identity?.installationId){
+     if(request!==generation||draft||previewing)return;
      const assigned=await ads("assign",{installationId:identity.installationId});
-     sponsor=assigned.sponsor;
-     if(sponsor)expiry=Date.parse(sponsor.day+"T00:00:00Z")+86400000;
+     sponsor=assigned.sponsor;if(sponsor)expiry=Date.parse(sponsor.day+"T00:00:00Z")+86400000;
     }
    }
-   if(request!==generation||document.visibilityState!=="visible"||!Number.isFinite(expiry)||expiry<=Date.now())return;
-   // Legacy text creatives are not rendered. Only approved paid image
-   // creatives returned by the existing placement endpoint are eligible.
+   if(request!==generation||!visible())return;
+   if(!Number.isFinite(expiry)||expiry<=Date.now()){timer=setTimeout(load,60000);return}
    if(sponsor?.imageUrl){
-    const destination=httpsUrl(sponsor.destination);
-    const blob=await loadAdImage(sponsor.imageUrl);
-    if(request!==generation||document.visibilityState!=="visible"||Date.now()>=expiry)return;
-    const url=URL.createObjectURL(blob);
-    const probe=new Image();probe.src=url;
-    try{await probe.decode()}catch(e){URL.revokeObjectURL(url);throw e}
-    if(request!==generation||document.visibilityState!=="visible"||Date.now()>=expiry){URL.revokeObjectURL(url);return}
+    const destination=httpsUrl(sponsor.destination),blob=await loadAdImage(sponsor.imageUrl);
+    if(request!==generation||!visible()||Date.now()>=expiry)return;
+    const url=await decodeAdPreview(blob);
+    if(request!==generation||!visible()||Date.now()>=expiry){URL.revokeObjectURL(url);return}
     showSponsor(url,destination);scheduleView(sponsor,request);
    }
    timer=setTimeout(load,Math.min(expiry-Date.now()+1000,60000));
   }catch{if(request===generation)timer=setTimeout(load,60000)}
  }
- link.addEventListener("click",async e=>{
-  if(!placeholder)return; // Same-tab, direct advertiser hyperlink.
-  e.preventDefault();if(loadingSlots||dialog.open)return;
-  loadingSlots=true;billingReady=false;pricing=null;updateBudget();$("slot-status").textContent="";$("pay").disabled=true;dialog.showModal();
+ async function refreshPricing(){
+  const id=++priceGeneration;
+  pricing=null;updateBudget();$("slot-status").textContent=t("loading","Loading…");
   try{
-   const d=await ads("catalog");
-   campaignQuote(1,1,d);pricing=d;
+   const d=await ads("catalog");campaignQuote(1,1,d);
+   if(id!==priceGeneration||!draft)return;
+   pricing=d;$("start-day").min=d.today;$("start-day").max=new Date(Date.parse(d.today+"T00:00:00Z")+90*86400000).toISOString().slice(0,10);
+   if(!$("start-day").value)$("start-day").value=d.today;
    $("persons").max=Math.floor(d.maxBudgetCents/d.unitCents);
    $("slot-price").textContent=t("ad_unit_price","USD $1 / person / day · Sandbox",(d.unitCents/100).toFixed(2));
    $("budget-hint").textContent=t("ad_budget_range","Budget range: USD $1–$2",(d.minBudgetCents/100).toFixed(2),(d.maxBudgetCents/100).toFixed(2));
-   billingReady=d.billingEnabled===true;updateBudget();
-  }catch(e){$("slot-status").textContent=localizeError(e.message)}finally{loadingSlots=false}
- });
- $("close-reserve").onclick=()=>{if(!submitting)dialog.close()};
- dialog.addEventListener("cancel",e=>{if(submitting)e.preventDefault()});
- $("reserve-form").onsubmit=async e=>{
-  e.preventDefault();if(submitting||!billingReady)return;submitting=true;$("pay").disabled=true;
-  $("close-reserve").disabled=true;syncSource();updateBudget();
-  $("slot-status").textContent=t("preparing_checkout","Preparing image and checkout…");
+   $("slot-status").textContent="";
+  }catch(e){if(id===priceGeneration)$("slot-status").textContent=localizeError(e.message)}
+  finally{if(id===priceGeneration)updateBudget()}
+ }
+ async function preview(source){
+  if(submitting)return;
+  const id=++previewGeneration;previewing=true;stopRefresh();updateBudget();$("preview-status").textContent=t("loading","Loading…");
   try{
-   const {valid,...amounts}=quote();
-   if(!valid)throw Error("Invalid advertising budget");
+   const blob=source.file?validateAdUpload(source.file):await loadAdImage(source.imageUrl);
+   const url=await decodeAdPreview(blob);
+   if(id!==previewGeneration){URL.revokeObjectURL(url);return}
+   if(draft)URL.revokeObjectURL(draft.url);
+   draft={...source,url};$("url-entry").hidden=true;$("preview-status").textContent="";
+   if(visible())showDraft();
+   void refreshPricing();
+  }catch(e){
+   if(id===previewGeneration){$("preview-status").textContent=localizeError(e.message);if(!draft)timer=setTimeout(load,60000)}
+  }finally{if(id===previewGeneration){previewing=false;updateBudget()}}
+ }
+ function clearDraft(){
+  previewGeneration++;priceGeneration++;previewing=false;pricing=null;
+  if(draft)URL.revokeObjectURL(draft.url);draft=null;
+  $("image-file").value="";$("url-entry").hidden=true;panel.hidden=true;$("preview-status").textContent="";$("slot-status").textContent="";
+  updateBudget();void load();
+ }
+ $("upload-ad").onclick=()=>{$("image-file").value="";$("image-file").click()};
+ $("image-file").onchange=()=>{const file=$("image-file").files[0];if(file)void preview({file})};
+ $("use-url").onclick=()=>{$("url-entry").hidden=false;$("image-url").focus()};
+ $("cancel-url").onclick=()=>{$("url-entry").hidden=true};
+ $("preview-url").onclick=()=>{try{void preview({imageUrl:httpsUrl($("image-url").value)})}catch(e){$("preview-status").textContent=localizeError(e.message)}};
+ link.addEventListener("click",e=>{
+  if(draft||link.dataset.preview==="true"){e.preventDefault();return}
+  if(link.dataset.empty==="true"){e.preventDefault();$("upload-ad").click()}
+ });
+ $("close-reserve").onclick=()=>{if(!submitting)clearDraft()};
+ $("reserve-form").onsubmit=async e=>{
+  e.preventDefault();if(submitting||$("pay").disabled||!draft)return;
+  submitting=true;updateBudget();$("slot-status").textContent=t("preparing_checkout","Preparing image and checkout…");
+  try{
+   const {valid,...amounts}=quote();if(!valid)throw Error("Invalid advertising budget");
    const payload={...amounts,destination:httpsUrl($("destination").value)};
-   let blob;
-   if($("image-source").value==="upload"){
-    blob=$("image-file").files[0];payload.imageUpload=await encodeAdUpload(blob);
-   }else{
-    payload.imageUrl=httpsUrl($("image-url").value);blob=await loadAdImage(payload.imageUrl);
-   }
-   const url=await decodeAdPreview(blob);URL.revokeObjectURL(url);
+   if(draft.file)payload.imageUpload=await encodeAdUpload(draft.file);else payload.imageUrl=draft.imageUrl;
    const fingerprint=JSON.stringify(payload);if(pending?.fingerprint!==fingerprint)pending={fingerprint,id:crypto.randomUUID()};
-   const d=await ads("checkout",{...payload,id:pending.id});const u=new URL(d.checkoutUrl);
+   const d=await ads("checkout",{...payload,id:pending.id}),u=new URL(d.checkoutUrl);
    if(u.protocol!=="https:"||u.hostname!=="checkout.stripe.com"||u.username||u.password||u.port)throw Error(t("invalid_payment","Invalid payment link"));
    location.assign(u.href);
-  }catch(e){$("slot-status").textContent=localizeError(e.message)}finally{submitting=false;$("close-reserve").disabled=false;syncSource();updateBudget()}
+  }catch(e){$("slot-status").textContent=localizeError(e.message)}finally{submitting=false;updateBudget()}
  };
- document.addEventListener("visibilitychange",()=>{if(document.visibilityState!=="visible")visibleEvents.clear();load()});window.addEventListener("pagehide",hide);load();
+ document.addEventListener("visibilitychange",()=>{if(!visible())visibleEvents.clear();void load()});
+ window.addEventListener("pagehide",()=>{stopRefresh();previewGeneration++;priceGeneration++;clearImage();if(draft)URL.revokeObjectURL(draft.url);draft=null});
+ updateBudget();void load();
 }

@@ -843,7 +843,7 @@
     "message": "人 / 天"
   },
   "ad_reach_note": {
-    "message": "从今天（UTC）开始。人数按每日上报的安装实例计，并非保证观看人数。"
+    "message": "人数按每日上报的安装实例计，并非保证观看人数。"
   },
   "ad_budget_range": {
     "message": "预算范围：USD $MIN$–$MAX$",
@@ -855,5 +855,8 @@
         "content": "$2"
       }
     }
+  },
+  "error_ad_start": {
+    "message": "请选择未来 90 天内有效的 UTC 开始日期。"
   }
 }

@@ -49,6 +49,8 @@ test('Official logos are bundled raster assets; unknown platforms do not use a p
 test('campaign quote multiplies days and installations using integer cents and UTC dates',()=>{
  const price={today:'2026-12-30',unitCents:2,minBudgetCents:500,maxBudgetCents:100000};
  assert.deepEqual(campaignQuote(5,100,price),{startDay:'2026-12-30',endDay:'2027-01-03',budgetCents:1000,dailyCents:200,valid:true});
+ assert.deepEqual(campaignQuote(3,200,price,'2027-01-04'),{startDay:'2027-01-04',endDay:'2027-01-06',budgetCents:1200,dailyCents:400,valid:true});
+ for(const date of ['2026-12-29','2027-02-30','2027-04-01',''])assert.throws(()=>campaignQuote(5,100,price,date),/start date/);
  assert.equal(campaignQuote(1,249,price).valid,false);
  assert.equal(campaignQuote(1,250,price).valid,true);
  assert.equal(campaignQuote(1,50000,price).valid,true);
