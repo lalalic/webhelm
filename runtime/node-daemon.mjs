@@ -6,7 +6,8 @@ import os from 'node:os';
 import vm from 'node:vm';
 import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { invokePlatformAction } from './platforms.mjs';
+import { invokePlatformAction, actionCredits } from './platforms.mjs';
+import {localCredits} from './local-credits.mjs';
 import { validateExtensionCommand, diagnosticEvent, loadUserHelpers } from './user-helpers.mjs';
 import { observeJsonResponse, responseOptions } from './network-response.mjs';
 import { createWebMCPNamespace, listWebMCPTools, webmcpListOptions, readWebMCPTool, webmcpReadOptions } from './webmcp.mjs';
@@ -1041,6 +1042,12 @@ async function pollExtensionControl() {
         response = await stopWorkspaceSessions(pendingAction.workspace);
       } else if (action === 'stop') {
         response = {ok:true,stopped:await stopSession(sessionId)};
+      } else if (action === 'credits-status') {
+        response={ok:true,data:localCredits().status()};
+      } else if (action === 'credits-topup') {
+        response={ok:true,data:await localCredits().topup(pendingAction.cents)};
+      } else if (action === 'credits-refresh') {
+        response={ok:true,data:await localCredits().refresh()};
       } else if (action === 'queue-cancel') {
         response = (await getQueueRegistry()).cancel(pendingAction.queueId);
       } else {
@@ -1088,8 +1095,11 @@ async function runPlatform(req) {
     result=await session.mutex.run(async()=>{
       if(session.poisoned||session.closing)throw Error('Session expired while waiting for platform action');
       const logs=[];
-      const helpers=await makeExtendedHelpers(session);
+      let reservation;
       try {
+        const credits=actionCredits(platform,action);
+        reservation=localCredits().reserve(platform,action,credits);
+        const helpers=await makeExtendedHelpers(session);
         const actionTimeoutMs=Math.max(50,Math.min(300000,Number(process.env.WEBHELM_PLATFORM_TIMEOUT_MS)||180000));
         const value=await withinDeadline(Promise.resolve().then(()=>invokePlatformAction(platform,action,{
           helpers, config,
@@ -1098,9 +1108,11 @@ async function runPlatform(req) {
         // Keep the legacy stdout JSON receipt for NeoY/Relay callers, while
         // retaining the structured `value` for new integrations. Do not print
         // a duplicate receipt if the Action already logged its JSON result.
-        return {ok:true,stdout:actionOutput(logs,value),stderr:'',value};
+        const payment=localCredits().settle(reservation,value!==false && value?.ok!==false && value?.success!==false && (typeof req.success!=="function" || req.success(value)===true));
+        return {ok:true,stdout:actionOutput(logs,value),stderr:'',value,credits:payment};
       } catch(error) {
         if(error instanceof SessionDeadlineError)session.poisoned=true;
+        if(reservation)try{localCredits().settle(reservation,false)}catch(settlement){console.warn('Local credits settlement requires review: '+settlement.message)}
         return {ok:false,stdout:logs.join('\n').slice(-40000),stderr:'',error:`${error.name}: ${error.message}`};
       }
     });
@@ -1111,7 +1123,7 @@ async function runPlatform(req) {
   result.cleanup=cleanup;
   // Action completion/receipt semantics belong to the Platform, not this runner.
   if (result.ok && result.value && typeof result.value==='object' && !Array.isArray(result.value)) {
-    const {ok,cleanup,...fields}=result.value;
+    const {ok,cleanup,credits,...fields}=result.value;
     Object.assign(result,fields);
   }
   return {platform,action,workspace_supported:started.workspace_supported??null,
@@ -1135,6 +1147,7 @@ const siteKeepalive = createSiteKeepaliveScheduler({
     return !sessions.has(sid);
   },
   run:async plan => {
+    if(actionCredits(plan.platform,plan.action)>0)throw Error('Paid Action cannot be used as an automatic heartbeat');
     const outcome=await runPlatform({platform:plan.platform,action:plan.action,
       url:plan.url,auto_session:true,config:{}});
     if (outcome.result.cleanup?.release_error) return {status:'release_error',releaseSessionId:outcome.result.cleanup.session_id};
@@ -1156,7 +1169,7 @@ export async function handle(req){
     setTimeout(()=>process.kill(process.pid,'SIGTERM'),150).unref();
     return {ok:true,stopping:true,pid:process.pid};
   }
-  case'ping':return {ok:true,pid:process.pid,version:PACKAGE_VERSION,queue_paused:process.env.WEBHELM_QUEUE_PAUSED==='1',session_count:sessions.size,managed_chrome:managedChrome||{profile_dir:PROFILE_DIR, endpoint:process.env.WEBHELM_CDP_URL||'http://127.0.0.1:9222',reused:true},chrome_guard:managedChromeGuard.status()};case'guard-check':{let status=await managedChromeGuard.tick();for(let retry=0;retry<6 && status.status!=='healthy' && !status.skipped;retry++){await delay(800);status=await managedChromeGuard.tick();}if(status.status!=='healthy' && !status.skipped)throw Error(`WebHelm Chrome health degraded: ${status.error||status.status}`);return {ok:true,chrome_guard:status};}case'heartbeat':return heartbeatSession(req.session_id);case'list':return {session_count:sessions.size,sessions:[...sessions.values()].map(s=>({session_id:s.session_id,workspace:s.workspace,target_id:s.targetId,last_used_at:s.last_used_at}))};case'start':return createSession(req);case'exec':return execute(req);case'stop':return stopSession(req.session_id);case'stop-all':return stopAllSessions();case'stop-workspace':{if(typeof req.workspace!=='string'||!req.workspace.trim())throw Error('workspace required');return stopWorkspaceSessions(req.workspace)}case'capacity':return workspaceCapacity(req);case'workspace-create':case'workspace-configure':case'workspace-resize':case'workspace-delete':return workspaceOp(req);case'queue-enqueue':return (await getQueueRegistry()).enqueue(req);case'queue-list':return (await getQueueRegistry()).list();case'queue-cancel':return (await getQueueRegistry()).cancel(req.queue_id);case'design-start':return startDesignMode(req);case'design-attach':return attachDesignMode(req.session_id);case'design-stop':return stopDesignMode(req.session_id);case'design-status':return designStatus();case'demo':return demoRequest(req);case'platform-run':return runPlatform(req);default:throw Error(`unknown op: ${req.op}`)}}
+  case'ping':return {ok:true,pid:process.pid,version:PACKAGE_VERSION,queue_paused:process.env.WEBHELM_QUEUE_PAUSED==='1',session_count:sessions.size,managed_chrome:managedChrome||{profile_dir:PROFILE_DIR, endpoint:process.env.WEBHELM_CDP_URL||'http://127.0.0.1:9222',reused:true},chrome_guard:managedChromeGuard.status()};case'guard-check':{let status=await managedChromeGuard.tick();for(let retry=0;retry<6 && status.status!=='healthy' && !status.skipped;retry++){await delay(800);status=await managedChromeGuard.tick();}if(status.status!=='healthy' && !status.skipped)throw Error(`WebHelm Chrome health degraded: ${status.error||status.status}`);return {ok:true,chrome_guard:status};}case'heartbeat':return heartbeatSession(req.session_id);case'list':return {session_count:sessions.size,sessions:[...sessions.values()].map(s=>({session_id:s.session_id,workspace:s.workspace,target_id:s.targetId,last_used_at:s.last_used_at}))};case'start':return createSession(req);case'exec':return execute(req);case'stop':return stopSession(req.session_id);case'stop-all':return stopAllSessions();case'stop-workspace':{if(typeof req.workspace!=='string'||!req.workspace.trim())throw Error('workspace required');return stopWorkspaceSessions(req.workspace)}case'capacity':return workspaceCapacity(req);case'workspace-create':case'workspace-configure':case'workspace-resize':case'workspace-delete':return workspaceOp(req);case'queue-enqueue':return (await getQueueRegistry()).enqueue(req);case'queue-list':return (await getQueueRegistry()).list();case'queue-cancel':return (await getQueueRegistry()).cancel(req.queue_id);case'design-start':return startDesignMode(req);case'design-attach':return attachDesignMode(req.session_id);case'design-stop':return stopDesignMode(req.session_id);case'design-status':return designStatus();case'demo':return demoRequest(req);case'credits-status':return localCredits().status();case'credits-topup':return localCredits().topup(req.cents);case'credits-refresh':return localCredits().refresh();case'credits-import':return localCredits().importReceipt(req.receipt);case'platform-run':return runPlatform(req);default:throw Error(`unknown op: ${req.op}`)}}
 export function serve(conn) {
   let buffer = '', dispatched = false;
   conn.on('error',()=>{ /* A disconnected client must not crash the daemon. */ });

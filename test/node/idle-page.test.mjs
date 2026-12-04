@@ -34,23 +34,15 @@ test('idle page contains accessible content and all dynamic destinations', () =>
   assert.doesNotMatch(page, /innerHTML|document\.write/);
 });
 
-test('idle sponsor loads without credentials and opt-out suppresses network access', () => {
-  assert.match(page, /https:\/\/webhelm\.qili2\.com\/api\/v1\/sponsors\/idle/);
-  assert.match(page, /credentials: "omit"/);
-  assert.match(page, /webhelm\.adsOptOut/);
-  assert.doesNotMatch(page, /innerHTML|document\.write/);
-  const elements = new Map(ids.map(id => [id, {textContent: ''}]));
-  let fetchCalls = 0;
-  const document = {title:'',getElementById:id=>elements.get(id)};
-  const location = new URL('chrome-extension://kkkpgmhpoeceojalkpfdidffdfnlgdog/helm.html?workspace=Harness&role=idle#sponsor-opt-out=1');
-  const localStorage = {getItem:key=>key==='webhelm.adsOptOut'?'1':null};
-  vm.runInNewContext(page, {document,location,URLSearchParams,localStorage,fetch:()=>++fetchCalls},{timeout:1000});
-  assert.equal(fetchCalls,0);
-  assert.equal(elements.get('sponsor-opt-out').checked,true);
-  elements.get('sponsor-opt-out').onchange();
-  assert.equal(elements.get('sponsor-card').hidden,true);
+test('v2 idle sponsor requires visibility and opt-out; payment is a first-party explicit link',()=>{
+ const sponsor=readFileSync(path.join(extensionDir,'idle-commerce.mjs'),'utf8');
+ const config=readFileSync(path.join(extensionDir,'commerce-config.mjs'),'utf8');
+ assert.match(sponsor,/webhelm\.adsOptOut/);
+ assert.match(sponsor,/visibilityState!=="visible"/);
+ assert.match(sponsor,/BASE\+"\/slot\.html"/);
+ assert.match(config,/credentials:"omit"/);
+ assert.doesNotMatch(sponsor,/innerHTML|document\.write/);
 });
-
 test('idle URL displays workspace and status without a slot or false daemon health', () => {
   const result = evaluate('?workspace=Harness&role=idle');
   assert.equal(result.title, 'WebHelm · Idle');

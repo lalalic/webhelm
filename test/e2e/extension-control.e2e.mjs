@@ -177,7 +177,54 @@ try {
   await waitFor(async()=>fs.existsSync(env.WEBHELM_SOCKET) && (await request({op:'ping'})).ok, 'daemon');
   const first=await Promise.race([request({op:'start'}),sleep(15000).then(()=>{throw Error('Isolated daemon Session did not start');})]);
   assert.equal(first.workspace,'WebHelm');
-  if(process.env.WEBHELM_PUBLIC_USER_ONLY==='1'){
+  if(process.env.WEBHELM_LOCAL_CREDITS_ONLY==='1'){
+    // A purely isolated local opening balance for offline metering regression.
+    // It is not a Stripe payment, never modifies a user's database.
+    const {LocalCredits}=await import('../../runtime/local-credits.mjs');
+    const local=new LocalCredits(path.join(env.WEBHELM_CONFIG_ROOT,'credits.sqlite3'));
+    local.db.prepare('UPDATE wallet SET balance=20').run();
+    local.close();
+    fs.writeFileSync(path.join(mockPlatform,'manifest.yaml'),`platform: e2e-platform
+actions:
+  free: actions/free.mjs
+  three:
+    path: actions/paid.mjs
+    credits: 3
+  seven:
+    path: actions/paid.mjs
+    credits: 7
+  failure:
+    path: actions/failure.mjs
+    credits: 4
+  expensive:
+    path: actions/paid.mjs
+    credits: 100
+`);
+    fs.writeFileSync(path.join(mockPlatform,'actions','free.mjs'),"export async function run({helpers}){return helpers.page_info()}");
+    fs.writeFileSync(path.join(mockPlatform,'actions','paid.mjs'),"export async function run({helpers}){return helpers.page_info()}");
+    fs.writeFileSync(path.join(mockPlatform,'actions','failure.mjs'),"export async function run(){throw Error('synthetic failure')}");
+    const run=action=>request({op:'platform-run',platform:'e2e-platform',action,auto_session:true,url:'https://webhelm.qili2.com/docs',config:{}});
+    await request({op:'stop',session_id:first.session_id});
+    const free=await run('free');assert.equal(free.result.ok,true);assert.equal(free.result.credits.charged,0);
+    assert.equal((await run('three')).result.credits.charged,3);
+    assert.equal((await run('seven')).result.credits.charged,7);
+    assert.equal((await run('failure')).result.ok,false);
+    assert.equal((await run('expensive')).result.ok,false);
+    const wallet=await request({op:'credits-status'});
+    assert.equal(wallet.balance,10);
+    assert.equal(wallet.history.filter(x=>x.state==='completed').reduce((n,x)=>n+x.credits,0),10);
+    assert.equal(wallet.history.find(x=>x.action==='failure').state,'released');
+    assert.ok(!wallet.history.some(x=>x.action==='expensive'));
+    assert.equal((await request({op:'list'})).sessions.length,0);
+    const target=await cdp('Target.createTarget',{url:`chrome-extension://${EXTENSION_ID}/commerce.html`});
+    const sid=await attach(target.targetId);
+    await waitFor(()=>evaluate(sid,"document.getElementById('balance')?.textContent==='10'"),'local wallet UI readback',100);
+    assert.ok(await evaluate(sid,"document.getElementById('history').innerText.includes('e2e-platform/seven')"));
+    const dir=process.env.WEBHELM_USER_EVIDENCE_DIR;
+    if(dir){fs.mkdirSync(dir,{recursive:true});const image=await cdp('Page.captureScreenshot',{format:'png'},sid);fs.writeFileSync(path.join(dir,'local-credits-neo-master.png'),Buffer.from(image.data,'base64'));}
+    await cdp('Target.closeTarget',{targetId:target.targetId});
+    console.log('LOCAL CREDITS PASS: real Chrome and daemon, free/3/7/failed/insufficient, local 20 -> 10; synthetic opening balance; extension readback.');
+  }else if(process.env.WEBHELM_PUBLIC_USER_ONLY==='1'){
     const cli=async(...args)=>{const {execFile}=await import('node:child_process');const {promisify}=await import('node:util');return (await promisify(execFile)(process.execPath,[path.join(testedRuntime,'bin/webhelm.mjs'),...args],{env,timeout:30000})).stdout.trim()};
     assert.equal(await cli('--version'),RUNTIME_VERSION);
     assert.match(await cli('pack','install','--help'),/signed manifest/);

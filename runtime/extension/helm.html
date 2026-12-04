@@ -113,6 +113,7 @@
     }
   </style>
   <script type="module" src="workspace-page.mjs"></script>
+  <script type="module" src="idle-commerce.mjs"></script>
 </head>
 <body>
   <main aria-labelledby="page-title">
@@ -131,9 +132,10 @@
     <dl>
       <div><dt>Workspace</dt><dd id="workspace-name">—</dd></div>
     </dl>
+    <p id="credits-entry" hidden><a href="commerce.html" target="_blank" rel="noopener">Action credits · Development</a></p>
     <article id="sponsor-card" hidden>
-      <span>Sponsored</span>
-      <img id="sponsor-image" alt="">
+      <span id="sponsor-label">Sponsored</span>
+      <img id="sponsor-image" alt="" hidden>
       <h2 id="sponsor-title"></h2>
       <p id="sponsor-body"></p>
       <a id="sponsor-link" target="_blank" rel="noopener noreferrer">Learn more</a>

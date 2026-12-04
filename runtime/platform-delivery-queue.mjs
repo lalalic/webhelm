@@ -221,7 +221,7 @@ export class PlatformDeliveryQueue extends DurableQueueCore {
       }
       this.transition(item.id,item.lease_owner,'CHECKING','SENDING',{incrementAttempt:true});
       const outcome=await this.runAction({platform:this.platform,action:definition.action,
-        config:typeof definition.execute==='function'?definition.execute(config):config,session_id:sid});
+        config:typeof definition.execute==='function'?definition.execute(config):config,session_id:sid,success:definition.success});
       if (outcome?.result?.ok!==true ||
           (typeof definition.success==='function' && definition.success(outcome.result.value)!==true))
         throw Error('action_failed');

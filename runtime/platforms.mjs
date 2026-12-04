@@ -57,13 +57,23 @@ export function platformProfile(platform) {
   return Object.fromEntries(fields.filter(k => k in manifest).map(k => [k, manifest[k]]));
 }
 
-export function actionPath(platform, action) {
-  const manifest = platformManifest(platform);
+export function actionDefinition(manifest, action) {
   const name = namePart(action.replaceAll('_', '-'));
-  const relative = manifest.actions?.[action] || manifest.actions?.[name];
-  if (typeof relative !== 'string' || !/^actions\/[\w-]+\.mjs$/.test(relative)) {
-    throw new Error(`unknown or non-Node platform action ${platform}/${name}`);
-  }
+  const entry = manifest.actions?.[action] ?? manifest.actions?.[name];
+  const relative = typeof entry === 'string' ? entry : entry?.path;
+  const credits = typeof entry === 'string' ? 0 : (entry?.credits ?? 0);
+  if (typeof relative !== 'string' || !/^actions\/[\w-]+\.mjs$/.test(relative))
+    throw Error(`unknown or non-Node platform action ${manifest.platform}/${name}`);
+  if (!Number.isSafeInteger(credits) || credits < 0 || credits > 100000)
+    throw Error(`invalid credits for ${manifest.platform}/${name}`);
+  return {path:relative,credits};
+}
+export function actionCredits(platform,action) {
+  return actionDefinition(platformManifest(platform),action).credits;
+}
+export function actionPath(platform, action) {
+  const name = namePart(action.replaceAll('_', '-'));
+  const {path:relative}=actionDefinition(platformManifest(platform),action);
   const directory = platformDirectory(platform);
   const file = path.resolve(directory, relative);
   if (!file.startsWith(path.resolve(directory) + path.sep) || !fs.existsSync(file)) {

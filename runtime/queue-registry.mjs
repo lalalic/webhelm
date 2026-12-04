@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {parse as parseYaml} from 'yaml';
 import {join, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {PLATFORMS,platformEntries} from './platforms.mjs';
+import {PLATFORMS,platformEntries,actionDefinition} from './platforms.mjs';
 import {PlatformDeliveryQueue} from './platform-delivery-queue.mjs';
 
 const validName=/^[a-z0-9][a-z0-9-]*$/;
@@ -32,7 +32,7 @@ function validPolicy(definition, platform, site) {
   const manifest=parseYaml(readFileSync(join(site,'manifest.yaml'),'utf8'));
   if (manifest?.platform!==platform) throw Error('queue platform manifest mismatch');
   for (const name of [definition.action,definition.validate]) {
-    const relative=manifest.actions?.[name];
+    const {path:relative}=actionDefinition(manifest,name);
     if (typeof relative!=='string' || !/^actions\/[\w-]+\.mjs$/.test(relative) ||
         !existsSync(join(site,relative))) throw Error(`unknown or missing queue action: ${platform}/${name}`);
   }

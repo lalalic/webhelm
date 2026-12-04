@@ -86,6 +86,13 @@ async function main(args = process.argv.slice(2)) {
   }
   rejectWorkspaceOverride(args);
   if (group === '--version' || group === '-V') return console.log(JSON.parse(fs.readFileSync(path.join(ROOT,'..','package.json'),'utf8')).version);
+  if(group==='credits'){
+    if(command==='status'||command==='history')return emit(await request({op:'credits-status'}));
+    if(command==='topup')return emit(await request({op:'credits-topup',cents:Number(args[2])}));
+    if(command==='refresh')return emit(await request({op:'credits-refresh'}));
+    if(command==='import')return emit(await request({op:'credits-import',receipt:JSON.parse(fs.readFileSync(args[2],'utf8'))}));
+    throw Error('credits status | topup CENTS | refresh | import RECEIPT.json');
+  }
   if (group === 'pack') {
     const runtime = JSON.parse(fs.readFileSync(path.join(ROOT, '..', 'package.json'), 'utf8')).version;
     const base=arg(args,'--base')||process.env.WEBHELM_PACK_REGISTRY_URL;
