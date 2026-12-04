@@ -1,862 +1,217 @@
 {
-  "connecting": {
-    "message": "连接中…"
-  },
-  "advance": {
-    "message": "高级"
-  },
-  "keep_alive": {
-    "message": "保活站点"
-  },
-  "loading": {
-    "message": "加载中…"
-  },
-  "confirm_default": {
-    "message": "停止所选 WebHelm 会话？正在执行的任务可能中断。排队任务仍会保留，并可能创建新会话。"
-  },
-  "cancel": {
-    "message": "取消"
-  },
-  "confirm_stop": {
-    "message": "确认停止"
-  },
-  "version_label": {
-    "message": "WebHelm 版本"
-  },
-  "menu_label": {
-    "message": "WebHelm 菜单"
-  },
-  "add_active": {
-    "message": "将当前标签页加入保活"
-  },
-  "workspaces": {
-    "message": "工作区"
-  },
-  "queued_submissions": {
-    "message": "排队任务"
-  },
-  "confirm_clear": {
-    "message": "确认清理会话"
-  },
-  "actions": {
-    "message": "操作"
-  },
-  "usage": {
-    "message": "用量"
-  },
-  "top_up": {
-    "message": "充值"
-  },
-  "all": {
-    "message": "全部"
-  },
-  "loading_platforms": {
-    "message": "正在加载已安装的平台…"
-  },
-  "refresh": {
-    "message": "刷新"
-  },
-  "usage_period": {
-    "message": "过去 30 天 · UTC · 仅本机"
-  },
-  "credits_used": {
-    "message": "已用点数"
-  },
-  "successful_runs": {
-    "message": "成功执行次数"
-  },
-  "daily_credits": {
-    "message": "每日点数用量"
-  },
-  "today": {
-    "message": "今天"
-  },
-  "recent_activity": {
-    "message": "近期活动"
-  },
-  "action": {
-    "message": "操作"
-  },
-  "date_utc": {
-    "message": "日期（UTC）"
-  },
-  "status": {
-    "message": "状态"
-  },
-  "credits": {
-    "message": "点数"
-  },
-  "no_usage": {
-    "message": "暂无本机用量记录。"
-  },
-  "payment_note": {
-    "message": "仅限沙盒支付 · 不会实际扣款。"
-  },
-  "advance_title": {
-    "message": "高级 · WebHelm"
-  },
-  "topup_price": {
-    "message": "5 美元 · 500 测试点数 · Stripe 沙盒"
-  },
-  "search": {
-    "message": "搜索平台和操作"
-  },
-  "filter_tag": {
-    "message": "按标签筛选"
-  },
-  "refresh_actions": {
-    "message": "刷新操作"
-  },
-  "platforms": {
-    "message": "平台"
-  },
-  "daily_usage_chart": {
-    "message": "过去 30 天每日点数用量"
-  },
-  "credits_unit": {
-    "message": "点数"
-  },
-  "reserve_space": {
-    "message": "预订广告位"
-  },
-  "week_start": {
-    "message": "每周开始日期（UTC）"
-  },
-  "image_url": {
-    "message": "HTTPS 图片地址"
-  },
-  "destination_url": {
-    "message": "HTTPS 目标地址"
-  },
-  "continue_stripe": {
-    "message": "继续前往 Stripe"
-  },
-  "sponsored_placement": {
-    "message": "赞助广告位"
-  },
-  "legacy_title": {
-    "message": "WebHelm · 旧版标签页"
-  },
-  "legacy_body": {
-    "message": "这是旧版 WebHelm 标签页。会话结束后将自动返回托管池。"
-  },
-  "request_failed": {
-    "message": "WebHelm 请求失败"
-  },
-  "stop_workspace": {
-    "message": "停止“$ARG1$”中的所有会话？其他工作区不受影响。",
-    "placeholders": {
-      "arg1": {
-        "content": "$1"
-      }
-    }
-  },
-  "stop_session_confirm": {
-    "message": "停止会话 $ARG1$…？正在执行的任务可能中断。",
-    "placeholders": {
-      "arg1": {
-        "content": "$1"
-      }
-    }
-  },
-  "unsupported_stop": {
-    "message": "不支持的停止操作"
-  },
-  "empty_sites": {
-    "message": "添加当前 HTTPS 标签页，或在 WebHelm 会话中启用保活。"
-  },
-  "logged_in": {
-    "message": "已登录"
-  },
-  "heartbeat_failed": {
-    "message": "保活检查失败"
-  },
-  "login_required": {
-    "message": "需要登录"
-  },
-  "login_unknown": {
-    "message": "登录状态未确认"
-  },
-  "release_failed": {
-    "message": "标签页释放失败"
-  },
-  "no_heartbeat": {
-    "message": "无保活操作"
-  },
-  "checking_login": {
-    "message": "正在检查登录"
-  },
-  "paused_suffix": {
-    "message": " · 已暂停"
-  },
-  "site_tooltip": {
-    "message": "$ARG1$ · $ARG2$ · $ARG3$ · 点击打开站点",
-    "placeholders": {
-      "arg1": {
-        "content": "$1"
-      },
-      "arg2": {
-        "content": "$2"
-      },
-      "arg3": {
-        "content": "$3"
-      }
-    }
-  },
-  "site_open_label": {
-    "message": "$ARG1$：$ARG2$。打开站点",
-    "placeholders": {
-      "arg1": {
-        "content": "$1"
-      },
-      "arg2": {
-        "content": "$2"
-      }
-    }
-  },
-  "remove_site": {
-    "message": "从保活列表移除 $ARG1$",
-    "placeholders": {
-      "arg1": {
-        "content": "$1"
-      }
-    }
-  },
-  "resume_heartbeat": {
-    "message": "登录后恢复保活"
-  },
-  "no_workspaces": {
-    "message": "暂无已配置的工作区"
-  },
-  "untitled_tab": {
-    "message": "无标题标签页"
-  },
-  "update_daemon": {
-    "message": "请更新 WebHelm 后台服务以管理保活站点"
-  },
-  "disable_keep_alive": {
-    "message": "关闭此站点保活"
-  },
-  "enable_keep_alive": {
-    "message": "启用此站点保活"
-  },
-  "exit_design": {
-    "message": "退出设计模式：恢复 ChatGPT 标签页"
-  },
-  "enter_design": {
-    "message": "设计模式：与当前 ChatGPT 对话分屏"
-  },
-  "stop_session": {
-    "message": "停止会话"
-  },
-  "queue_heading": {
-    "message": "$ARG1$ 队列",
-    "placeholders": {
-      "arg1": {
-        "content": "$1"
-      }
-    }
-  },
-  "waiting_daemon": {
-    "message": "正在等待 WebHelm 后台服务…"
-  },
-  "queue_message": {
-    "message": "$ARG1$ 消息",
-    "placeholders": {
-      "arg1": {
-        "content": "$1"
-      }
-    }
-  },
-  "queue_cancel": {
-    "message": "取消 $ARG1$（尽可能在发送前取消）",
-    "placeholders": {
-      "arg1": {
-        "content": "$1"
-      }
-    }
-  },
-  "online": {
-    "message": "在线"
-  },
-  "offline": {
-    "message": "离线"
-  },
-  "applying_action": {
-    "message": "正在执行 WebHelm 操作…"
-  },
-  "last_stopped": {
-    "message": "上次操作：已停止 $ARG1$ 个会话。",
-    "placeholders": {
-      "arg1": {
-        "content": "$1"
-      }
-    }
-  },
-  "last_failed": {
-    "message": "上次操作失败：$ARG1$",
-    "placeholders": {
-      "arg1": {
-        "content": "$1"
-      }
-    }
-  },
-  "missing_stop_id": {
-    "message": "缺少 WebHelm 停止请求编号"
-  },
-  "clear_sessions": {
-    "message": "清理会话"
-  },
-  "one_session": {
-    "message": "$ARG1$ 个会话",
-    "placeholders": {
-      "arg1": {
-        "content": "$1"
-      }
-    }
-  },
-  "many_sessions": {
-    "message": "$ARG1$ 个会话",
-    "placeholders": {
-      "arg1": {
-        "content": "$1"
-      }
-    }
-  },
-  "workspace_stats": {
-    "message": "$ARG1$/$ARG2$ 可用 · $ARG3$ 空闲 · $ARG4$",
-    "placeholders": {
-      "arg1": {
-        "content": "$1"
-      },
-      "arg2": {
-        "content": "$2"
-      },
-      "arg3": {
-        "content": "$3"
-      },
-      "arg4": {
-        "content": "$4"
-      }
-    }
-  },
-  "workspace_unavailable": {
-    "message": "不可用 · $ARG1$",
-    "placeholders": {
-      "arg1": {
-        "content": "$1"
-      }
-    }
-  },
-  "queue": {
-    "message": "队列"
-  },
-  "runtime_unavailable": {
-    "message": "本机运行时不可用"
-  },
-  "runtime_busy": {
-    "message": "本机运行时繁忙，请刷新查看。"
-  },
-  "request_unconfirmed": {
-    "message": "请求尚未确认，重试前请刷新查看。"
-  },
-  "catalog_unavailable": {
-    "message": "本机操作目录未响应"
-  },
-  "registry_error": {
-    "message": "注册表：$ARG1$",
-    "placeholders": {
-      "arg1": {
-        "content": "$1"
-      }
-    }
-  },
-  "all_tag": {
-    "message": "全部"
-  },
-  "platform_count": {
-    "message": "共 $ARG2$ 个平台，显示 $ARG1$ 个",
-    "placeholders": {
-      "arg1": {
-        "content": "$1"
-      },
-      "arg2": {
-        "content": "$2"
-      }
-    }
-  },
-  "action_count": {
-    "message": "$ARG1$ 个操作",
-    "placeholders": {
-      "arg1": {
-        "content": "$1"
-      }
-    }
-  },
-  "available_install": {
-    "message": "可安装"
-  },
-  "local_custom": {
-    "message": "本地自定义"
-  },
-  "install": {
-    "message": "安装"
-  },
-  "confirm_third_party": {
-    "message": "安装第三方 npm 代码 $ARG1$？操作将以本机运行时权限执行。请仅安装可信软件包。",
-    "placeholders": {
-      "arg1": {
-        "content": "$1"
-      }
-    }
-  },
-  "downloading": {
-    "message": "正在验证并下载 $ARG1$…",
-    "placeholders": {
-      "arg1": {
-        "content": "$1"
-      }
-    }
-  },
-  "view_actions": {
-    "message": "查看操作"
-  },
-  "credit_amount": {
-    "message": "$ARG1$ 点数",
-    "placeholders": {
-      "arg1": {
-        "content": "$1"
-      }
-    }
-  },
-  "copy_command": {
-    "message": "复制命令"
-  },
-  "copied": {
-    "message": "已复制"
-  },
-  "clipboard_unavailable": {
-    "message": "剪贴板不可用"
-  },
-  "no_matches": {
-    "message": "没有匹配的平台。"
-  },
-  "no_platforms": {
-    "message": "未找到平台。"
-  },
-  "balance_unavailable": {
-    "message": "本机余额不可用"
-  },
-  "daily_usage": {
-    "message": "$ARG1$ · $ARG2$ 点数 · $ARG3$ 次执行",
-    "placeholders": {
-      "arg1": {
-        "content": "$1"
-      },
-      "arg2": {
-        "content": "$2"
-      },
-      "arg3": {
-        "content": "$3"
-      }
-    }
-  },
-  "receipt_check": {
-    "message": "收据检查：$ARG1$",
-    "placeholders": {
-      "arg1": {
-        "content": "$1"
-      }
-    }
-  },
-  "invalid_checkout": {
-    "message": "Stripe 支付链接无效"
-  },
-  "stripe_return": {
-    "message": "Stripe 沙盒 · 支付完成后返回高级页面。"
-  },
-  "credits_error": {
-    "message": "点数：$ARG1$",
-    "placeholders": {
-      "arg1": {
-        "content": "$1"
-      }
-    }
-  },
-  "actions_error": {
-    "message": "操作：$ARG1$",
-    "placeholders": {
-      "arg1": {
-        "content": "$1"
-      }
-    }
-  },
-  "one_action": {
-    "message": "$ARG1$ 个操作",
-    "placeholders": {
-      "arg1": {
-        "content": "$1"
-      }
-    }
-  },
-  "update": {
-    "message": "更新"
-  },
-  "installed": {
-    "message": "已安装"
-  },
-  "blocked": {
-    "message": "已阻止"
-  },
-  "free": {
-    "message": "免费"
-  },
-  "source_official": {
-    "message": "官方"
-  },
-  "source_public": {
-    "message": "公开"
-  },
-  "source_local": {
-    "message": "本地"
-  },
-  "source_override": {
-    "message": "覆盖"
-  },
-  "source_conflict": {
-    "message": "冲突"
-  },
-  "state_completed": {
-    "message": "已完成"
-  },
-  "state_failed": {
-    "message": "失败"
-  },
-  "state_reserved": {
-    "message": "已预留"
-  },
-  "reserve_ad_alt": {
-    "message": "预订广告位"
-  },
-  "sponsor_alt": {
-    "message": "赞助广告"
-  },
-  "slot_price": {
-    "message": "$ARG1$ 美元 / 周 · 沙盒",
-    "placeholders": {
-      "arg1": {
-        "content": "$1"
-      }
-    }
-  },
-  "invalid_payment": {
-    "message": "支付链接无效"
-  },
-  "placeholder_asset": {
-    "message": "ad-placeholder-zh.svg"
-  },
-  "unassigned": {
-    "message": "未分配"
-  },
-  "idle_wait": {
-    "message": "空闲 · 等待下一个任务"
-  },
-  "idle_desc": {
-    "message": "此标签页属于 WebHelm 池，将在任务需要时自动复用。"
-  },
-  "idle_help": {
-    "message": "无需操作，请保留此标签页。此状态表示标签页状态，而非后台服务连接状态。"
-  },
-  "reserved_task": {
-    "message": "已为任务预留"
-  },
-  "reserved_desc": {
-    "message": "WebHelm 已将此标签页分配给浏览器会话。"
-  },
-  "badge_offline": {
-    "message": "WebHelm — 后台服务离线或状态过期"
-  },
-  "badge_unknown": {
-    "message": "WebHelm — 活跃会话数量不可用"
-  },
-  "badge_sessions": {
-    "message": "WebHelm — $ARG1$ 个活跃会话",
-    "placeholders": {
-      "arg1": {
-        "content": "$1"
-      }
-    }
-  },
-  "badge_sites": {
-    "message": " · $ARG1$ 个保活站点离线",
-    "placeholders": {
-      "arg1": {
-        "content": "$1"
-      }
-    }
-  },
-  "badge_one_site": {
-    "message": " · $ARG1$ 个保活站点离线",
-    "placeholders": {
-      "arg1": {
-        "content": "$1"
-      }
-    }
-  },
-  "badge_one_session": {
-    "message": "WebHelm — $ARG1$ 个活跃会话",
-    "placeholders": {
-      "arg1": {
-        "content": "$1"
-      }
-    }
-  },
-  "extension_description": {
-    "message": "为浏览器智能体管理命名 Chrome 标签组工作区和可复用标签页池。"
-  },
-  "error_daemon": {
-    "message": "WebHelm 后台服务未响应"
-  },
-  "error_daemon_offline": {
-    "message": "WebHelm 后台服务离线"
-  },
-  "error_busy": {
-    "message": "另一项 WebHelm 操作正在运行"
-  },
-  "error_session_active": {
-    "message": "会话已不再活跃"
-  },
-  "error_session_tab_active": {
-    "message": "会话标签页已不再活跃"
-  },
-  "error_session_leased": {
-    "message": "会话标签页已被释放"
-  },
-  "error_queue": {
-    "message": "队列条目已不可用"
-  },
-  "error_keep_session": {
-    "message": "仅可从 WebHelm 会话启用此保活操作"
-  },
-  "error_tab_changed": {
-    "message": "当前 HTTPS 标签页已变化，请重新打开保活菜单"
-  },
-  "error_site_missing": {
-    "message": "此保活站点已移除"
-  },
-  "error_https": {
-    "message": "保活需要有效的 HTTPS 网站"
-  },
-  "error_no_sessions": {
-    "message": "此工作区没有活跃会话"
-  },
-  "error_no_active": {
-    "message": "没有可停止的活跃会话"
-  },
-  "error_design_unavailable": {
-    "message": "设计模式不可用"
-  },
-  "error_design_chrome": {
-    "message": "设计模式需要 Chrome 155 或更高版本的分屏 API"
-  },
-  "error_design_activate": {
-    "message": "启用设计模式前，请先激活 ChatGPT 对话标签页"
-  },
-  "error_design_restore": {
-    "message": "设计模式正在恢复，暂时无法启用"
-  },
-  "error_design_tab": {
-    "message": "未找到会话标签页"
-  },
-  "error_design_group": {
-    "message": "智能体会话没有托管 Chrome 标签组"
-  },
-  "error_design_split": {
-    "message": "智能体标签页已处于分屏状态"
-  },
-  "error_design_pinned": {
-    "message": "不支持固定的会话标签页"
-  },
-  "error_design_chat_owned": {
-    "message": "当前 ChatGPT 标签页已被占用、分屏或固定"
-  },
-  "error_design_adjacent": {
-    "message": "Chrome 无法将 ChatGPT 放在会话标签页旁边"
-  },
-  "error_image_url": {
-    "message": "HTTPS 地址无效"
-  },
-  "error_ad_image": {
-    "message": "广告图片无效"
-  },
-  "error_ad_large": {
-    "message": "广告图片过大"
-  },
-  "error_ad_empty": {
-    "message": "广告图片为空"
-  },
-  "error_service": {
-    "message": "服务不可用"
-  },
-  "ui_language": {
-    "message": "zh-CN"
-  },
-  "stats_error": {
-    "message": "统计：$DETAIL$",
-    "placeholders": {
-      "detail": {
-        "content": "$1"
-      }
-    }
-  },
-  "community_stats": {
-    "message": "WebHelm 社区统计"
-  },
-  "total_calls": {
-    "message": "总调用次数"
-  },
-  "total_users": {
-    "message": "总用户数"
-  },
-  "total_users_hint": {
-    "message": "参与统计的唯一安装实例数，并非实际人数"
-  },
-  "remove_pack": {
-    "message": "移除"
-  },
-  "cached_data": {
-    "message": "缓存数据 · 刷新以确认"
-  },
-  "confirm_remove_pack": {
-    "message": "移除 $PACK$ 及其所有下载的平台？本地自定义 Actions 将保留。",
-    "placeholders": {
-      "pack": {
-        "content": "$1"
-      }
-    }
-  },
-  "removing_pack": {
-    "message": "正在移除 $PACK$…",
-    "placeholders": {
-      "pack": {
-        "content": "$1"
-      }
-    }
-  },
-  "confirm_remove_platform": {
-    "message": "移除 $PLATFORM$ 的下载 Actions？本地自定义 Actions 将保留。",
-    "placeholders": {
-      "platform": {
-        "content": "$1"
-      }
-    }
-  },
-  "no_action_preview": {
-    "message": "暂无操作预览。安装平台后查看操作列表。"
-  },
-  "close": {
-    "message": "关闭"
-  },
-  "image_source": {
-    "message": "广告图片"
-  },
-  "upload_image": {
-    "message": "上传图片"
-  },
-  "image_file": {
-    "message": "PNG、JPEG 或 WebP · 最大 5 MB"
-  },
-  "preview_image": {
-    "message": "预览图片"
-  },
-  "ad_preview": {
-    "message": "广告预览"
-  },
-  "preparing_checkout": {
-    "message": "正在准备图片和付款…"
-  },
-  "error_upload_file": {
-    "message": "请选择不超过 5 MB 的 PNG、JPEG 或 WebP 图片"
-  },
-  "ad_start": {
-    "message": "开始日期（UTC）"
-  },
-  "ad_end": {
-    "message": "结束日期（UTC，含当日）"
-  },
-  "ad_budget": {
-    "message": "总预算（美元）"
-  },
-  "ad_daily_budget": {
-    "message": "每日预算上限（美元）"
-  },
-  "ad_unit_price": {
-    "message": "USD $PRICE$ / 人 / 天 · 沙盒",
-    "placeholders": {
-      "price": {
-        "content": "$1"
-      }
-    }
-  },
-  "ad_nonrefundable": {
-    "message": "广告预算为预付且不退款，投放结束后未使用的预算也不退回，但适用法律另有规定的除外。"
-  },
-  "installed_locally": {
-    "message": "已本地安装"
-  },
-  "local_actions_available": {
-    "message": "本地 Actions 可用"
-  },
-  "local_install_hint": {
-    "message": "本地工作区中已有 Actions；此官方安装包未启用。"
-  },
-  "install_missing": {
-    "message": "安装缺少的 Actions"
-  },
-  "statistics_notice": {
-    "message": "匿名 Action 与广告统计每 15 分钟上传。使用 webhelm stats disable 停止上报。"
-  },
-  "statistics_notice_partial": {
-    "message": "统计沿用现有设置。使用 webhelm stats enable 或 disable 管理两类统计。"
-  },
-  "action_parameters": {
-    "message": "参数"
-  },
-  "no_action_parameters": {
-    "message": "没有声明输入参数。"
-  },
-  "copy_help_command": {
-    "message": "复制帮助命令"
-  },
-  "confirm_remove_local": {
-    "message": "永久删除 $PLATFORM$ 的本地平台目录（包括未提交文件）？已下载的 Actions 将保留。",
-    "placeholders": {
-      "platform": {
-        "content": "$1"
-      }
-    }
-  },
-  "ad_days": {
-    "message": "天"
-  },
-  "ad_persons": {
-    "message": "人 / 天"
-  },
-  "ad_reach_note": {
-    "message": "人数按每日上报的安装实例计，并非保证观看人数。"
-  },
-  "ad_budget_range": {
-    "message": "预算范围：USD $MIN$–$MAX$",
-    "placeholders": {
-      "min": {
-        "content": "$1"
-      },
-      "max": {
-        "content": "$2"
-      }
-    }
-  },
-  "error_ad_start": {
-    "message": "请选择未来 90 天内有效的 UTC 开始日期。"
-  }
+  "connecting": {"message": "连接中…"},
+  "advance": {"message": "高级"},
+  "keep_alive": {"message": "保活站点"},
+  "loading": {"message": "加载中…"},
+  "confirm_default": {"message": "停止所选 WebHelm 会话？正在执行的任务可能中断。排队任务仍会保留，并可能创建新会话。"},
+  "cancel": {"message": "取消"},
+  "confirm_stop": {"message": "确认停止"},
+  "version_label": {"message": "WebHelm 版本"},
+  "menu_label": {"message": "WebHelm 菜单"},
+  "add_active": {"message": "将当前标签页加入保活"},
+  "workspaces": {"message": "工作区"},
+  "queued_submissions": {"message": "排队任务"},
+  "confirm_clear": {"message": "确认清理会话"},
+  "actions": {"message": "操作"},
+  "usage": {"message": "用量"},
+  "top_up": {"message": "充值"},
+  "all": {"message": "全部"},
+  "loading_platforms": {"message": "正在加载已安装的平台…"},
+  "refresh": {"message": "刷新"},
+  "usage_period": {"message": "过去 30 天 · UTC · 仅本机"},
+  "credits_used": {"message": "已用点数"},
+  "successful_runs": {"message": "成功执行次数"},
+  "daily_credits": {"message": "每日点数用量"},
+  "today": {"message": "今天"},
+  "recent_activity": {"message": "近期活动"},
+  "action": {"message": "操作"},
+  "date_utc": {"message": "日期（UTC）"},
+  "status": {"message": "状态"},
+  "credits": {"message": "点数"},
+  "no_usage": {"message": "暂无本机用量记录。"},
+  "payment_note": {"message": "仅限沙盒支付 · 不会实际扣款。"},
+  "advance_title": {"message": "高级 · WebHelm"},
+  "topup_price": {"message": "5 美元 · 500 测试点数 · Stripe 沙盒"},
+  "search": {"message": "搜索平台和操作"},
+  "filter_tag": {"message": "按标签筛选"},
+  "refresh_actions": {"message": "刷新操作"},
+  "platforms": {"message": "平台"},
+  "daily_usage_chart": {"message": "过去 30 天每日点数用量"},
+  "credits_unit": {"message": "点数"},
+  "reserve_space": {"message": "预订广告位"},
+  "week_start": {"message": "每周开始日期（UTC）"},
+  "image_url": {"message": "HTTPS 图片地址"},
+  "destination_url": {"message": "HTTPS 目标地址"},
+  "continue_stripe": {"message": "继续前往 Stripe"},
+  "sponsored_placement": {"message": "赞助广告位"},
+  "legacy_title": {"message": "WebHelm · 旧版标签页"},
+  "legacy_body": {"message": "这是旧版 WebHelm 标签页。会话结束后将自动返回托管池。"},
+  "request_failed": {"message": "WebHelm 请求失败"},
+  "stop_workspace": {"message": "停止“$ARG1$”中的所有会话？其他工作区不受影响。", "placeholders": {"arg1": {"content": "$1"}}},
+  "stop_session_confirm": {"message": "停止会话 $ARG1$…？正在执行的任务可能中断。", "placeholders": {"arg1": {"content": "$1"}}},
+  "unsupported_stop": {"message": "不支持的停止操作"},
+  "empty_sites": {"message": "添加当前 HTTPS 标签页，或在 WebHelm 会话中启用保活。"},
+  "logged_in": {"message": "已登录"},
+  "heartbeat_failed": {"message": "保活检查失败"},
+  "login_required": {"message": "需要登录"},
+  "login_unknown": {"message": "登录状态未确认"},
+  "release_failed": {"message": "标签页释放失败"},
+  "no_heartbeat": {"message": "无保活操作"},
+  "checking_login": {"message": "正在检查登录"},
+  "paused_suffix": {"message": " · 已暂停"},
+  "site_tooltip": {"message": "$ARG1$ · $ARG2$ · $ARG3$ · 点击打开站点", "placeholders": {"arg1": {"content": "$1"}, "arg2": {"content": "$2"}, "arg3": {"content": "$3"}}},
+  "site_open_label": {"message": "$ARG1$：$ARG2$。打开站点", "placeholders": {"arg1": {"content": "$1"}, "arg2": {"content": "$2"}}},
+  "remove_site": {"message": "从保活列表移除 $ARG1$", "placeholders": {"arg1": {"content": "$1"}}},
+  "resume_heartbeat": {"message": "登录后恢复保活"},
+  "no_workspaces": {"message": "暂无已配置的工作区"},
+  "untitled_tab": {"message": "无标题标签页"},
+  "update_daemon": {"message": "请更新 WebHelm 后台服务以管理保活站点"},
+  "disable_keep_alive": {"message": "关闭此站点保活"},
+  "enable_keep_alive": {"message": "启用此站点保活"},
+  "exit_design": {"message": "退出设计模式：恢复 ChatGPT 标签页"},
+  "enter_design": {"message": "设计模式：与当前 ChatGPT 对话分屏"},
+  "stop_session": {"message": "停止会话"},
+  "queue_heading": {"message": "$ARG1$ 队列", "placeholders": {"arg1": {"content": "$1"}}},
+  "waiting_daemon": {"message": "正在等待 WebHelm 后台服务…"},
+  "queue_message": {"message": "$ARG1$ 消息", "placeholders": {"arg1": {"content": "$1"}}},
+  "queue_cancel": {"message": "取消 $ARG1$（尽可能在发送前取消）", "placeholders": {"arg1": {"content": "$1"}}},
+  "online": {"message": "在线"},
+  "offline": {"message": "离线"},
+  "applying_action": {"message": "正在执行 WebHelm 操作…"},
+  "last_stopped": {"message": "上次操作：已停止 $ARG1$ 个会话。", "placeholders": {"arg1": {"content": "$1"}}},
+  "last_failed": {"message": "上次操作失败：$ARG1$", "placeholders": {"arg1": {"content": "$1"}}},
+  "missing_stop_id": {"message": "缺少 WebHelm 停止请求编号"},
+  "clear_sessions": {"message": "清理会话"},
+  "one_session": {"message": "$ARG1$ 个会话", "placeholders": {"arg1": {"content": "$1"}}},
+  "many_sessions": {"message": "$ARG1$ 个会话", "placeholders": {"arg1": {"content": "$1"}}},
+  "workspace_stats": {"message": "$ARG1$/$ARG2$ 可用 · $ARG3$ 空闲 · $ARG4$", "placeholders": {"arg1": {"content": "$1"}, "arg2": {"content": "$2"}, "arg3": {"content": "$3"}, "arg4": {"content": "$4"}}},
+  "workspace_unavailable": {"message": "不可用 · $ARG1$", "placeholders": {"arg1": {"content": "$1"}}},
+  "queue": {"message": "队列"},
+  "runtime_unavailable": {"message": "本机运行时不可用"},
+  "runtime_busy": {"message": "本机运行时繁忙，请刷新查看。"},
+  "request_unconfirmed": {"message": "请求尚未确认，重试前请刷新查看。"},
+  "catalog_unavailable": {"message": "本机操作目录未响应"},
+  "registry_error": {"message": "注册表：$ARG1$", "placeholders": {"arg1": {"content": "$1"}}},
+  "all_tag": {"message": "全部"},
+  "platform_count": {"message": "共 $ARG2$ 个平台，显示 $ARG1$ 个", "placeholders": {"arg1": {"content": "$1"}, "arg2": {"content": "$2"}}},
+  "action_count": {"message": "$ARG1$ 个操作", "placeholders": {"arg1": {"content": "$1"}}},
+  "available_install": {"message": "可安装"},
+  "local_custom": {"message": "本地自定义"},
+  "install": {"message": "安装"},
+  "confirm_third_party": {"message": "安装第三方 npm 代码 $ARG1$？操作将以本机运行时权限执行。请仅安装可信软件包。", "placeholders": {"arg1": {"content": "$1"}}},
+  "downloading": {"message": "正在验证并下载 $ARG1$…", "placeholders": {"arg1": {"content": "$1"}}},
+  "view_actions": {"message": "查看操作"},
+  "credit_amount": {"message": "$ARG1$ 点数", "placeholders": {"arg1": {"content": "$1"}}},
+  "copy_command": {"message": "复制命令"},
+  "copied": {"message": "已复制"},
+  "clipboard_unavailable": {"message": "剪贴板不可用"},
+  "no_matches": {"message": "没有匹配的平台。"},
+  "no_platforms": {"message": "未找到平台。"},
+  "balance_unavailable": {"message": "本机余额不可用"},
+  "daily_usage": {"message": "$ARG1$ · $ARG2$ 点数 · $ARG3$ 次执行", "placeholders": {"arg1": {"content": "$1"}, "arg2": {"content": "$2"}, "arg3": {"content": "$3"}}},
+  "receipt_check": {"message": "收据检查：$ARG1$", "placeholders": {"arg1": {"content": "$1"}}},
+  "invalid_checkout": {"message": "Stripe 支付链接无效"},
+  "stripe_return": {"message": "Stripe 沙盒 · 支付完成后返回高级页面。"},
+  "credits_error": {"message": "点数：$ARG1$", "placeholders": {"arg1": {"content": "$1"}}},
+  "actions_error": {"message": "操作：$ARG1$", "placeholders": {"arg1": {"content": "$1"}}},
+  "one_action": {"message": "$ARG1$ 个操作", "placeholders": {"arg1": {"content": "$1"}}},
+  "update": {"message": "更新"},
+  "installed": {"message": "已安装"},
+  "blocked": {"message": "已阻止"},
+  "free": {"message": "免费"},
+  "source_official": {"message": "官方"},
+  "source_public": {"message": "公开"},
+  "source_local": {"message": "本地"},
+  "source_override": {"message": "覆盖"},
+  "source_conflict": {"message": "冲突"},
+  "state_completed": {"message": "已完成"},
+  "state_failed": {"message": "失败"},
+  "state_reserved": {"message": "已预留"},
+  "reserve_ad_alt": {"message": "预订广告位"},
+  "sponsor_alt": {"message": "赞助广告"},
+  "slot_price": {"message": "$ARG1$ 美元 / 周 · 沙盒", "placeholders": {"arg1": {"content": "$1"}}},
+  "invalid_payment": {"message": "支付链接无效"},
+  "placeholder_asset": {"message": "ad-placeholder-zh.svg"},
+  "unassigned": {"message": "未分配"},
+  "idle_wait": {"message": "空闲 · 等待下一个任务"},
+  "idle_desc": {"message": "此标签页属于 WebHelm 池，将在任务需要时自动复用。"},
+  "idle_help": {"message": "无需操作，请保留此标签页。此状态表示标签页状态，而非后台服务连接状态。"},
+  "reserved_task": {"message": "已为任务预留"},
+  "reserved_desc": {"message": "WebHelm 已将此标签页分配给浏览器会话。"},
+  "badge_offline": {"message": "WebHelm — 后台服务离线或状态过期"},
+  "badge_unknown": {"message": "WebHelm — 活跃会话数量不可用"},
+  "badge_sessions": {"message": "WebHelm — $ARG1$ 个活跃会话", "placeholders": {"arg1": {"content": "$1"}}},
+  "badge_sites": {"message": " · $ARG1$ 个保活站点离线", "placeholders": {"arg1": {"content": "$1"}}},
+  "badge_one_site": {"message": " · $ARG1$ 个保活站点离线", "placeholders": {"arg1": {"content": "$1"}}},
+  "badge_one_session": {"message": "WebHelm — $ARG1$ 个活跃会话", "placeholders": {"arg1": {"content": "$1"}}},
+  "extension_description": {"message": "为浏览器智能体管理命名 Chrome 标签组工作区和可复用标签页池。"},
+  "error_daemon": {"message": "WebHelm 后台服务未响应"},
+  "error_daemon_offline": {"message": "WebHelm 后台服务离线"},
+  "error_busy": {"message": "另一项 WebHelm 操作正在运行"},
+  "error_session_active": {"message": "会话已不再活跃"},
+  "error_session_tab_active": {"message": "会话标签页已不再活跃"},
+  "error_session_leased": {"message": "会话标签页已被释放"},
+  "error_queue": {"message": "队列条目已不可用"},
+  "error_keep_session": {"message": "仅可从 WebHelm 会话启用此保活操作"},
+  "error_tab_changed": {"message": "当前 HTTPS 标签页已变化，请重新打开保活菜单"},
+  "error_site_missing": {"message": "此保活站点已移除"},
+  "error_https": {"message": "保活需要有效的 HTTPS 网站"},
+  "error_no_sessions": {"message": "此工作区没有活跃会话"},
+  "error_no_active": {"message": "没有可停止的活跃会话"},
+  "error_design_unavailable": {"message": "设计模式不可用"},
+  "error_design_chrome": {"message": "设计模式需要 Chrome 155 或更高版本的分屏 API"},
+  "error_design_activate": {"message": "启用设计模式前，请先激活 ChatGPT 对话标签页"},
+  "error_design_restore": {"message": "设计模式正在恢复，暂时无法启用"},
+  "error_design_tab": {"message": "未找到会话标签页"},
+  "error_design_group": {"message": "智能体会话没有托管 Chrome 标签组"},
+  "error_design_split": {"message": "智能体标签页已处于分屏状态"},
+  "error_design_pinned": {"message": "不支持固定的会话标签页"},
+  "error_design_chat_owned": {"message": "当前 ChatGPT 标签页已被占用、分屏或固定"},
+  "error_design_adjacent": {"message": "Chrome 无法将 ChatGPT 放在会话标签页旁边"},
+  "error_image_url": {"message": "HTTPS 地址无效"},
+  "error_ad_image": {"message": "广告图片无效"},
+  "error_ad_large": {"message": "广告图片过大"},
+  "error_ad_empty": {"message": "广告图片为空"},
+  "error_service": {"message": "服务不可用"},
+  "ui_language": {"message": "zh-CN"},
+  "stats_error": {"message": "统计：$DETAIL$", "placeholders": {"detail": {"content": "$1"}}},
+  "community_stats": {"message": "WebHelm 社区统计"},
+  "total_calls": {"message": "总调用次数"},
+  "total_users": {"message": "总用户数"},
+  "total_users_hint": {"message": "参与统计的唯一安装实例数，并非实际人数"},
+  "remove_pack": {"message": "移除"},
+  "cached_data": {"message": "缓存数据 · 刷新以确认"},
+  "confirm_remove_pack": {"message": "移除 $PACK$ 及其所有下载的平台？本地自定义 Actions 将保留。", "placeholders": {"pack": {"content": "$1"}}},
+  "removing_pack": {"message": "正在移除 $PACK$…", "placeholders": {"pack": {"content": "$1"}}},
+  "confirm_remove_platform": {"message": "移除 $PLATFORM$ 的下载 Actions？本地自定义 Actions 将保留。", "placeholders": {"platform": {"content": "$1"}}},
+  "no_action_preview": {"message": "暂无操作预览。安装平台后查看操作列表。"},
+  "close": {"message": "关闭"},
+  "image_source": {"message": "广告图片"},
+  "upload_image": {"message": "上传图片"},
+  "image_file": {"message": "PNG、JPEG 或 WebP · 最大 5 MB"},
+  "preview_image": {"message": "预览图片"},
+  "ad_preview": {"message": "广告预览"},
+  "preparing_checkout": {"message": "正在准备图片和付款…"},
+  "error_upload_file": {"message": "请选择不超过 5 MB 的 PNG、JPEG 或 WebP 图片"},
+  "ad_start": {"message": "开始日期（UTC）"},
+  "ad_end": {"message": "结束日期（UTC，含当日）"},
+  "ad_budget": {"message": "总预算（美元）"},
+  "ad_daily_budget": {"message": "每日预算上限（美元）"},
+  "ad_unit_price": {"message": "USD $PRICE$ / 人 / 天 · 沙盒", "placeholders": {"price": {"content": "$1"}}},
+  "ad_nonrefundable": {"message": "广告预算为预付且不退款，投放结束后未使用的预算也不退回，但适用法律另有规定的除外。"},
+  "installed_locally": {"message": "已本地安装"},
+  "local_actions_available": {"message": "本地 Actions 可用"},
+  "local_install_hint": {"message": "本地工作区中已有 Actions；此官方安装包未启用。"},
+  "install_missing": {"message": "安装缺少的 Actions"},
+  "statistics_notice": {"message": "匿名 Action 与广告统计每 15 分钟上传。使用 webhelm stats disable 停止上报。"},
+  "statistics_notice_partial": {"message": "统计沿用现有设置。使用 webhelm stats enable 或 disable 管理两类统计。"},
+  "action_parameters": {"message": "参数"},
+  "no_action_parameters": {"message": "没有声明输入参数。"},
+  "copy_help_command": {"message": "复制帮助命令"},
+  "confirm_remove_local": {"message": "永久删除 $PLATFORM$ 的本地平台目录（包括未提交文件）？已下载的 Actions 将保留。", "placeholders": {"platform": {"content": "$1"}}},
+  "ad_days": {"message": "天"},
+  "ad_persons": {"message": "人 / 天"},
+  "ad_reach_note": {"message": "人数按每日上报的安装实例计，并非保证观看人数。"},
+  "ad_budget_range": {"message": "预算范围：USD $MIN$–$MAX$", "placeholders": {"min": {"content": "$1"}, "max": {"content": "$2"}}},
+  "error_ad_start": {"message": "请选择未来 90 天内有效的 UTC 开始日期。"}
 }

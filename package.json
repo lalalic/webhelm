@@ -1,6 +1,6 @@
 {
   "name": "webhelm",
-  "version": "1.0.76",
+  "version": "2.0.0",
   "description": "Agent browser automation in a visible managed Chrome with persistent JavaScript sessions",
   "type": "module",
   "bin": {
@@ -17,7 +17,7 @@
     "PRIVACY.md"
   ],
   "scripts": {
-    "test": "node --test test/node/*.test.mjs test/workspace-manager.test.mjs test/skill/*.test.mjs",
+    "test": "node scripts/check-file-length.mjs && node --test test/node/*.test.mjs test/workspace-*.test.mjs test/skill/*.test.mjs",
     "test:demo-media": "node --test test/e2e/demo-media.test.mjs",
     "test:package": "npm pack --dry-run --json",
     "test:e2e:extension": "node test/e2e/extension-control.e2e.mjs",

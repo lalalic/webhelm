@@ -1,0 +1,265 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import {setTimeout as sleep} from 'node:timers/promises';
+import {stageExtension,EXTENSION_ID} from '../../runtime/extension-manager.mjs';
+
+export async function runCreditsScenario({attach, cdp, env, evaluate, first, mockPlatform, mockPlatforms, request, waitFor}) {
+    const {LocalCredits}=await import('../../runtime/local-credits.mjs');
+    const local=new LocalCredits(path.join(env.WEBHELM_CONFIG_ROOT,'credits.sqlite3'));
+    const paidFixture=process.env.WEBHELM_TEST_PAID_ORDER_FILE;
+    const initial=paidFixture?500:20;
+    if(paidFixture){
+      const fixture=JSON.parse(fs.readFileSync(paidFixture,'utf8'));
+      assert.equal(local.status().balance,0);
+      // Transfer only an isolated pending payment identity, not a balance.
+      local.db.prepare('UPDATE wallet SET id=?').run(fixture.walletId);
+      local.db.prepare('INSERT INTO pending_topups(id,cents) VALUES(?,500)').run(fixture.id);
+      local.close();
+      const target=await cdp('Target.createTarget',{url:`chrome-extension://${EXTENSION_ID}/actions.html`});
+      const sid=await attach(target.targetId);
+      await waitFor(()=>evaluate(sid,"document.getElementById('balance')?.textContent==='500' && !document.getElementById('reload').disabled"),'actual signed receipt automatically imported via Advance',250);
+      const dir=process.env.WEBHELM_USER_EVIDENCE_DIR;
+      if(dir){fs.mkdirSync(dir,{recursive:true});const image=await cdp('Page.captureScreenshot',{format:'png'},sid);fs.writeFileSync(path.join(dir,'stripe-topup-neo-master.png'),Buffer.from(image.data,'base64'));}
+      await evaluate(sid,"document.getElementById('usage-tab').click()");
+      await waitFor(()=>evaluate(sid,"!document.getElementById('usage-panel').hidden && !document.getElementById('usage-refresh').disabled"),'receipt recheck via Usage',200);
+      assert.equal((await request({op:'credits-status'})).balance,500);
+      await cdp('Target.closeTarget',{targetId:target.targetId});
+    }else{
+      // Isolated local regression fixture only, no real user balance or payment.
+      local.db.prepare('UPDATE wallet SET balance=20').run();
+      local.close();
+    }
+    fs.writeFileSync(path.join(mockPlatform,'manifest.yaml'),`platform: e2e-platform
+display_name: E2E Platform
+tags: [browser]
+actions:
+  free: actions/free.mjs
+  three:
+    path: actions/paid.mjs
+    credits: 3
+    title: Three credits
+    description: Read the fixture page.
+    fields:
+      query:
+        type: string
+        description: Optional search text.
+        max_chars: 120
+    tags: [automation]
+  seven:
+    path: actions/paid.mjs
+    credits: 7
+  failure:
+    path: actions/failure.mjs
+    credits: 4
+  expensive:
+    path: actions/paid.mjs
+    credits: 1000
+`);
+    fs.writeFileSync(path.join(mockPlatform,'actions','free.mjs'),"export async function run({helpers}){return helpers.page_info()}");
+    fs.writeFileSync(path.join(mockPlatform,'actions','paid.mjs'),"export async function run({helpers}){await new Promise(r=>setTimeout(r,1500));return {...await helpers.page_info(),ok:true}}");
+    fs.writeFileSync(path.join(mockPlatform,'actions','failure.mjs'),"export async function run(){throw Error('synthetic failure')}");
+    const run=action=>request({op:'platform-run',platform:'e2e-platform',action,auto_session:true,url:'https://webhelm.qili2.com/docs',config:{}});
+    await request({op:'stop',session_id:first.session_id});
+    const free=await run('free');assert.equal(free.result.ok,true);assert.equal(free.result.credits.charged,0);
+    const three=run('three');
+    await sleep(500);
+    assert.equal((await request({op:'credits-status'})).balance,initial,'wallet balance must remain unchanged during execution');
+    assert.equal((await three).result.credits.charged,3);
+    assert.equal((await run('seven')).result.credits.charged,7);
+    assert.equal((await run('failure')).result.ok,false);
+    assert.equal((await run('expensive')).result.ok,false);
+    const manifestFile=path.join(mockPlatform,'manifest.yaml'),originalManifest=fs.readFileSync(manifestFile,'utf8');
+    fs.writeFileSync(path.join(mockPlatform,'actions','ambiguous.mjs'),"export async function run(){return {status:'login_required'}}");
+    fs.writeFileSync(path.join(mockPlatform,'actions','heartbeat-test.mjs'),"export async function run(){return {status:'alive'}}");
+    fs.writeFileSync(manifestFile,originalManifest+"\n  ambiguous:\n    path: actions/ambiguous.mjs\n    credits: 4\n  heartbeat: actions/heartbeat-test.mjs\n");
+    const ambiguous=await run('ambiguous');assert.equal(ambiguous.result.credits.charged,0);
+    const heartbeat=await run('heartbeat');assert.equal(heartbeat.result.credits.charged,0);
+    fs.writeFileSync(manifestFile,originalManifest);
+    const wallet=await request({op:'credits-status'});
+    assert.equal(wallet.balance,initial-10);
+    assert.ok(!wallet.history.some(x=>x.action==='heartbeat'));
+    assert.equal(wallet.history.find(x=>x.action==='ambiguous').state,'released');
+    assert.equal(wallet.history.filter(x=>x.state==='completed').reduce((n,x)=>n+x.credits,0),10);
+    assert.equal(wallet.history.find(x=>x.action==='failure').state,'released');
+    assert.ok(!wallet.history.some(x=>x.action==='expensive'));
+    assert.equal((await request({op:'list'})).sessions.length,0);
+    const target=await cdp('Target.createTarget',{url:`chrome-extension://${EXTENSION_ID}/actions.html`});
+    const sid=await attach(target.targetId);
+    await waitFor(()=>evaluate(sid,`document.getElementById("balance")?.textContent===${JSON.stringify(String(initial-10))}`) ,'local wallet UI readback',100);
+    await waitFor(()=>evaluate(sid,"!document.getElementById('reload').disabled"),'Advance initial load finished',180);
+    await evaluate(sid,"document.getElementById('usage-tab').click()");
+    await waitFor(()=>evaluate(sid,"!document.getElementById('usage-panel').hidden && document.getElementById('usage-credits').textContent==='10' && document.getElementById('usage-runs').textContent==='3'"),'real usage chart',150);
+    assert.equal(await evaluate(sid,"document.querySelectorAll('#usage-chart .chart-column').length"),30);
+    assert.equal(await evaluate(sid,"document.querySelectorAll('#usage-chart .chart-bar').length"),30);
+    assert.ok(await evaluate(sid,"document.getElementById('history').innerText.includes('e2e-platform/seven')"));
+    await waitFor(()=>evaluate(sid,"!document.getElementById('usage-refresh').disabled"),'Usage refresh finished',180);
+    assert.equal(await evaluate(sid,"!!document.querySelector('#stats-consent,#ads-stats-consent')"),false);
+    assert.ok(await evaluate(sid,"!!document.getElementById('statistics-note')"));
+    assert.equal((await request({op:'stats-status'})).enabled,false);
+    const dir=process.env.WEBHELM_USER_EVIDENCE_DIR;
+    if(dir){fs.mkdirSync(dir,{recursive:true});const image=await cdp('Page.captureScreenshot',{format:'png'},sid);fs.writeFileSync(path.join(dir,paidFixture?'stripe-spend-neo-master.png':`local-credits-${process.env.WEBHELM_TEST_NODE||'neo-master'}.png`),Buffer.from(image.data,'base64'));}
+    await cdp('Target.closeTarget',{targetId:target.targetId});
+    const menu=await cdp('Target.createTarget',{url:`chrome-extension://${EXTENSION_ID}/popup.html`});
+    const menuSid=await attach(menu.targetId);
+    await waitFor(()=>evaluate(menuSid,"!!document.querySelector('a[href=\"actions.html\"]')"),'Actions menu');
+    await evaluate(menuSid,"document.querySelector('a[href=\"actions.html\"]').click()");
+    const catalog=await waitFor(async()=>(await cdp('Target.getTargets')).targetInfos.find(t=>t.type==='page'&&t.url===`chrome-extension://${EXTENSION_ID}/actions.html`),'catalog opened');
+    const catalogSid=await attach(catalog.targetId);
+    await waitFor(()=>evaluate(catalogSid,"document.querySelectorAll('#results .platform-card').length>=2 && !document.getElementById('loading-state').hidden && !document.getElementById('loading-spinner').hidden"),'cached catalog visible while refreshing',100);
+    console.log('ADVANCE CACHE PASS: previous catalog rendered while loading, before live refresh finished.');
+
+    try{await waitFor(()=>evaluate(catalogSid,"document.querySelectorAll('#results .platform-card').length>=2 && !document.getElementById('reload').disabled"),'grouped installed platforms',250)}
+    catch(e){console.error('Advance state:',await evaluate(catalogSid,"({count:document.getElementById('count')?.textContent,status:document.getElementById('status')?.textContent,busy:document.getElementById('reload')?.disabled,rows:document.querySelectorAll('.action-row').length})"));throw e}
+    const state=()=>evaluate(catalogSid,"document.querySelectorAll('#results .platform-card').length");
+    const tag=value=>evaluate(catalogSid,`(()=>{const b=[...document.querySelectorAll('#tags button')].find(b=>b.dataset.tag===${JSON.stringify(value)});if(!b)throw Error('missing tag');b.click();return b.getAttribute('aria-pressed')})()`);
+    const search=value=>evaluate(catalogSid,`(()=>{const e=document.getElementById('search');e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+    const openCard=platform=>evaluate(catalogSid,`document.querySelector(${JSON.stringify('[data-platform='+platform+'] .platform-head')}).click()`);
+    const closeCard=()=>evaluate(catalogSid,"document.getElementById('close-platform-dialog').click()");
+    const modalText=()=>evaluate(catalogSid,"document.getElementById('platform-dialog-actions').innerText");
+    assert.ok(await state()>=2);
+    // The floating loader must not occupy any layout space. A real
+    // refresh should not move existing cards or search/filter controls.
+    const layout=()=>evaluate(catalogSid,"JSON.stringify(['#search','#tags','#results'].map(q=>{const r=document.querySelector(q).getBoundingClientRect();return [r.x,r.y,r.width]}))");
+    const settledLayout=await layout();
+    await evaluate(catalogSid,"document.getElementById('reload').click()");
+    await waitFor(()=>evaluate(catalogSid,"!document.getElementById('loading-state').hidden && document.getElementById('reload').disabled"),'loading indicator during refresh',100);
+    assert.equal(await layout(),settledLayout,'loading must not move catalog');
+    assert.equal(await evaluate(catalogSid,"getComputedStyle(document.getElementById('loading-state')).position"),'fixed');
+    assert.equal(await evaluate(catalogSid,"getComputedStyle(document.getElementById('loading-state')).pointerEvents"),'none');
+    await waitFor(()=>evaluate(catalogSid,"!document.getElementById('reload').disabled"),'stable layout refresh complete',250);
+    assert.equal(await layout(),settledLayout,'settling must not move catalog');
+    assert.equal(await evaluate(catalogSid,"document.getElementById('loading-state').getBoundingClientRect().height"),0);
+    console.log('STABLE LOADING PASS: same search, tabs and grid geometry before, during and after refresh.');
+    assert.deepEqual(await evaluate(catalogSid,"[...document.querySelectorAll('#tags button')].slice(0,3).map(e=>e.dataset.tag)"),['','Official','Local']);
+    assert.equal(await evaluate(catalogSid,"!!document.querySelector('#tags [data-tag=Override]')"),false);
+    assert.equal(await evaluate(catalogSid,"document.querySelectorAll('#results .action-row').length"),0);
+    assert.equal(await tag('automation'),'true');
+    assert.equal(await state(),1);
+    await openCard('e2e-platform');
+    assert.equal(await evaluate(catalogSid,"document.getElementById('platform-dialog').open"),true);
+    assert.match(await modalText(),/Three credits/);
+    assert.match(await modalText(),/Read the fixture page/);
+    await evaluate(catalogSid,"document.querySelector('#platform-dialog .action-parameters').open=true");
+    assert.match(await modalText(),/Optional search text/);
+    assert.match(await modalText(),/max_chars: 120/);
+    assert.ok(await evaluate(catalogSid,"[...document.querySelectorAll('#platform-dialog button')].some(b=>b.title.endsWith(' --help'))"));
+    console.log('ACTION CONTRACT PASS: local manifest title, description, parameter bounds and help command rendered in real Chrome.');
+    assert.match(await modalText(),/7 credits/);
+    assert.ok(await evaluate(catalogSid,"[...document.querySelectorAll('#platform-dialog .card-tags')].every(e=>e.children.length<=3)"));
+    await closeCard();
+    assert.equal(await tag('browser'),'true');
+    assert.equal(await state(),1);
+    await search('seven');assert.equal(await state(),1);
+    await search('not-a-real-platform');assert.equal(await state(),0);
+    await search('');await tag('');
+    assert.ok(await state()>=2);
+    // Run the real official GitHub install when the public distribution is
+    // available. A separate explicit local-only flag is used for offline
+    // local-credit/UI regressions; never misreport it as official acceptance.
+    if(process.env.WEBHELM_LOCAL_REGISTRY_ONLY!=='1'){
+      await tag('Official');
+      const packButton=p=>"[data-pack=webhelm-actions][data-registry=Official][data-pack-platform="+p+"]";
+      const buttonText=p=>evaluate(catalogSid,`document.querySelector(${JSON.stringify(packButton(p))})?.textContent?.split(' ')[0]`);
+      const clickPack=p=>evaluate(catalogSid,`document.querySelector(${JSON.stringify(packButton(p))}).click()`);
+      const waitPack=async(p,label,why)=>waitFor(async()=>await buttonText(p)===label&&await evaluate(catalogSid,"!document.getElementById('reload').disabled"),why,600);
+      try{await waitFor(()=>evaluate(catalogSid,"[...document.querySelectorAll('#results .platform-mark')].length===17 && [...document.querySelectorAll('#results .platform-mark')].every(e=>e.tagName==='IMG'&&e.complete&&e.naturalWidth>0&&e.src.startsWith(chrome.runtime.getURL('icons/platform-logos/')))"),'all 17 bundled official platform logos loaded',150);}catch(e){console.error("Official catalog/logo state:",await evaluate(catalogSid,"({status:document.getElementById('status').textContent,cardCount:document.querySelectorAll('.platform-card').length,logos:[...document.querySelectorAll('.platform-mark')].map(x=>({src:x.src,complete:x.complete,width:x.naturalWidth}))})"));throw e}
+      assert.equal(await evaluate(catalogSid,"document.querySelector('[data-platform=capcut] .platform-mark').alt"),'');
+      await tag('');
+      assert.equal(await evaluate(catalogSid,"!!document.querySelector('[data-platform=e2e-platform] .platform-mark')"),false);
+      await tag('Official');
+      console.log('PLATFORM LOGOS PASS: 17 bundled site favicons loaded in real Chrome; custom unknown platforms have no icon.');
+      const cardLayout=()=>evaluate(catalogSid,"[...document.querySelectorAll('#results .platform-card')].map(c=>({height:c.getBoundingClientRect().height,footer:c.getBoundingClientRect().bottom-c.querySelector('.platform-footer').getBoundingClientRect().bottom,labels:[...c.querySelectorAll('.platform-source')].map(x=>x.dataset.source),text:c.innerText}))");
+      const cards=await cardLayout();
+      assert.equal(new Set(cards.map(c=>c.height)).size,1,'all cards same height');
+      assert.equal(new Set(cards.map(c=>c.footer)).size,1,'all card footers aligned');
+      assert.ok(cards.every(c=>c.labels.includes('Official')));
+      assert.ok(cards.every(c=>!/Available to install|Local customization|WebHelm Official Actions/.test(c.text)));
+      assert.equal(await buttonText('capcut'),'Install');
+      await clickPack('capcut');await waitPack('capcut','Remove','install only capcut');
+      assert.equal(await buttonText('youtube'),'Install');
+      assert.equal(await evaluate(catalogSid,"document.getElementById('platform-dialog').open"),false);
+      assert.ok(fs.existsSync(path.join(env.WEBHELM_PACKS_HOME,'webhelm-actions','current','manifest.json')));
+      await clickPack('youtube');await waitPack('youtube','Remove','enable youtube using existing verified download');
+      // The official read-only YouTube inspector safely reports blocked/login
+      // in a fresh unauthenticated profile. Never upload or publish content.
+      const runInspect=()=>request({op:'platform-run',platform:'youtube',action:'inspect',auto_session:true,url:'https://studio.youtube.com/',config:{}});
+      const official=await runInspect();assert.equal(official.result.ok,true);assert.ok(official.result.value.status);
+      const custom=path.join(mockPlatforms,'youtube');
+      fs.mkdirSync(path.join(custom,'actions'),{recursive:true});
+      fs.writeFileSync(path.join(custom,'manifest.yaml'),'platform: youtube\nactions:\n  inspect: actions/custom.mjs\n  extra: actions/extra.mjs\n');
+      fs.writeFileSync(path.join(custom,'actions','custom.mjs'),"export default async()=>({source:'local-override'})");
+      fs.writeFileSync(path.join(custom,'actions','extra.mjs'),"export default async()=>({source:'local-extra'})");
+      assert.equal((await runInspect()).result.value.source,'local-override');
+      await tag('');await evaluate(catalogSid,"document.getElementById('reload').click()");
+      await waitFor(()=>evaluate(catalogSid,"!document.getElementById('reload').disabled"),'override refresh finished',250);
+      await openCard('youtube');assert.match(await modalText(),/Override/);await closeCard();
+      assert.deepEqual(await evaluate(catalogSid,"[...document.querySelectorAll('[data-platform=youtube] .platform-source')].map(e=>e.dataset.source)"),['Official','Local']);
+      const mixedCards=await cardLayout();assert.equal(new Set(mixedCards.map(c=>c.height)).size,1);
+      console.log('CARD LAYOUT PASS: uniform card heights, aligned footers, compact source labels, no redundant availability/repository text.');
+
+      assert.equal(await evaluate(catalogSid,"document.querySelectorAll('[data-platform=youtube]').length"),1);
+      fs.writeFileSync(path.join(custom,'manifest.yaml'),'platform: youtube\nactions:\n  extra: actions/extra.mjs\n');
+      const restored=await runInspect();assert.equal(restored.result.ok,true);assert.ok(restored.result.value.status);
+      await evaluate(catalogSid,"document.getElementById('reload').click()");
+      await waitFor(()=>evaluate(catalogSid,"!document.getElementById('reload').disabled"),'fallback refresh finished',250);
+      await openCard('youtube');assert.match(await modalText(),/Official/);await closeCard();
+      await waitFor(()=>evaluate(catalogSid,"!document.getElementById('reload').disabled"),'catalog refresh finished',250);
+      await evaluate(catalogSid,"window.confirm=()=>true");
+      await clickPack('youtube');await waitPack('youtube','Install','remove only youtube; local partial coverage');
+      assert.equal(await buttonText('capcut'),'Remove');
+      assert.ok(fs.existsSync(path.join(env.WEBHELM_PACKS_HOME,'webhelm-actions','current')));
+      await openCard('youtube');assert.match(await modalText(),/Local/);await closeCard();
+      await openCard('capcut');assert.match(await modalText(),/Official/);await closeCard();
+      await clickPack('youtube');await waitPack('youtube','Remove','re-enable youtube without disturbing capcut');
+      assert.equal(await buttonText('capcut'),'Remove');
+      // Complete local checkout coverage: no misleading Install or destructive
+      // Remove after the downloaded source is disabled. Test in Official tab
+      // and after filtering by a local Action.
+      const installedManifest=path.join(env.WEBHELM_PACKS_HOME,'webhelm-actions','current','platforms','youtube','manifest.yaml');
+      const {parse}=await import('yaml');
+      const officialNames=Object.keys(parse(fs.readFileSync(installedManifest,'utf8')).actions);
+      const localManifest='platform: youtube\nactions:\n'+officialNames.map(n=>'  '+n+': actions/custom.mjs').join('\n')+'\n';
+      fs.writeFileSync(path.join(custom,'manifest.yaml'),localManifest);
+      await evaluate(catalogSid,"document.getElementById('reload').click()");
+      await waitFor(()=>evaluate(catalogSid,"!document.getElementById('reload').disabled"),'full local coverage refresh',250);
+      await clickPack('youtube');
+      const localRemove="[data-registry=Local][data-pack-platform=youtube]";
+      await waitFor(()=>evaluate(catalogSid,`!document.getElementById('reload').disabled && !document.querySelector(${JSON.stringify(packButton('youtube'))}) && !!document.querySelector(${JSON.stringify(localRemove)})`),'full local coverage; remove only downloaded source',600);
+      await tag('Official');assert.equal(await buttonText('youtube'),undefined);
+      assert.equal(await evaluate(catalogSid,`document.querySelector(${JSON.stringify(localRemove)}).textContent`),'Remove');
+      assert.equal(await evaluate(catalogSid,"document.querySelector('[data-platform=youtube] .platform-heading p').textContent"),officialNames.length+' actions');
+      assert.equal(fs.readFileSync(path.join(custom,'manifest.yaml'),'utf8'),localManifest);
+      assert.equal((await runInspect()).result.value.source,'local-override');
+      await tag('');await search('youtube');assert.equal(await buttonText('youtube'),undefined);await search('');
+      await evaluate(catalogSid,`window.confirm=()=>false;document.querySelector(${JSON.stringify(localRemove)}).click()`);
+      assert.ok(fs.existsSync(custom),'cancel preserves local folder');
+      await evaluate(catalogSid,`window.confirm=()=>true;document.querySelector(${JSON.stringify(localRemove)}).click()`);
+      await waitPack('youtube','Install','delete only local fixture folder');
+      assert.equal(fs.existsSync(custom),false);assert.ok(fs.existsSync(installedManifest));
+      assert.equal(await buttonText('capcut'),'Remove');
+      console.log('LOCAL COVERAGE PASS: explicit local removal deletes only its fixture folder, leaves Official cache and other platforms intact.');
+      console.log('OFFICIAL GITHUB PASS: actual download, read-only browser execution, local override, remove and verified reinstall.');
+    }else console.log('LOCAL-ONLY REGRESSION: official download not tested.');
+    await tag('Local');
+    await evaluate(catalogSid,"window.confirm=()=>false;document.querySelector('[data-registry=Local][data-pack-platform=e2e-platform]').click()");
+    assert.ok(fs.existsSync(mockPlatform));
+    // The actual fixture is needed for later keep-alive tests; use a separate
+    // temporary platform to exercise permanent deletion through the UI.
+    const deleteFixture=path.join(mockPlatforms,'delete-fixture');
+    fs.mkdirSync(path.join(deleteFixture,'actions'),{recursive:true});
+    fs.writeFileSync(path.join(deleteFixture,'manifest.yaml'),'platform: delete-fixture\nactions:\n  inspect: actions/inspect.mjs\n');
+    fs.writeFileSync(path.join(deleteFixture,'actions','inspect.mjs'),'export default async()=>true');
+    await evaluate(catalogSid,"document.getElementById('reload').click()");
+    await waitFor(()=>evaluate(catalogSid,"!document.getElementById('reload').disabled && !!document.querySelector('[data-registry=Local][data-pack-platform=delete-fixture]')"),'local removal fixture visible',250);
+    await evaluate(catalogSid,"window.confirm=()=>true;document.querySelector('[data-registry=Local][data-pack-platform=delete-fixture]').click()");
+    await waitFor(()=>evaluate(catalogSid,"!document.getElementById('reload').disabled && !document.querySelector('[data-platform=delete-fixture]')"),'local fixture removed',400);
+    assert.equal(fs.existsSync(deleteFixture),false);assert.ok(fs.existsSync(mockPlatform));
+    console.log('LOCAL REMOVE PASS: confirmation cancels deletion; confirmed removal deletes only selected local folder.');
+    assert.equal(await evaluate(catalogSid,"!!document.querySelector('#tags [data-tag=Public]')"),false);assert.equal(await tag(''),'true');
+    await evaluate(catalogSid,"for(const d of document.querySelectorAll('.platform-card details'))d.open=false");
+    if(dir){const image=await cdp('Page.captureScreenshot',{format:'png'},catalogSid);fs.writeFileSync(path.join(dir,'marketplace-platform-cards.png'),Buffer.from(image.data,'base64'));}
+    await cdp('Target.closeTarget',{targetId:catalog.targetId});await cdp('Target.closeTarget',{targetId:menu.targetId});
+    console.log('MARKETPLACE PASS: toolbar entry, one card per platform, tag tabs, search, modal Action details and prices.');
+    console.log('LOCAL CREDITS PASS: real Chrome and daemon, free/3/7/failed/insufficient, local '+initial+' -> '+(initial-10)+'; '+(paidFixture?'actual signed receipt via UI':'synthetic opening balance')+'; extension readback.');
+  }

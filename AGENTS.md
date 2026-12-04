@@ -24,6 +24,8 @@ or disturb unrelated Sessions/tabs. Report unverified behavior accurately.
 
 ## Source navigation
 
+- Maintain every repository text file at 500 lines or fewer. Split by responsibility; do not compress implementation code to evade the limit. Chrome-required locale catalogs use one message entry per line. `npm test` enforces the limit before running tests.
+
 Design, Planner, Implementation and Reviewer use this entry and only relevant current references. Use the discovered `code-intelligence` Skill for targeted implementation evidence; use the actual checkout and tests to resolve discrepancies. Do not bulk-read source or historical evidence.
 
 Read [Action contracts](docs/action-contract.md) for manifest metadata, discovery and validation.

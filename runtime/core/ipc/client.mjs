@@ -1,0 +1,52 @@
+import net from 'node:net';
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {assertProfileConsistency,RUNTIME_DIR} from '../../config-paths.mjs';
+export const RUNTIME=process.env.WEBHELM_RUNTIME_DIR||RUNTIME_DIR;
+export const SOCKET=process.env.WEBHELM_SOCKET||path.join(RUNTIME,'session-node.sock');
+export const LOCK=process.env.WEBHELM_LOCK||path.join(RUNTIME,'session-node.lock');
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+
+// IPC duration is independent of the daemon's JS/Action execution timeout.
+// A wedged daemon can no longer strand CLI processes indefinitely.
+export function ipcTimeoutMs(op) {
+  const override=Number(process.env.WEBHELM_IPC_TIMEOUT_MS);
+  if(Number.isFinite(override) && override>0)
+    return Math.max(50,Math.min(300000,override));
+  return ({ping:5000,heartbeat:15000,list:15000,capacity:30000,
+    stop:90000,'stop-all':120000,'stop-workspace':120000,
+    exec:45000,'platform-run':240000,start:90000,'start-local-file':90000,'design-start-local-file':90000}[op] || 60000);
+}
+export async function request(payload,ensure=true){
+  if(ensure)await ensureDaemon();
+  return new Promise((resolve,reject)=>{
+    const conn=net.createConnection(SOCKET);
+    const op=payload?.op||'unknown';
+    let data='',settled=false,deadlineTimer;
+    const finish=(error,result)=>{
+      if(settled)return;
+      settled=true;
+      clearTimeout(deadlineTimer);
+      conn.destroy();
+      if(error)reject(error);
+      else resolve(result);
+    };
+    conn.setEncoding('utf8');
+    deadlineTimer=setTimeout(()=>finish(Error('WebHelm IPC '+op+' timed out')),ipcTimeoutMs(op));
+    conn.on('connect',()=>conn.write(JSON.stringify(payload)+'\n'));
+    conn.on('data',chunk=>{
+      data+=chunk;
+      if(data.length>8_000_000)return finish(Error('WebHelm IPC response too large'));
+      const newline=data.indexOf('\n');
+      if(newline<0)return;
+      try{
+        const result=JSON.parse(data.slice(0,newline));
+        result.error?finish(Error(String(result.error))):finish(null,result);
+      }catch(error){finish(error)}
+    });
+    conn.on('end',()=>{if(!settled)finish(Error('WebHelm IPC '+op+' closed without response'))});
+    conn.on('error',error=>finish(error));
+  });
+}
+export async function ensureDaemon(){try{const p=await request({op:'ping'},false);if(p.ok)return p}catch{}if(!process.env.WEBHELM_CDP_URL)assertProfileConsistency();fs.mkdirSync(RUNTIME,{recursive:true,mode:0o700});if(fs.existsSync(LOCK)){let owner=0;try{owner=Number(fs.readFileSync(LOCK,'utf8').trim())}catch{};let alive=false;if(owner>0)try{process.kill(owner,0);alive=true}catch{};if(alive)throw Error(`daemon owner lock exists but socket is unreachable; refusing duplicate startup (${LOCK})`);fs.unlinkSync(LOCK)}const child=await import('node:child_process');const log=fs.openSync(path.join(RUNTIME,'session-node.log'),'a');child.spawn(process.execPath,[fileURLToPath(new URL('../../node-daemon.mjs',import.meta.url)),'daemon'],{detached:true,stdio:['ignore',log,log],env:process.env}).unref();for(let i=0;i<100;i++){await delay(100);try{const p=await request({op:'ping'},false);if(p.ok)return p}catch{}}throw Error(`WebHelm Node daemon did not start; see ${path.join(RUNTIME,'session-node.log')}`)}
