@@ -17,6 +17,7 @@ const DEADLINE: Duration = Duration::from_secs(30);
 pub(super) struct Entry {
     pub(super) session: ManagedSession,
     pub(super) last_used: AtomicU64,
+    pub(super) activity: std::sync::Mutex<usize>,
     pub(super) design: Mutex<super::design::DesignState>,
     stop_gate: Mutex<()>,
     local_file: Mutex<Option<String>>,
@@ -129,7 +130,11 @@ impl SessionRegistry {
         req: Value,
         local_file: Option<String>,
     ) -> Result<Value, String> {
-        let workspace = req["workspace"].as_str().unwrap_or("WebHelm");
+        let workspace = req["workspace"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("WebHelm");
         let url = req["url"].as_str().unwrap_or("about:blank");
         let id = id()?;
         // IDs are generated from OS entropy; never replace an entry.
@@ -153,6 +158,7 @@ impl SessionRegistry {
             Arc::new(Entry {
                 session,
                 last_used: AtomicU64::new(now()),
+                activity: std::sync::Mutex::new(0),
                 design: Mutex::new(super::design::DesignState::default()),
                 stop_gate: Mutex::new(()),
                 local_file: Mutex::new(local_file),
@@ -225,6 +231,7 @@ impl SessionRegistry {
             }
             "page-info" => {
                 let entry = self.get(required(&args, "session_id")?).await?;
+                let _activity = entry.enter()?;
                 let r = entry
                     .session
                     .exec("await page_info()", Duration::from_secs(10))
@@ -240,6 +247,7 @@ impl SessionRegistry {
     pub(crate) async fn resolved_action(&self, req: Value) -> Result<Value, String> {
         let id = required(&req, "session_id")?;
         let entry = self.get(id).await?;
+        let _activity = entry.enter()?;
         let file = PathBuf::from(required(&req, "file")?);
         if !file.is_absolute() || !file.is_file() {
             return Err("Invalid resolved Action path".into());
@@ -277,16 +285,13 @@ impl SessionRegistry {
             "heartbeat" => {
                 let id = required(&req, "session_id")?;
                 let e = self.get(id).await?;
-                if !e.session.available() {
-                    return Err("Session is closing or expired".into());
-                }
-                let n = now();
-                e.last_used.store(n, Ordering::Release);
+                let n = e.heartbeat()?;
                 Ok(json!({"session_id":id,"alive":true,"last_used_at":n}))
             }
             "exec" => {
                 let id = required(&req, "session_id")?;
                 let e = self.get(id).await?;
+                let _activity = e.enter()?;
                 let r = e.session.exec(required(&req, "code")?, DEADLINE).await;
                 e.last_used.store(now(), Ordering::Release);
                 let r = r?;
@@ -317,11 +322,11 @@ impl SessionRegistry {
             "design-attach" => self.design_attach(required(&req, "session_id")?).await,
             "design-stop" => self.design_stop(required(&req, "session_id")?).await,
             "design-status" => self.design_status().await,
-            "capacity" => {
-                self.pool
-                    .capacity(req["workspace"].as_str().unwrap_or("WebHelm"))
-                    .await
-            }
+            "capacity" => Ok(self.workspace_capacity(&req).await),
+            "workspace-create"
+            | "workspace-configure"
+            | "workspace-resize"
+            | "workspace-delete" => self.workspace_op(&req).await,
             op => Err(format!(
                 "Rust development daemon operation not migrated: {op}"
             )),

@@ -15,5 +15,5 @@ case "${WEBHELM_DEV_RESUME:-0}" in
     0) ;;
     *) echo "WEBHELM_DEV_RESUME must be 0 or 1" >&2; exit 2 ;;
 esac
-exec "$base/bin/webhelm-rust-dev" --isolated --runtime-dir "$WEBHELM_DEV_RUNTIME" \
+exec "$base/bin/webhelm-rust-dev" --supervise --isolated --runtime-dir "$WEBHELM_DEV_RUNTIME" \
     --repo-root "$base" --node "$base/bin/node" --chrome "$WEBHELM_DEV_CHROME" "$@"

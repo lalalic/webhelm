@@ -30,7 +30,7 @@ function validPolicy(definition, platform, root) {
 
 export class PlatformQueueRegistry {
   constructor({platformsRoot=PLATFORMS,persistenceRoot,startSession,stopSession,runAction,
-    logger=()=>{},pollMs=10000,paused=false}={}) {
+    logger=()=>{},pollMs=10000,paused=false,failClosedSends=false}={}) {
     this.platformsRoot=resolve(platformsRoot);
     this.persistenceRoot=persistenceRoot;
     this.startSession=startSession;
@@ -39,6 +39,7 @@ export class PlatformQueueRegistry {
     this.logger=logger;
     this.pollMs=pollMs;
     this.paused=paused;
+    this.failClosedSends=Boolean(failClosedSends);
     this.records=new Map();
     this.watchers=new Map();
     this.refreshing=Promise.resolve();
@@ -68,7 +69,7 @@ export class PlatformQueueRegistry {
         }
         const instance=new PlatformDeliveryQueue({platform:entry.platform,queue:entry.queue,definition,
           persistenceRoot:this.persistenceRoot,startSession:this.startSession,stopSession:this.stopSession,
-          runAction:this.runAction,logger:this.logger});
+          runAction:this.runAction,logger:this.logger,failClosedSends:this.failClosedSends});
         this.records.set(key,{instance,signature:entry.signature});
         if (!this.paused) instance.start();
       } catch(error) {
@@ -125,6 +126,13 @@ export class PlatformQueueRegistry {
   }
   enqueue({platform,queue,config}) { return this.get(platform,queue).enqueue(config); }
   list() { return {ok:true,items:[...this.records.values()].flatMap(({instance})=>instance.list().items)}; }
+  receipt(id) {
+    for(const {instance} of this.records.values()){
+      const result=instance.receipt(id);
+      if(result)return result;
+    }
+    throw Error('Unknown queue receipt');
+  }
   cancel(id) {
     for (const {instance} of this.records.values()) if (instance.has(id)) return instance.cancel(id);
     return {ok:true,queue_id:id,skipped:true};

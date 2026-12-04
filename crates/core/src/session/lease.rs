@@ -33,6 +33,19 @@ impl LeasePool {
             held: Mutex::new(HashMap::new()),
         }
     }
+    // Called only for the supervised disposable Chrome profile after all
+    // previous Core/Node processes are confirmed dead. Reclaim physical
+    // tabs; do not pretend old VM or Session ids are recoverable.
+    pub async fn recover_isolated_leases(&self) -> Result<(), String> {
+        let held = self.held.lock().await;
+        if !held.is_empty() {
+            return Err("Cannot recover while leases are owned".into());
+        }
+        self.extension
+            .call("workspace.releaseAll", json!({}))
+            .await?;
+        Ok(())
+    }
     pub async fn ensure_default(&self) -> Result<String, String> {
         let result = self
             .extension
@@ -54,6 +67,25 @@ impl LeasePool {
     }
     pub async fn list_workspaces(&self) -> Result<Value, String> {
         self.extension.call("workspace.list", json!({})).await
+    }
+    pub(super) async fn mutate_workspace(
+        &self,
+        name: &str,
+        method: &str,
+        args: Value,
+    ) -> Result<Value, String> {
+        // Serialize workspace changes with pending/active allocations.
+        let held = self.held.lock().await;
+        let count = held.values().filter(|h| h.workspace == name).count() as u64;
+        if method == "workspace.delete" && count > 0 {
+            return Err(
+                "Workspace has active or pending Rust leases; stop Sessions before delete".into(),
+            );
+        }
+        if method == "workspace.resize" && count > args["poolSize"].as_u64().unwrap_or(0) {
+            return Err("Workspace resize would reduce capacity below held leases".into());
+        }
+        self.extension.call(method, args).await
     }
     pub async fn acquire(&self, workspace: &str, session_id: &str) -> Result<Lease, String> {
         let mut held = self.held.lock().await;

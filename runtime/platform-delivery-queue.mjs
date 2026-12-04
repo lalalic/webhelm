@@ -82,10 +82,17 @@ const dbPolicy = {
   },
   claim(db, owner, now, leaseSeconds) {
     const retries=this.definition.retries??1;
-    // Expired sending leases have already counted as an attempt. Never exceed the policy budget.
-    db.prepare(`UPDATE items SET state=CASE WHEN attempts<=? THEN 'QUEUED' ELSE 'FAILED' END,
-      lease_owner=NULL,lease_until=NULL,next_check_at=?,receipt=COALESCE(receipt,'send_interrupted')
-      WHERE state='SENDING' AND lease_until<=?`).run(retries,now+(this.definition.intervalMs??10000)/1000,now);
+    // Rust policy service fails closed after a send was dispatched:
+    // the original idempotency key remains bound to the terminal receipt.
+    if(this.failClosedSends){
+      db.prepare(`UPDATE items SET state='FAILED',lease_owner=NULL,lease_until=NULL,
+        next_check_at=?,receipt='send_outcome_unknown'
+        WHERE state='SENDING' AND lease_until<=?`).run(now,now);
+    }else{
+      db.prepare(`UPDATE items SET state=CASE WHEN attempts<=? THEN 'QUEUED' ELSE 'FAILED' END,
+        lease_owner=NULL,lease_until=NULL,next_check_at=?,receipt=COALESCE(receipt,'send_interrupted')
+        WHERE state='SENDING' AND lease_until<=?`).run(retries,now+(this.definition.intervalMs??10000)/1000,now);
+    }
     // Expired read-only checks count as failures but cannot have clicked Send.
     db.prepare(`UPDATE items SET state=CASE WHEN attempts<? THEN 'QUEUED' ELSE 'FAILED' END,
       attempts=attempts+1,lease_owner=NULL,lease_until=NULL,next_check_at=?,receipt='validate_interrupted'
@@ -115,7 +122,7 @@ const dbPolicy = {
 
 export class PlatformDeliveryQueue extends DurableQueueCore {
   constructor({platform,queue,definition,persistenceRoot,startSession,stopSession,runAction,
-    intervalMs,concurrency,leaseSeconds=600,now=()=>Date.now()/1000,logger=()=>{}}) {
+    intervalMs,concurrency,leaseSeconds=600,now=()=>Date.now()/1000,logger=()=>{},failClosedSends=false}) {
     if (!/^[a-z0-9-]+$/.test(platform) || !/^[a-z0-9-]+$/.test(queue)) throw TypeError('invalid queue identity');
     const dir=join(persistenceRoot,'queues',platform);
     mkdirSync(dir,{recursive:true});
@@ -134,6 +141,7 @@ export class PlatformDeliveryQueue extends DurableQueueCore {
     const adapter=Object.create(dbPolicy);
     super(db,adapter,now,{concurrency:concurrency??definition.concurrency??1,intervalMs:intervalMs??definition.intervalMs??10000});
     adapter.definition=definition;
+    adapter.failClosedSends=Boolean(failClosedSends);
     this.definition=definition;
     this.platform=platform;
     this.queue=queue;
@@ -176,6 +184,10 @@ export class PlatformDeliveryQueue extends DurableQueueCore {
       } catch { /* Preserve the previously validated display data. */ }
       return {...item,title,url,platform:this.platform,queue:this.queue};
     })};
+  }
+  receipt(id) {
+    const row=this.db.prepare('SELECT id,state,attempts,receipt,group_key FROM items WHERE id=?').get(id);
+    return row?{ok:true,queue_id:row.id,state:row.state,attempts:row.attempts,receipt:row.receipt,group:row.group_key,platform:this.platform,queue:this.queue}:null;
   }
   has(id) { return Boolean(this.db.prepare('SELECT 1 FROM items WHERE id=?').get(id)); }
   transition(id,owner,from,to,{delay=0,receipt=null,incrementAttempt=false}={}) {
@@ -234,9 +246,9 @@ export class PlatformDeliveryQueue extends DurableQueueCore {
         const row=this.db.prepare('SELECT state,attempts FROM items WHERE id=?').get(item.id);
         const retries=definition.retries??1;
         if (row?.state==='SENDING') {
-          const retry=row.attempts<=retries;
+          const retry=!this.policy.failClosedSends&&row.attempts<=retries;
           this.transition(item.id,item.lease_owner,'SENDING',retry?'QUEUED':'FAILED',{
-            delay:retry?this.intervalMs/1000:0,receipt:diagnostic});
+            delay:retry?this.intervalMs/1000:0,receipt:this.policy.failClosedSends?'send_outcome_unknown;'+diagnostic:diagnostic});
         } else if (row?.state==='CHECKING') {
           const retry=row.attempts<retries;
           this.transition(item.id,item.lease_owner,'CHECKING',retry?'QUEUED':'FAILED',{

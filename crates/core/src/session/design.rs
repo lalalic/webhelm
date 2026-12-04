@@ -2,7 +2,6 @@
 //! a failed design start rolls back only the new agent Session.
 use super::registry::{SessionRegistry, now, required};
 use serde_json::{Value, json};
-use std::sync::atomic::Ordering;
 use tokio_tungstenite::tungstenite::http::Uri;
 
 #[derive(Default)]
@@ -32,6 +31,7 @@ impl SessionRegistry {
         if entry.session.lease.workspace != "WebHelm" || !entry.session.available() {
             return Err(format!("No active WebHelm Session: {id}"));
         }
+        let _activity = entry.enter()?;
         self.publish_heartbeat().await?;
         let split = self
             .pool
@@ -142,7 +142,7 @@ impl SessionRegistry {
             if e.session.lease.workspace == "WebHelm" && ids.iter().any(|v| v == &e.session.id) {
                 let state = e.design.lock().await;
                 let last = now();
-                e.last_used.store(last, Ordering::Release);
+                let _ = e.heartbeat();
                 sessions.push(json!({"session_id":e.session.id,"url":state.url,"created_by_design":state.owned,"last_used_at":last}));
             }
         }
@@ -160,7 +160,7 @@ impl SessionRegistry {
         for e in entries {
             if ids.iter().any(|v| v == &e.session.id) {
                 if e.session.available() {
-                    e.last_used.store(now(), Ordering::Release);
+                    let _ = e.heartbeat();
                 }
             } else {
                 let state = e.design.lock().await;

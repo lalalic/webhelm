@@ -7,6 +7,7 @@ pub mod extension;
 mod files;
 mod helpers;
 pub mod lease;
+mod maintenance;
 mod network;
 pub mod registry;
 mod tabs;
@@ -140,6 +141,14 @@ impl ManagedSession {
             self.broker.revoke();
         }
         result
+    }
+    pub(super) fn collectable(&self, idle: bool) -> bool {
+        if self.closing.load(Ordering::Acquire) {
+            return false;
+        }
+        self.worker
+            .try_lock()
+            .is_ok_and(|worker| worker.pending_effects() == 0 && (idle || worker.poisoned()))
     }
     pub(super) fn begin_close(&self) {
         self.closing.store(true, Ordering::Release);

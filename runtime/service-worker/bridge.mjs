@@ -89,7 +89,7 @@ async function runAction(req,automatic=false,heartbeatSite=null){
 // persisted schema. Rust alone supplies scheduler ticks. Never start the
 // Node DurableQueueCore scheduler in this process.
 const registry=new PlatformQueueRegistry({platformsRoot:platforms,persistenceRoot:root,
- paused:true,startSession:args=>core('start',args),stopSession:session_id=>core('stop',{session_id}),
+ paused:true,failClosedSends:true,startSession:args=>core('start',args),stopSession:session_id=>core('stop',{session_id}),
  runAction:req=>runAction(req,true),logger:entry=>console.error(JSON.stringify(entry))});
 await registry.start();
 let closing=false;
@@ -159,6 +159,7 @@ async function handle(op,args){
   case 'credits-status':return wallet.status();
   case 'queue-enqueue':return registry.enqueue(args);
   case 'queue-list':return registry.list();
+  case 'queue-receipt':return registry.receipt(args.queue_id);
   case 'queue-cancel':return registry.cancel(args.queue_id);
   case 'queue-claim':return claim();
   case 'queue-process':return processClaim(args.id);

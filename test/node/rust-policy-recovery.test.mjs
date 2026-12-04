@@ -137,7 +137,7 @@ test('policy keepalive uses registered free Actions, real page title contract, c
  await service.request('shutdown');
 });
 
-test('interrupted SENDING keeps attempt budget and blocks next same-group item until terminal', {timeout:15000},async t=>{
+test('interrupted SENDING fails closed with durable unknown receipt and never replays the item', {timeout:15000},async t=>{
  const root=mkdtempSync(join(tmpdir(),'wh-policy-sending-'));
  const children=[];
  t.after(async()=>{for(const c of children)await c.kill();rmSync(root,{recursive:true,force:true})});
@@ -182,20 +182,14 @@ test('interrupted SENDING keeps attempt budget and blocks next same-group item u
  assert.deepEqual(inspect().map(r=>[r.state,r.attempts]),[['SENDING',1],['QUEUED',0]]);
  await first.service.kill();await p1;
  expire();
- const second=interruptedService();await second.service.ready;
- assert.deepEqual(await second.service.request('queue-claim'),[]);
- assert.equal(inspect()[0].receipt,'send_interrupted');
- assert.equal((await enqueue(second.service,'A')).queue_id,a.queue_id);
- await sleep(150);
- assert.deepEqual(await second.service.request('queue-claim'),[a.queue_id]);
- const p2=second.service.request('queue-process',{id:a.queue_id}).catch(e=>e);
- assert.equal((await second.sending).config.message,'A');
- assert.deepEqual(inspect().map(r=>[r.state,r.attempts]),[['SENDING',2],['QUEUED',0]]);
- await second.service.kill();await p2;
- expire();
- const third=launch(root);children.push(third);await third.ready;
- assert.deepEqual(await third.request('queue-claim'),[b.queue_id]);
- assert.deepEqual(inspect().map(r=>[r.state,r.attempts,r.receipt]),[['FAILED',2,'send_interrupted'],['CHECKING',0,null]]);
- // The legacy policy allows one retry on an uncertain SENDING outcome.
- // This verifies bounded retry, not exactly-once external delivery.
+ const second=launch(root);children.push(second);await second.ready;
+ assert.deepEqual(await second.request('queue-claim'),[b.queue_id]);
+ assert.deepEqual(inspect().map(r=>[r.state,r.attempts,r.receipt]),[['FAILED',1,'send_outcome_unknown'],['CHECKING',0,null]]);
+ const receipt=await second.request('queue-receipt',{queue_id:a.queue_id});
+ assert.equal(receipt.state,'FAILED');
+ assert.equal(receipt.receipt,'send_outcome_unknown');
+ assert.equal(receipt.attempts,1);
+ assert.equal((await enqueue(second,'A')).queue_id,a.queue_id);
+ assert.deepEqual(await second.request('queue-claim'),[]);
+ // No automatic retry of the already-dispatched external operation.
 });

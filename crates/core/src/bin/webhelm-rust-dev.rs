@@ -6,6 +6,8 @@ mod runtime;
 use runtime::Runtime;
 #[path = "support/live_test.rs"]
 mod live_test;
+#[path = "support/supervisor.rs"]
+mod supervisor;
 use live_test::LiveTest;
 use std::os::unix::fs::DirBuilderExt;
 use std::{path::PathBuf, process::Stdio, sync::Arc, time::Duration};
@@ -38,10 +40,18 @@ fn config() -> Result<Config, String> {
     }
     let mut values = std::collections::HashMap::new();
     let mut resume = false;
+    let mut recover = false;
     while let Some(key) = args.next() {
         let name = key.to_str().ok_or("Invalid argument")?;
+        if name == "--recover" {
+            if recover || resume {
+                return Err("Conflicting recovery flags".into());
+            }
+            recover = true;
+            continue;
+        }
         if name == "--resume" {
-            if resume {
+            if resume || recover {
                 return Err("Duplicate --resume".into());
             }
             resume = true;
@@ -106,7 +116,7 @@ fn config() -> Result<Config, String> {
         return Err("Missing development worker, Extension or Chrome executable".into());
     }
     let live = if let Some(port) = values.remove("--live-test-port") {
-        if resume {
+        if resume || recover {
             return Err("Live tests must use fresh isolated state".into());
         }
         let port = port
@@ -152,7 +162,7 @@ fn config() -> Result<Config, String> {
     } else {
         runtime.join("platforms")
     };
-    let runtime = Runtime::prepare(runtime, platforms.clone(), resume)?;
+    let runtime = Runtime::prepare_mode(runtime, platforms.clone(), resume, recover)?;
     Ok(Config {
         platforms,
         live,
@@ -165,10 +175,14 @@ fn config() -> Result<Config, String> {
 
 async fn start_chrome(config: &Config) -> Result<(Child, u16), String> {
     let profile = config.runtime.profile();
-    std::fs::DirBuilder::new()
-        .mode(0o700)
-        .create(&profile)
-        .map_err(|e| e.to_string())?;
+    if config.runtime.recovered {
+        runtime::private_dir(&profile)?;
+    } else {
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&profile)
+            .map_err(|e| e.to_string())?;
+    }
     let log =
         std::fs::File::create(config.runtime.dir.join("chrome.log")).map_err(|e| e.to_string())?;
     let mut child = Command::new(&config.chrome)
@@ -214,6 +228,7 @@ async fn run(config: Config) -> Result<(), String> {
         &config.runtime.dir.join("session-node.lock"),
     )
     .map_err(|e| e.to_string())?;
+    config.runtime.mark_running()?;
     let fence = match &config.live {
         Some(live) => Some(live.fence()?),
         None => None,
@@ -233,7 +248,11 @@ async fn run(config: Config) -> Result<(), String> {
             .load(&config.repo.join("runtime/extension"))
             .await?;
     }
+    extension.wait_ready().await?;
     let pool = Arc::new(LeasePool::new(browser.clone(), extension));
+    if config.runtime.recovered {
+        pool.recover_isolated_leases().await?;
+    }
     if config.live.is_some() {
         pool.capacity("WebHelm").await?;
     } else {
@@ -372,9 +391,14 @@ async fn run(config: Config) -> Result<(), String> {
 
 #[tokio::main]
 async fn main() {
-    let result = match config() {
-        Ok(c) => run(c).await,
-        Err(e) => Err(e),
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let result = if args.first().is_some_and(|a| a == "--supervise") {
+        supervisor::run(args.into_iter().skip(1).collect()).await
+    } else {
+        match config() {
+            Ok(c) => run(c).await,
+            Err(e) => Err(e),
+        }
     };
     if let Err(error) = result {
         eprintln!("{error}");

@@ -80,9 +80,8 @@ pub async fn handle(
 ) -> Result<Value, String> {
     let op = req["op"].as_str().ok_or("Missing op")?;
     match op {
-        "platform-run" | "credits-status" | "queue-enqueue" | "queue-list" | "queue-cancel" => {
-            service.request(op, req.clone()).await
-        }
+        "platform-run" | "credits-status" | "queue-enqueue" | "queue-list" | "queue-cancel"
+        | "queue-receipt" => service.request(op, req.clone()).await,
         _ => registry.handle(req).await,
     }
 }

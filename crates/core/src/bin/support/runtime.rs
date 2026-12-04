@@ -6,11 +6,34 @@ use std::{
     fs::{self, DirBuilder, File, OpenOptions},
     io::Write,
     os::fd::AsRawFd,
-    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
+    os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
 };
 
 const MARKER: &str = "clean-shutdown.json";
+const CRASH: &str = "crash-recovery.json";
+const RUNNING: &str = "running-generation.json";
+fn read_receipt(path: &Path) -> Result<Value, String> {
+    let m = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+    if !m.is_file()
+        || m.uid() != unsafe { libc::geteuid() }
+        || m.mode() & 0o077 != 0
+        || m.len() > 16384
+    {
+        return Err("Invalid runtime receipt".into());
+    }
+    serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+}
+fn write_receipt(path: &Path, value: &Value) -> Result<(), String> {
+    let mut f = OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(path)
+        .map_err(|e| e.to_string())?;
+    writeln!(f, "{value}").map_err(|e| e.to_string())?;
+    f.sync_all().map_err(|e| e.to_string())
+}
 
 pub fn private_dir(path: &Path) -> Result<(), String> {
     let m = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
@@ -57,11 +80,22 @@ pub struct Runtime {
     pub dir: PathBuf,
     pub generation: u64,
     pub platforms: PathBuf,
+    profile_generation: u64,
+    pub recovered: bool,
     _owner: File,
 }
 impl Runtime {
+    #[cfg(test)]
     pub fn prepare(dir: PathBuf, platforms: PathBuf, resume: bool) -> Result<Self, String> {
-        if !resume {
+        Self::prepare_mode(dir, platforms, resume, false)
+    }
+    pub fn prepare_mode(
+        dir: PathBuf,
+        platforms: PathBuf,
+        resume: bool,
+        recover: bool,
+    ) -> Result<Self, String> {
+        if !resume && !recover {
             create_private(&dir).map_err(|e| format!("Runtime directory must be new: {e}"))?;
             if platforms == dir.join("platforms") {
                 create_private(&platforms)?;
@@ -73,6 +107,8 @@ impl Runtime {
                 dir,
                 platforms,
                 generation: 1,
+                profile_generation: 1,
+                recovered: false,
             });
         }
         private_dir(&dir)?;
@@ -86,19 +122,17 @@ impl Runtime {
                 Err(e) => return Err(e.to_string()),
             }
         }
-        let marker = dir.join(MARKER);
-        let meta = fs::symlink_metadata(&marker)
-            .map_err(|_| "No clean shutdown receipt; refusing resume")?;
-        if !meta.is_file()
-            || meta.uid() != unsafe { libc::geteuid() }
-            || meta.mode() & 0o077 != 0
-            || meta.len() > 16384
+        let marker = dir.join(if recover { CRASH } else { MARKER });
+        let v = read_receipt(&marker)
+            .map_err(|e| format!("No valid shutdown/recovery receipt; refusing resume: {e}"))?;
+        if v["schema"] != 1
+            || v["platforms"] != json!(platforms)
+            || (if recover {
+                v["recovered"] != true
+            } else {
+                v["clean"] != true
+            })
         {
-            return Err("Invalid clean shutdown receipt".into());
-        }
-        let v: Value = serde_json::from_slice(&fs::read(&marker).map_err(|e| e.to_string())?)
-            .map_err(|e| e.to_string())?;
-        if v["schema"] != 1 || v["clean"] != true || v["platforms"] != json!(platforms) {
             return Err("Runtime receipt does not match requested platform root".into());
         }
         let generation = v["generation"]
@@ -110,30 +144,108 @@ impl Runtime {
         // the receipt. Never create a replacement until clean shutdown.
         fs::remove_file(&marker)
             .map_err(|e| format!("Unable to claim clean shutdown receipt: {e}"))?;
-        Ok(Self {
+        let profile_generation = if recover {
+            v["profile_generation"]
+                .as_u64()
+                .filter(|g| *g > 0 && *g < generation)
+                .ok_or("Invalid recovery profile")?
+        } else {
+            generation
+        };
+        let runtime = Self {
             _owner: owner,
             dir,
             platforms,
             generation,
-        })
+            profile_generation,
+            recovered: recover,
+        };
+        if recover {
+            private_dir(&runtime.profile())?;
+            // DevToolsActivePort belongs to the terminated browser.
+            match fs::remove_file(runtime.profile().join("DevToolsActivePort")) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.to_string()),
+            }
+        }
+        Ok(runtime)
     }
     pub fn profile(&self) -> PathBuf {
-        if self.generation == 1 {
+        if self.profile_generation == 1 {
             self.dir.join("chrome")
         } else {
-            self.dir.join(format!("chrome-{}", self.generation))
+            self.dir.join(format!("chrome-{}", self.profile_generation))
         }
     }
+    pub fn mark_running(&self) -> Result<(), String> {
+        write_receipt(
+            &self.dir.join(RUNNING),
+            &json!({"schema":1,"pid":std::process::id(),"generation":self.generation,
+            "profile_generation":self.profile_generation,"platforms":self.platforms}),
+        )
+    }
     pub fn mark_clean(&self) -> Result<(), String> {
-        let mut file = OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .mode(0o600)
-            .open(self.dir.join(MARKER))
-            .map_err(|e| e.to_string())?;
-        let receipt = json!({"schema":1,"clean":true,"generation":self.generation,"platforms":self.platforms});
-        writeln!(file, "{receipt}").map_err(|e| e.to_string())?;
-        file.sync_all().map_err(|e| e.to_string())
+        // Unit tests may exercise the receipt without launching Chrome.
+        match fs::remove_file(self.dir.join(RUNNING)) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.to_string()),
+        }
+        write_receipt(
+            &self.dir.join(MARKER),
+            &json!({"schema":1,"clean":true,"generation":self.generation,"platforms":self.platforms}),
+        )
+    }
+    fn crash_record(dir: &Path, pid: u32) -> Result<Value, String> {
+        private_dir(dir)?;
+        let v = read_receipt(&dir.join(RUNNING))?;
+        if v["schema"] != 1 || v["pid"] != pid {
+            return Err("Crash receipt does not identify supervised child".into());
+        }
+        Ok(v)
+    }
+    pub fn crash_profile(dir: &Path, pid: u32) -> Result<PathBuf, String> {
+        let v = Self::crash_record(dir, pid)?;
+        let g = v["profile_generation"]
+            .as_u64()
+            .filter(|g| *g > 0)
+            .ok_or("Missing crash profile generation")?;
+        Ok(if g == 1 {
+            dir.join("chrome")
+        } else {
+            dir.join(format!("chrome-{g}"))
+        })
+    }
+    // Only the supervisor calls this after killing its own child group
+    // and proving no matching profile process remains.
+    pub fn record_recovered(dir: &Path, pid: u32) -> Result<(), String> {
+        private_dir(dir)?;
+        let _owner = lifetime_lock(dir)?;
+        let mut v = Self::crash_record(dir, pid)?;
+        let lock = dir.join("session-node.lock");
+        let socket = dir.join("session-node.sock");
+        let m = fs::symlink_metadata(&lock).map_err(|e| e.to_string())?;
+        if !m.is_file()
+            || m.uid() != unsafe { libc::geteuid() }
+            || m.mode() & 0o077 != 0
+            || m.len() > 32
+            || fs::read_to_string(&lock).map_err(|e| e.to_string())?.trim() != pid.to_string()
+        {
+            return Err("Stale IPC lock does not match supervised child".into());
+        }
+        let m = fs::symlink_metadata(&socket).map_err(|e| e.to_string())?;
+        if !m.file_type().is_socket()
+            || m.uid() != unsafe { libc::geteuid() }
+            || std::os::unix::net::UnixStream::connect(&socket).is_ok()
+        {
+            return Err("IPC socket is not confirmed stale".into());
+        }
+        fs::remove_file(&socket).map_err(|e| e.to_string())?;
+        fs::remove_file(&lock).map_err(|e| e.to_string())?;
+        fs::remove_file(dir.join(RUNNING)).map_err(|e| e.to_string())?;
+        v["recovered"] = json!(true);
+        write_receipt(&dir.join(CRASH), &v)
     }
 }
 

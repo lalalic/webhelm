@@ -39,6 +39,27 @@ impl ExtensionRpc {
         }
         Ok(())
     }
+    // A freshly reloaded MV3 worker may exist as a target before its
+    // RPC handler is registered. Retry only this read-only readiness probe.
+    pub async fn wait_ready(&self) -> Result<(), String> {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+        loop {
+            match self.call("workspace.list", json!({})).await {
+                Ok(v) if v["workspaces"].is_array() => return Ok(()),
+                Ok(_) => {
+                    if tokio::time::Instant::now() >= deadline {
+                        return Err("Invalid Extension workspace list".into());
+                    }
+                }
+                Err(e) => {
+                    if tokio::time::Instant::now() >= deadline {
+                        return Err(e);
+                    }
+                }
+            }
+            sleep(Duration::from_millis(150)).await;
+        }
+    }
     async fn targets(&self) -> Result<Vec<Value>, String> {
         let result = self
             .browser

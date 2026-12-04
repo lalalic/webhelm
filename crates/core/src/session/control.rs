@@ -122,6 +122,15 @@ impl SessionRegistry {
                                 pending.spawn(async move{this.stop(&id).await.map(|_|())});
                             }
                         }
+                        // Run idle collection outside the heartbeat loop.
+                        // It uses the same stop/release path as explicit stop.
+                        let this=self.clone();
+                        pending.spawn(async move{
+                            for (id,result) in this.collect_idle(Duration::from_secs(300)).await{
+                                if let Err(error)=result{eprintln!("Rust Session GC {id}: {error}");}
+                            }
+                            Ok(())
+                        });
                         match self.pool.control("workspace.control.poll",json!({"sessions":self.visible_sessions().await,"queue":self.queue_items().await})).await{
                             Ok(request) if request.is_object()=>{
                                 let this=self.clone();
