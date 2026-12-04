@@ -24,7 +24,7 @@ npx --yes webhelm@latest setup
 npx --yes webhelm@latest status
 npx --yes webhelm@latest capacity
 npx --yes webhelm@latest platform list
-# Install Official Actions from the Extension Marketplace first.
+npx --yes webhelm@latest pack install --all
 npx --yes webhelm@latest session start --url https://example.com
 npx --yes webhelm@latest session exec SESSION_ID <<'JS'
 console.log(await snapshot());
@@ -33,7 +33,7 @@ npx --yes webhelm@latest session stop SESSION_ID
 # Long-running worker managers: session heartbeat SESSION_ID every 60 seconds
 ```
 
-Public users install Official Actions from the Extension Marketplace; `platform sync` is for maintainers with the existing development checkout.
+Public users install all Official Actions with `webhelm pack install --all` or from the Extension Marketplace; `platform sync` is for maintainers with the existing development checkout.
 
 Use `npx skills add lalalic/webhelm --skill webhelm` to install agent guidance.
 The Extension is bundled with the npm Runtime and staged by WebHelm Daemon at `~/.local/webhelm/extension`. The Skill lives **in this repo** at `skills/webhelm/SKILL.md`. No Chrome Web Store publication or manual Extension installation is required.
@@ -110,7 +110,7 @@ For a real browser integration check on macOS, run `node test/e2e/extension-cont
 
 The Extension Marketplace combines two download registries in one platform-card catalog. Official Actions share one commit-versioned download so shared helper imports remain available. Use the Official, Public or Local tabs, category tags, and search. Install or Update downloads the selected pack; no WebHelm account or payment is required.
 
-- **Official:** public [WebHelm Actions GitHub repository](https://github.com/lalalic/webhelm-actions). `webhelm pack install webhelm-actions COMMIT_SHA` downloads the exact public commit anonymously, verifies Git object integrity and Action paths, and atomically selects that version. `webhelm pack rollback webhelm-actions COMMIT_SHA` compares files against the exact commit before reselecting it. No separate Registry backend or signing service. Stored under `~/.local/webhelm/registry-packs`.
+- **Official:** public [WebHelm Actions GitHub repository](https://github.com/lalalic/webhelm-actions). `webhelm pack install --all` installs or updates every official platform at the latest commit. `webhelm pack install webhelm-actions COMMIT_SHA` downloads the exact public commit anonymously, verifies Git object integrity and Action paths, and atomically selects that version. `webhelm pack rollback webhelm-actions COMMIT_SHA` compares files against the exact commit before reselecting it. Once installed, the daemon checks for the latest official commit at startup and every five minutes while idle, and applies updates automatically. Active Sessions and executing queues defer activation. Local and third-party Actions are never auto-updated by this mechanism. No separate Registry backend or signing service. Stored under `~/.local/webhelm/registry-packs`.
 - **Public:** npm packages discovered by the exact keyword `webhelm-actions`. The package must declare `webhelm.platforms` in its package.json, and contain those platform directories, each with a manifest.yaml and actions/*.mjs. Optional `webhelm.tags` and `webhelm.title` supply catalog metadata. `webhelm pack install-public NAME VERSION` downloads and verifies npm SHA-512 integrity, and stores the unpacked version separately under `~/.local/webhelm/registry-packs-public`. No npm lifecycle scripts or dependency installation; public packs must be self-contained and cannot register automatic queues or heartbeats. npm integrity is not an official WebHelm endorsement. Only install and execute code you trust: Actions run with local Runtime permissions.
 - **Local:** create or edit `~/.local/webhelm/platforms/<platform>/manifest.yaml` and its Action files. For authorized maintainers, an existing development checkout can be updated with `webhelm platform sync` and published using `webhelm platform publish --message "..."`.
 

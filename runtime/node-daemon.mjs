@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { invokePlatformAction, listActionCatalog, resolveAction, resolveAutomaticAction } from './platforms.mjs';
 import {localCredits} from './local-credits.mjs';
 import {listRegistryCatalog,installMarketplacePack} from './registry-packs.mjs';
+import {createOfficialActionsUpdater} from './official-auto-update.mjs';
 import {listPublicCatalog,installPublicPack} from './public-packs.mjs';
 import { validateExtensionCommand, diagnosticEvent, loadUserHelpers } from './user-helpers.mjs';
 import { observeJsonResponse, responseOptions } from './network-response.mjs';
@@ -45,6 +46,7 @@ const pending = new Map();
 let socket, nextId = 1, browserWs, connected = false, reconnecting = false, shuttingDown = false;
 let queueRegistry, queueRegistryInit, managedChrome;
 let upgradePending=false, upgradeTimeout=null, activeRequests=0, pendingSessionStarts=0;
+let actionsActivating=false;
 function releaseUpgrade() {
   clearTimeout(upgradeTimeout); upgradeTimeout=null;
   if(!upgradePending)return;
@@ -52,7 +54,7 @@ function releaseUpgrade() {
   if(queueRegistry && process.env.WEBHELM_QUEUE_PAUSED!=='1')queueRegistry.setPaused(false);
 }
 async function prepareUpgrade() {
-  if(upgradePending)return {ok:true,deferred:true,reason:'already_preparing'};
+  if(upgradePending||actionsActivating)return {ok:true,deferred:true,reason:'already_preparing'};
   // The test and gate run within one event-loop turn, before any awaited work.
   if(activeRequests!==1 || sessions.size || pendingSessionStarts || pendingLeaseTabIds.size ||
       controlPollActive || (queueRegistry?.activeCount()||0))
@@ -680,7 +682,7 @@ async function extensionCallSerialized(_session,method,args={}) {
 
 function jsonSafe(value){try{JSON.stringify(value);return {value}}catch{return {value_repr:String(value)}}}
 async function createSession(req={}) {
-  if(upgradePending)throw Error('WebHelm Runtime is upgrading; retry Session start');
+  if(upgradePending||actionsActivating)throw Error('WebHelm Runtime or Actions are updating; retry Session start');
   pendingSessionStarts++;
   try {
   const browser=await connectBrowser();
@@ -1009,7 +1011,7 @@ function visibleSessions() {
   }));
 }
 async function pollExtensionControl() {
-  if (controlPollActive || shuttingDown || process.env.WEBHELM_NO_PROFILE_EXTENSION_PROBE === '1') return;
+  if (controlPollActive || shuttingDown || actionsActivating || process.env.WEBHELM_NO_PROFILE_EXTENSION_PROBE === '1') return;
   controlPollActive = true;
   try {
     // Extension records are authoritative only on successful contact. A
@@ -1152,7 +1154,7 @@ const siteKeepalive = createSiteKeepaliveScheduler({
   listSites:() => extensionCall(null,'workspace.control.site.list'),
   report:result => extensionCall(null,'workspace.control.site.report',result),
   canRun:async() => {
-    if (shuttingDown || upgradePending) return false; // Low priority: use idle browser capacity only.
+    if (shuttingDown || upgradePending || actionsActivating) return false; // Low priority: use idle browser capacity only.
     const capacity=await workspaceCapacity();
     return Number.isInteger(capacity.available) && capacity.available > 0;
   },
@@ -1174,6 +1176,7 @@ const siteKeepalive = createSiteKeepaliveScheduler({
 });
 
 export async function handle(req){
+  if(actionsActivating && !['ping','list','queue-list'].includes(req.op))throw Error('Official Actions are updating; retry request');
   if(upgradePending && !['ping','upgrade-release','upgrade-commit',
     'queue-enqueue','queue-list','queue-cancel'].includes(req.op))
     throw Error('WebHelm Runtime upgrade in progress; retry request');
@@ -1214,11 +1217,21 @@ export function serve(conn) {
 }
 
 async function main(){fs.mkdirSync(RUNTIME,{recursive:true,mode:0o700});let lockfd;try{lockfd=fs.openSync(LOCK,'wx',0o600);fs.writeFileSync(lockfd,String(process.pid))}catch{throw Error(`Node pilot lock exists: ${LOCK}`)}if(fs.existsSync(SOCKET)){try{const c=net.createConnection(SOCKET);await new Promise((res,rej)=>{c.once('connect',res);c.once('error',rej)});c.destroy();fs.closeSync(lockfd);fs.unlinkSync(LOCK);throw Error(`Node daemon socket already active: ${SOCKET}`)}catch(e){if(e.message.includes('already active'))throw e;fs.unlinkSync(SOCKET)}}socket=net.createServer(serve);await new Promise((res,rej)=>socket.listen(SOCKET,res).once('error',rej));fs.chmodSync(SOCKET,0o600);connectBrowser().catch(()=>{});managedChromeGuard.start();await getQueueRegistry();
+  const officialUpdater=createOfficialActionsUpdater({
+    canActivate:()=>!shuttingDown&&!upgradePending&&!actionsActivating&&!activeRequests&&!sessions.size&&!pendingSessionStarts&&!pendingLeaseTabIds.size&&!controlPollActive&&!(queueRegistry?.activeCount()||0),
+    beginActivation:()=>{actionsActivating=true;queueRegistry?.setPaused(true)},
+    endActivation:async()=>{try{await queueRegistry?.refresh()}finally{actionsActivating=false;if(!shuttingDown&&!upgradePending&&process.env.WEBHELM_QUEUE_PAUSED!=='1')queueRegistry?.setPaused(false)}},
+    log:event=>console.log(JSON.stringify({component:'official-actions-update',...event})),
+  });
+  // Check immediately on daemon startup, then check availability every minute.
+  // Successful remote checks are throttled to five minutes by the updater.
+  const actionsTimer=setInterval(()=>officialUpdater.tick().catch(()=>{}),60000);
+  officialUpdater.tick().catch(()=>{});
   const controlTimer=setInterval(()=>pollExtensionControl(),3000);
   const siteTimer=setInterval(()=>siteKeepalive.tick().catch(e=>console.warn(`WebHelm site keep-alive: ${e.message}`)),Math.max(1000,Number(process.env.WEBHELM_SITE_HEARTBEAT_POLL_MS)||30000));
   pollExtensionControl().catch(()=>{});
   siteKeepalive.tick().catch(()=>{});
-  const cleanup=async()=>{if(shuttingDown)return;shuttingDown=true;clearInterval(controlTimer);clearInterval(siteTimer);managedChromeGuard.stop();if(queueRegistry)await queueRegistry.shutdown().catch(()=>{});await handle({op:'stop-all'}).catch(()=>{});socket?.close();try{if(fs.existsSync(SOCKET))fs.unlinkSync(SOCKET)}catch{}try{fs.closeSync(lockfd);fs.unlinkSync(LOCK)}catch{}process.exit(0)};process.on('SIGTERM',cleanup);process.on('SIGINT',cleanup)}
+  const cleanup=async()=>{if(shuttingDown)return;shuttingDown=true;clearInterval(controlTimer);clearInterval(siteTimer);clearInterval(actionsTimer);managedChromeGuard.stop();if(queueRegistry)await queueRegistry.shutdown().catch(()=>{});await handle({op:'stop-all'}).catch(()=>{});socket?.close();try{if(fs.existsSync(SOCKET))fs.unlinkSync(SOCKET)}catch{}try{fs.closeSync(lockfd);fs.unlinkSync(LOCK)}catch{}process.exit(0)};process.on('SIGTERM',cleanup);process.on('SIGINT',cleanup)}
 // IPC duration is independent of the daemon's JS/Action execution timeout.
 // A wedged daemon can no longer strand CLI processes indefinitely.
 export function ipcTimeoutMs(op) {

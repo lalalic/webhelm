@@ -10,7 +10,7 @@ import { ACTIONS_DIR, ensureActions, syncActions, publishActions } from './actio
 import { activateRuntime, currentRuntimePath, installLoginGuard, installRuntimeUpdate, migrateLegacyRuntimeCli, stageRuntimeForLoginGuard } from './login-guard.mjs';
 import { upgradeRuntime } from './auto-update.mjs';
 import { cliHelp } from './cli-help.mjs';
-import { installRegistryPack, rollbackRegistryPack } from './registry-packs.mjs';
+import { installRegistryPack, rollbackRegistryPack, installAllOfficialActions } from './registry-packs.mjs';
 import { installPublicPack } from './public-packs.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -93,6 +93,11 @@ async function main(args = process.argv.slice(2)) {
     throw Error('credits status | topup CENTS | refresh | import RECEIPT.json');
   }
   if (group === 'pack') {
+    if(has(args,'--all')){
+      if(command!=='install'||args.length!==3||args[2]!=='--all')
+        throw Error('--all is supported only by webhelm pack install --all');
+      return emit(await installAllOfficialActions());
+    }
     const slug=args[2],version=args[3];
     if(!slug||!version)throw Error('pack install/rollback requires SLUG VERSION');
     if(command==='install-public')return emit(await installPublicPack(slug,version));

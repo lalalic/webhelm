@@ -32,6 +32,7 @@ function installed(root){
   return version;
  }catch{return null}
 }
+export function installedOfficialVersion(root=defaultRoot()){return installed(path.resolve(root))}
 function current(root,version){
  const base=path.join(root,OFFICIAL_SLUG),target=path.join(base,'versions',version);
  const link=path.join(base,'current.tmp-'+process.pid);
@@ -100,9 +101,18 @@ export async function installRegistryPack(slug,version,options={}){
   fs.writeFileSync(path.join(output,'manifest.json'),JSON.stringify({slug,version,repo:OFFICIAL_REPO}));
   // Re-download rather than trusting an old modified on-disk version.
   if(fs.existsSync(target))throw Error('Official version already exists; use pack rollback or remove the inactive version explicitly');
+  options.beforeActivate?.();
   fs.renameSync(output,target);current(root,version);
   return {slug,version,path:target,platforms:count};
  }finally{fs.rmSync(tmp,{recursive:true,force:true})}
+}
+// Install the whole official repository at one resolved, immutable revision.
+export async function installAllOfficialActions(options={}){
+ const {packs}=await listRegistryCatalog(options);
+ const pack=packs.find(p=>p.slug===OFFICIAL_SLUG);
+ if(!pack)throw Error('Official Actions repository is unavailable');
+ const result=await installMarketplacePack(pack.slug,pack.version,options);
+ return {...result,platforms:pack.platforms.length};
 }
 export async function installMarketplacePack(slug,version,options={}){
  validateId(slug,version);
@@ -126,6 +136,7 @@ export async function rollbackRegistryPack(slug,version,options={}){
   }).sort();
   const files=walk(verified.path);
   if(JSON.stringify(files)!==JSON.stringify(walk(target))||files.some(f=>!fs.readFileSync(path.join(verified.path,f)).equals(fs.readFileSync(path.join(target,f)))))throw Error('Official local version differs from GitHub');
+  options.beforeActivate?.();
   current(root,version);return {slug,version,path:target};
  }finally{fs.rmSync(temp,{recursive:true,force:true})}
 }

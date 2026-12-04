@@ -167,11 +167,31 @@ try {
   assert.ok(Number.isInteger(legacyIndex),'legacy group exists in the original tab strip');
   await cdp('Target.detachFromTarget',{sessionId:workerSid});
 
+  let expectedAutoCommit=null;
+  if(process.env.WEBHELM_TEST_AUTO_UPDATE==='1'){
+    assert.equal(process.env.WEBHELM_PUBLIC_USER_ONLY,'1');
+    const {installRegistryPack}=await import('../../runtime/registry-packs.mjs');
+    const response=await fetch('https://api.github.com/repos/lalalic/webhelm-actions/commits/main',{headers:{'user-agent':'webhelm-e2e'}});
+    assert.ok(response.ok);
+    const head=await response.json();
+    expectedAutoCommit=head.sha;
+    const older=head.parents[0].sha;
+    assert.notEqual(older,expectedAutoCommit);
+    await installRegistryPack('webhelm-actions',older,{root:env.WEBHELM_PACKS_HOME});
+    assert.equal(path.basename(fs.realpathSync(path.join(env.WEBHELM_PACKS_HOME,'webhelm-actions','current'))),older);
+    console.log('AUTO UPDATE: seeded earlier official GitHub commit '+older.slice(0,8));
+  }
   fs.mkdirSync(env.WEBHELM_RUNTIME_DIR,{recursive:true});
   daemon=spawn(process.execPath,[path.join(testedRuntime,'runtime/node-daemon.mjs'),'daemon'],{
     env,stdio:['ignore',daemonLog,daemonLog]
   });
   await waitFor(async()=>fs.existsSync(env.WEBHELM_SOCKET) && (await request({op:'ping'})).ok, 'daemon');
+  if(expectedAutoCommit){
+    await waitFor(()=>path.basename(fs.realpathSync(path.join(env.WEBHELM_PACKS_HOME,'webhelm-actions','current')))===expectedAutoCommit,'official daemon automatic GitHub update',600);
+    // Verify that queue refresh completed and ordinary commands can run.
+    await waitFor(async()=>(await request({op:'capacity'})).available>=0,'official auto-update activation finished',300);
+    console.log('AUTO UPDATE PASS: daemon selected actual latest GitHub commit '+expectedAutoCommit.slice(0,8)+' without a manual update command');
+  }
   const first=await Promise.race([request({op:'start'}),sleep(15000).then(()=>{throw Error('Isolated daemon Session did not start');})]);
   assert.equal(first.workspace,'WebHelm');
   if(process.env.WEBHELM_LOCAL_CREDITS_ONLY==='1'){
@@ -313,8 +333,9 @@ actions:
     const {listRegistryCatalog}=await import('../../runtime/registry-packs.mjs');
     const {packs}=await listRegistryCatalog({root:env.WEBHELM_PACKS_HOME});
     const pack=packs.find(p=>p.slug==='webhelm-actions');assert.ok(pack);
-    const installed=JSON.parse(await cli('pack','install',pack.slug,pack.version));
-    assert.equal(installed.slug,pack.slug);
+    const installed=JSON.parse(await cli('pack','install','--all'));
+    assert.equal(installed.slug,pack.slug);assert.equal(installed.platforms,pack.platforms.length);
+    assert.equal(JSON.parse(await cli('pack','install','--all')).alreadyInstalled,true);
     assert.match(await cli('platform','list'),/youtube/);
     assert.equal(fs.existsSync(path.join(env.WEBHELM_ACTIONS_HOME,'.git')),false);
     const result=JSON.parse(await cli('platform','run','youtube','inspect','--auto-session','--url','https://studio.youtube.com/'));

@@ -36,6 +36,7 @@ Commands:
   webhelm platform run NAME ACTION [...]  Execute an installed site Action
   webhelm platform sync                   Update installed site Actions
   webhelm platform publish --message MSG  Publish reviewed site Action changes
+  webhelm pack install --all              Install all official Actions at latest GitHub commit
   webhelm pack install SLUG VERSION       Verify and install an official Action Pack
   webhelm pack install-public NAME VERSION Install trusted third-party npm Action Pack
   webhelm pack rollback SLUG VERSION      Select a previously installed Pack version
@@ -460,6 +461,7 @@ Example:
   pack: `webhelm pack — manage Official GitHub and Public npm Action Packs
 
 Usage:
+  webhelm pack install --all
   webhelm pack install SLUG VERSION
   webhelm pack install-public NAME VERSION
   webhelm pack rollback SLUG VERSION
@@ -470,7 +472,14 @@ Free Packs require no GitHub login. The existing Actions checkout is preserved.
   'pack install': `webhelm pack install — verify and install a registry Action Pack
 
 Usage:
+  webhelm pack install --all
   webhelm pack install webhelm-actions COMMIT_SHA
+
+--all resolves the current official GitHub main commit and installs every
+platform and shared helper. Repeating it updates the pack or returns already
+installed. The daemon automatically checks for new official commits every five
+minutes while idle after installation. Local custom Actions are untouched.
+No public npm packs are installed.
 
 Fetches the exact public GitHub commit anonymously, verifies Git object
 integrity, paths and manifests, then atomically selects the new version under ~/.local/webhelm/registry-packs. Downloads require no account.
