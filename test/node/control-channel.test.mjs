@@ -257,3 +257,17 @@ test('pack-remove carries validated identity and completion data without requiri
  await channel.complete(cmd.id,{ok:true,data:{removed:true}});
  assert.deepEqual((await channel.status()).lastResult.data,{removed:true});
 });
+
+test('local removal is explicit, scoped and rejects Local install or mismatched slug',async()=>{
+ const {channel}=build();await channel.poll([]);
+ await assert.rejects(channel.requestCommerce('pack-remove',undefined,'fixture',undefined,'Local','../other'),/Invalid platform/);
+ await assert.rejects(channel.requestCommerce('pack-remove',undefined,'fixture',undefined,'Local','other'),/Invalid local platform/);
+ await assert.rejects(channel.requestCommerce('pack-install',undefined,'fixture','local','Local','fixture'),/Invalid local platform/);
+ const cmd=await channel.requestCommerce('pack-remove',undefined,'fixture',undefined,'Local','fixture');
+ const pending=await channel.poll([]);
+ assert.equal(pending.registry,'Local');assert.equal(pending.platform,'fixture');
+ await channel.complete(cmd.id,{ok:true,data:{removed:true}});
+ const p=await channel.requestCommerce('pack-remove',undefined,'@fixture/pack',undefined,'Public','fixture');
+ assert.equal((await channel.poll([])).platform,'fixture');
+ await channel.complete(p.id,{ok:true,data:{removed:true}});
+});

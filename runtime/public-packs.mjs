@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {gunzipSync} from 'node:zlib';
 import {parse as parseYaml} from 'yaml';
 import {defaultRoot} from './registry-packs.mjs';
@@ -32,6 +32,21 @@ function metadata(m,name,version){
  if(Object.keys(m.dependencies||{}).length||Object.keys(m.optionalDependencies||{}).length||Object.keys(m.peerDependencies||{}).length||m.bundleDependencies||m.bundledDependencies)throw Error('Public Action Pack must be self-contained');
  return {slug:name,version,platforms,tags,title:typeof m.webhelm.title==='string'?m.webhelm.title:name,description:typeof m.description==='string'?m.description:'',registry:'Public'};
 }
+function publicSelection(root,name){
+ const file=path.join(root,key(name),'enabled-platforms.json');
+ if(!fs.existsSync(file))return null;
+ const values=JSON.parse(fs.readFileSync(file,'utf8'));
+ if(!Array.isArray(values)||values.some(v=>typeof v!=='string'||!SLUG.test(v)))throw Error('Invalid public platform selection');
+ return new Set(values);
+}
+function setPublicSelection(root,name,selection){
+ const base=path.join(root,key(name));fs.mkdirSync(base,{recursive:true,mode:0o700});
+ const file=path.join(base,'enabled-platforms.json');
+ if(selection===null){fs.rmSync(file,{force:true});return}
+ const tmp=file+'.'+randomUUID()+'.tmp';
+ try{fs.writeFileSync(tmp,JSON.stringify([...selection].sort()),{mode:0o600,flag:'wx'});fs.renameSync(tmp,file)}
+ finally{fs.rmSync(tmp,{force:true})}
+}
 export function publicPackSources(root=defaultPublicRoot()){
  const out=[];
  if(!fs.existsSync(root))return out;
@@ -41,18 +56,24 @@ export function publicPackSources(root=defaultPublicRoot()){
    const dir=fs.realpathSync(path.join(root,d.name,'current')),base=fs.realpathSync(path.join(root,d.name,'versions'));
    if(!dir.startsWith(base+path.sep))continue;
    const m=JSON.parse(fs.readFileSync(path.join(dir,'package.json'),'utf8')),p=metadata(m,m.name,m.version);
-   if(key(m.name)===d.name)out.push({...p,dir});
+   if(key(m.name)===d.name){const selection=publicSelection(root,m.name);out.push({...p,dir,enabledPlatforms:p.platforms.filter(platform=>selection===null||selection.has(platform))})}
   }catch{}
  }
  return out;
 }
-export function removePublicPack(name,{root=defaultPublicRoot()}={}){
+export function removePublicPack(name,{root=defaultPublicRoot(),platform}={}){
  if(!NAME.test(name))throw Error('Invalid npm package identity');
+ if(platform!==undefined&&!SLUG.test(platform))throw Error('Invalid public platform');
  const pack=publicPackSources(root).find(p=>p.slug===name);
  if(!pack)return {slug:name,removed:false};
+ if(platform!==undefined){
+  const enabled=new Set(pack.enabledPlatforms),removed=enabled.delete(platform);
+  if(removed)setPublicSelection(root,name,enabled);
+  return {slug:name,platform,version:pack.version,removed};
+ }
  const link=path.join(root,key(name),'current');
  if(!fs.lstatSync(link).isSymbolicLink())throw Error('Invalid public pack link');
- fs.unlinkSync(link);
+ fs.unlinkSync(link);setPublicSelection(root,name,null);
  return {slug:name,version:pack.version,removed:true};
 }
 export function installedPublicCatalog(root=defaultPublicRoot()){
@@ -68,7 +89,7 @@ function sameFiles(a,b){
  return JSON.stringify(aa)===JSON.stringify(bb)&&aa.every(f=>fs.readFileSync(path.join(a,f)).equals(fs.readFileSync(path.join(b,f))));
 }
 export async function listPublicCatalog(options={}){
- const installed=new Map(publicPackSources(options.root).map(p=>[p.slug,p.version]));
+ const installed=new Map(publicPackSources(options.root).map(p=>[p.slug,p]));
  const opts={...options,signal:options.signal||AbortSignal.timeout(18000)};
  const results=JSON.parse(await get(ORIGIN+'/-/v1/search?text=keywords%3A'+PUBLIC_KEYWORD+'&size=100',opts));
  if(!Array.isArray(results.objects))throw Error('Invalid npm search results');
@@ -78,7 +99,7 @@ export async function listPublicCatalog(options={}){
   const name=names[cursor++];
   try{
    const m=JSON.parse(await get(ORIGIN+'/'+encodeURIComponent(name)+'/latest',opts));
-   const p=metadata(m,name,m.version);p.installedVersion=installed.get(name)||null;p.update=!!p.installedVersion&&compare(p.version,p.installedVersion)>0;packs.push(p);
+   const p=metadata(m,name,m.version);const active=installed.get(name);p.installedVersion=active?.version||null;p.enabledPlatforms=active?.enabledPlatforms||[];p.update=!!p.installedVersion&&compare(p.version,p.installedVersion)>0;p.platforms=[...new Set([...p.platforms,...(active?.platforms||[])])].sort();packs.push(p);
   }catch(e){errors.push({pack:name,error:e.message})}
  }}));
  return {packs:packs.sort((a,b)=>a.slug.localeCompare(b.slug)),errors};
@@ -105,10 +126,18 @@ function extract(archive,target){
 export async function installPublicPack(name,version,options={}){
  if(!NAME.test(name)||!VERSION.test(version))throw Error('Invalid npm package identity');
  const root=options.root||defaultPublicRoot(),current=publicPackSources(root).find(p=>p.slug===name);
- if(current?.version===version)return {slug:name,version,alreadyInstalled:true};
+ const platform=options.platform;
+ if(platform!==undefined&&!SLUG.test(platform))throw Error('Invalid public platform');
+ if(current?.version===version){
+  if(platform!==undefined&&!current.platforms.includes(platform))throw Error('Unknown public platform');
+  if(platform!==undefined){const enabled=new Set(current.enabledPlatforms);enabled.add(platform);setPublicSelection(root,name,enabled)}
+  else setPublicSelection(root,name,null);
+  return {slug:name,version,alreadyInstalled:true,...(platform?{platform}:{})};
+ }
  if(current&&compare(version,current.version)<=0)throw Error('Public pack downgrade not supported');
  const m=JSON.parse(await get(ORIGIN+'/'+encodeURIComponent(name)+'/'+encodeURIComponent(version),options)),p=metadata(m,name,version);
  if(typeof m.dist?.integrity!=='string'||!/^sha512-[A-Za-z0-9+/]{86}==$/.test(m.dist.integrity))throw Error('Missing SHA-512 npm integrity');
+ if(platform!==undefined&&!p.platforms.includes(platform))throw Error('Unknown public platform');
  const archive=await get(m.dist.tarball,options,MAX);
  if('sha512-'+createHash('sha512').update(archive).digest('base64')!==m.dist.integrity)throw Error('npm archive integrity mismatch');
  const base=path.join(root,key(name)),versions=path.join(base,'versions'),target=path.join(versions,version);
@@ -133,7 +162,12 @@ export async function installPublicPack(name,version,options={}){
   if(fs.existsSync(target)){
    if(!sameFiles(tmp,target))throw Error('Cached public pack differs from verified npm download');
   }else fs.renameSync(tmp,target);
-  const link=path.join(base,'current.tmp-'+process.pid);fs.rmSync(link,{force:true});fs.symlinkSync(target,link);fs.renameSync(link,path.join(base,'current'));
+  const link=path.join(base,'current.tmp-'+process.pid);fs.rmSync(link,{force:true});fs.symlinkSync(target,link);
+  const original=publicSelection(root,name);
+  try{
+   setPublicSelection(root,name,platform===undefined?null:new Set([...(current?.enabledPlatforms||[]).filter(p=>actual.platforms.includes(p)),platform]));
+   fs.renameSync(link,path.join(base,'current'));
+  }catch(error){setPublicSelection(root,name,original);fs.rmSync(link,{force:true});throw error}
   return {slug:name,version,path:target};
  }finally{fs.rmSync(tmp,{recursive:true,force:true})}
 }

@@ -808,7 +808,7 @@
     "message": "本地 Actions 可用"
   },
   "local_install_hint": {
-    "message": "本地 Actions 由本地工作区管理，不会被 Advance 移除。"
+    "message": "本地工作区中已有 Actions；此官方安装包未启用。"
   },
   "install_missing": {
     "message": "安装缺少的 Actions"
@@ -827,5 +827,13 @@
   },
   "copy_help_command": {
     "message": "复制帮助命令"
+  },
+  "confirm_remove_local": {
+    "message": "永久删除 $PLATFORM$ 的本地平台目录（包括未提交文件）？已下载的 Actions 将保留。",
+    "placeholders": {
+      "platform": {
+        "content": "$1"
+      }
+    }
   }
 }

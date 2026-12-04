@@ -398,7 +398,7 @@ actions:
     if(process.env.WEBHELM_LOCAL_REGISTRY_ONLY!=='1'){
       await tag('Official');
       const packButton=p=>"[data-pack=webhelm-actions][data-registry=Official][data-pack-platform="+p+"]";
-      const buttonText=p=>evaluate(catalogSid,`document.querySelector(${JSON.stringify(packButton(p))})?.textContent`);
+      const buttonText=p=>evaluate(catalogSid,`document.querySelector(${JSON.stringify(packButton(p))})?.textContent?.split(' ')[0]`);
       const clickPack=p=>evaluate(catalogSid,`document.querySelector(${JSON.stringify(packButton(p))}).click()`);
       const waitPack=async(p,label,why)=>waitFor(async()=>await buttonText(p)===label&&await evaluate(catalogSid,"!document.getElementById('reload').disabled"),why,600);
       try{await waitFor(()=>evaluate(catalogSid,"[...document.querySelectorAll('#results .platform-mark')].length===17 && [...document.querySelectorAll('#results .platform-mark')].every(e=>e.tagName==='IMG'&&e.complete&&e.naturalWidth>0&&e.src.startsWith(chrome.runtime.getURL('icons/platform-logos/')))"),'all 17 bundled official platform logos loaded',150);}catch(e){console.error("Official catalog/logo state:",await evaluate(catalogSid,"({status:document.getElementById('status').textContent,cardCount:document.querySelectorAll('.platform-card').length,logos:[...document.querySelectorAll('.platform-mark')].map(x=>({src:x.src,complete:x.complete,width:x.naturalWidth}))})"));throw e}
@@ -461,16 +461,39 @@ actions:
       fs.writeFileSync(path.join(custom,'manifest.yaml'),localManifest);
       await evaluate(catalogSid,"document.getElementById('reload').click()");
       await waitFor(()=>evaluate(catalogSid,"!document.getElementById('reload').disabled"),'full local coverage refresh',250);
-      await clickPack('youtube');await waitPack('youtube','Installed','remove downloaded source, preserve all local actions');
-      await tag('Official');assert.equal(await buttonText('youtube'),'Installed');
-      assert.equal(await evaluate(catalogSid,`document.querySelector(${JSON.stringify(packButton('youtube'))}).tagName`),'SPAN');
+      await clickPack('youtube');
+      const localRemove="[data-registry=Local][data-pack-platform=youtube]";
+      await waitFor(()=>evaluate(catalogSid,`!document.getElementById('reload').disabled && !document.querySelector(${JSON.stringify(packButton('youtube'))}) && !!document.querySelector(${JSON.stringify(localRemove)})`),'full local coverage; remove only downloaded source',600);
+      await tag('Official');assert.equal(await buttonText('youtube'),undefined);
+      assert.equal(await evaluate(catalogSid,`document.querySelector(${JSON.stringify(localRemove)}).textContent`),'Remove');
       assert.equal(await evaluate(catalogSid,"document.querySelector('[data-platform=youtube] .platform-heading p').textContent"),officialNames.length+' actions');
       assert.equal(fs.readFileSync(path.join(custom,'manifest.yaml'),'utf8'),localManifest);
       assert.equal((await runInspect()).result.value.source,'local-override');
-      await tag('');await search('youtube');assert.equal(await buttonText('youtube'),'Installed');await search('');
-      console.log('LOCAL COVERAGE PASS: complete local Actions show Installed, partial coverage offers Install, downloaded pack removal leaves local execution intact.');
+      await tag('');await search('youtube');assert.equal(await buttonText('youtube'),undefined);await search('');
+      await evaluate(catalogSid,`window.confirm=()=>false;document.querySelector(${JSON.stringify(localRemove)}).click()`);
+      assert.ok(fs.existsSync(custom),'cancel preserves local folder');
+      await evaluate(catalogSid,`window.confirm=()=>true;document.querySelector(${JSON.stringify(localRemove)}).click()`);
+      await waitPack('youtube','Install','delete only local fixture folder');
+      assert.equal(fs.existsSync(custom),false);assert.ok(fs.existsSync(installedManifest));
+      assert.equal(await buttonText('capcut'),'Remove');
+      console.log('LOCAL COVERAGE PASS: explicit local removal deletes only its fixture folder, leaves Official cache and other platforms intact.');
       console.log('OFFICIAL GITHUB PASS: actual download, read-only browser execution, local override, remove and verified reinstall.');
     }else console.log('LOCAL-ONLY REGRESSION: official download not tested.');
+    await tag('Local');
+    await evaluate(catalogSid,"window.confirm=()=>false;document.querySelector('[data-registry=Local][data-pack-platform=e2e-platform]').click()");
+    assert.ok(fs.existsSync(mockPlatform));
+    // The actual fixture is needed for later keep-alive tests; use a separate
+    // temporary platform to exercise permanent deletion through the UI.
+    const deleteFixture=path.join(mockPlatforms,'delete-fixture');
+    fs.mkdirSync(path.join(deleteFixture,'actions'),{recursive:true});
+    fs.writeFileSync(path.join(deleteFixture,'manifest.yaml'),'platform: delete-fixture\nactions:\n  inspect: actions/inspect.mjs\n');
+    fs.writeFileSync(path.join(deleteFixture,'actions','inspect.mjs'),'export default async()=>true');
+    await evaluate(catalogSid,"document.getElementById('reload').click()");
+    await waitFor(()=>evaluate(catalogSid,"!document.getElementById('reload').disabled && !!document.querySelector('[data-registry=Local][data-pack-platform=delete-fixture]')"),'local removal fixture visible',250);
+    await evaluate(catalogSid,"window.confirm=()=>true;document.querySelector('[data-registry=Local][data-pack-platform=delete-fixture]').click()");
+    await waitFor(()=>evaluate(catalogSid,"!document.getElementById('reload').disabled && !document.querySelector('[data-platform=delete-fixture]')"),'local fixture removed',400);
+    assert.equal(fs.existsSync(deleteFixture),false);assert.ok(fs.existsSync(mockPlatform));
+    console.log('LOCAL REMOVE PASS: confirmation cancels deletion; confirmed removal deletes only selected local folder.');
     assert.equal(await tag('Public'),'true');assert.equal(await tag(''),'true');
     await evaluate(catalogSid,"for(const d of document.querySelectorAll('.platform-card details'))d.open=false");
     if(dir){const image=await cdp('Page.captureScreenshot',{format:'png'},catalogSid);fs.writeFileSync(path.join(dir,'marketplace-platform-cards.png'),Buffer.from(image.data,'base64'));}

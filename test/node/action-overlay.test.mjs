@@ -8,7 +8,7 @@ import {createHash} from 'node:crypto';
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'wh-overlay-'));
 process.env.WEBHELM_PLATFORM_DIR=path.join(root,'local');
 process.env.WEBHELM_PACKS_HOME=path.join(root,'official');
-const {resolveAction,resolveAutomaticAction,invokePlatformAction,listActionCatalog,platformManifest,platformHeartbeatManifest,platformQueueFiles}=await import('../../runtime/platforms.mjs');
+const {resolveAction,resolveAutomaticAction,invokePlatformAction,listActionCatalog,platformManifest,platformHeartbeatManifest,platformQueueFiles,removeLocalPlatform,localPlatformCatalog}=await import('../../runtime/platforms.mjs');
 const {installPublicPack,removePublicPack,installedPublicCatalog,listPublicCatalog,publicPackSources,defaultPublicRoot}=await import('../../runtime/public-packs.mjs');
 const local=process.env.WEBHELM_PLATFORM_DIR,official=process.env.WEBHELM_PACKS_HOME;
 function put(base,platform,actions,extra=''){
@@ -32,6 +32,8 @@ function npmFixture(version,actions,extra='',overrides={}){
  const manifest={name:'@fixture/webhelm-test',version,keywords:['webhelm-actions'],webhelm:{platforms:['fixture'],tags:['community']},files:['platforms'],scripts:{prepack:'node -e "throw Error(123)"'},...overrides};
  fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify(manifest));
  put(path.join(dir,'platforms'),'fixture',actions,extra);
+ for(const platform of manifest.webhelm.platforms.filter(p=>p!=='fixture'))
+   put(path.join(dir,'platforms'),platform,{read:{value:platform}});
  const info=JSON.parse(execFileSync('npm',['pack','--ignore-scripts','--json'],{cwd:dir,encoding:'utf8'}))[0];
  const data=fs.readFileSync(path.join(dir,info.filename)),url='https://registry.npmjs.org/@fixture/webhelm-test/-/fixture-'+version+'.tgz';
  const meta={...manifest,dist:{tarball:url,integrity:'sha512-'+createHash('sha512').update(data).digest('base64')}};
@@ -54,7 +56,7 @@ test('official/public/local overlay, conflicts, updates, deletion fallback, publ
  assert.equal(await run('base'),'base-v2');assert.equal(await run('shared'),'local');
  put(local,'fixture',{custom:{value:'custom'}});
  assert.equal(await run('shared'),'official-v2');assert.equal(resolveAction('fixture','shared').credits,7);
- const fixture=npmFixture('1.0.0',{shared:{value:'public'},community:{value:'community'}});
+ const fixture=npmFixture('1.0.0',{shared:{value:'public'},community:{value:'community'}},'',{webhelm:{platforms:['fixture','second'],tags:['community']}});
  const catalog=await listPublicCatalog({fetch:fixture.fetch});
  assert.equal(catalog.packs[0].slug,fixture.meta.name);assert.equal(catalog.packs[0].installedVersion,null);
  await installPublicPack(fixture.meta.name,'1.0.0',{fetch:fixture.fetch});
@@ -69,6 +71,15 @@ test('official/public/local overlay, conflicts, updates, deletion fallback, publ
  put(local,'fixture',{shared:{value:'override'},custom:{value:'custom'}});
  assert.equal(await run('shared'),'override');
  assert.equal(resolveAction('fixture','shared').source,'Override');
+ // Public selection is independent of Local and Official.
+ assert.equal(removePublicPack(fixture.meta.name,{platform:'fixture'}).removed,true);
+ assert.deepEqual(publicPackSources()[0].enabledPlatforms,['second']);
+ assert.equal(resolveAction('second','read').source,'Public');
+ assert.throws(()=>resolveAction('fixture','community'),/unknown action/);
+ assert.equal(await run('shared'),'override');
+ await installPublicPack(fixture.meta.name,'1.0.0',{platform:'fixture',fetch:fixture.fetch});
+ assert.deepEqual(publicPackSources()[0].enabledPlatforms,['fixture','second']);
+ assert.equal(await run('community'),'community');
  const next=npmFixture('2.0.0',{shared:{value:'public-v2'},community:{value:'community-v2'}});
  assert.equal((await listPublicCatalog({fetch:next.fetch})).packs[0].update,true);
  await installPublicPack(next.meta.name,'2.0.0',{fetch:next.fetch});
@@ -93,4 +104,17 @@ test('official/public/local overlay, conflicts, updates, deletion fallback, publ
  packDir('official-two','1.0.0',{base:{value:'duplicate'}});
  assert.throws(()=>resolveAction('fixture','base'),/conflicting downloaded action/);
  assert.equal(await run('shared'),'override');
+ // Local deletion only removes the named real directory.
+ const extra=put(local,'delete-me',{test:{value:'fixture'}});
+ const untouched=put(local,'untouched',{test:{value:'untouched'}});
+ fs.symlinkSync(untouched,path.join(extra,'external-link'));
+ fs.symlinkSync(untouched,path.join(local,'bad-link'));
+ assert.throws(()=>removeLocalPlatform('bad-link'),/regular local platform/);
+ assert.throws(()=>removeLocalPlatform('../untouched'),/invalid platform/);
+ assert.ok(localPlatformCatalog().some(p=>p.slug==='delete-me'));
+ assert.deepEqual(removeLocalPlatform('delete-me'),{platform:'delete-me',removed:true});
+ assert.equal(fs.existsSync(extra),false);assert.ok(fs.existsSync(untouched));
+ assert.equal(removeLocalPlatform('delete-me').removed,false);
+ assert.equal(await run('shared'),'override');
+ assert.ok(fs.existsSync(path.join(localDir,'manifest.yaml')));
 });

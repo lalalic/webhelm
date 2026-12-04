@@ -7,7 +7,7 @@ import os from 'node:os';
 import vm from 'node:vm';
 import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { invokePlatformAction, listActionCatalog, resolveAction, resolveAutomaticAction, validateConfig } from './platforms.mjs';
+import { invokePlatformAction, listActionCatalog, resolveAction, resolveAutomaticAction, validateConfig, localPlatformCatalog, removeLocalPlatform } from './platforms.mjs';
 import {localCredits,actionSucceeded} from './local-credits.mjs';
 import {installationStats,STATS_INTERVAL_MS} from './installation-stats.mjs';
 import {listRegistryCatalog,installMarketplacePack,installOfficialPlatform,removeRegistryPack,installedRegistryCatalog} from './registry-packs.mjs';
@@ -1067,7 +1067,7 @@ async function pollExtensionControl() {
       } else if (action === 'actions-catalog') {
         const local=listActionCatalog();
         const results=await Promise.allSettled([listRegistryCatalog(),listPublicCatalog()]);
-        const packs=[],registryErrors=[];
+        const packs=localPlatformCatalog(),registryErrors=[];
         for(const [index,result] of results.entries()){
           const registry=index===0?'Official':'Public';
           if(result.status==='fulfilled'){packs.push(...result.value.packs.map(p=>({...p,registry})));registryErrors.push(...result.value.errors.map(e=>({...e,error:registry+': '+e.error})))}
@@ -1078,7 +1078,14 @@ async function pollExtensionControl() {
         }
         response={ok:true,data:{...local,packs,registryErrors}};
       } else if(action==='pack-install'){
-        if(pendingAction.registry==='Public')response={ok:true,data:await installPublicPack(pendingAction.slug,pendingAction.version)};
+        if(pendingAction.registry==='Public'){
+          if(sessions.size||pendingSessionStarts||pendingLeaseTabIds.size||queueRegistry?.activeCount()||queueRegistry?.list().items.length)throw Error('Finish active Sessions and queued work before installing Actions');
+          actionsActivating=true;queueRegistry?.setPaused(true);
+          try{
+            response={ok:true,data:await installPublicPack(pendingAction.slug,pendingAction.version,{platform:pendingAction.platform})};
+            await queueRegistry?.refresh();
+          }finally{actionsActivating=false;if(!shuttingDown&&!upgradePending&&process.env.WEBHELM_QUEUE_PAUSED!=='1')queueRegistry?.setPaused(false)}
+        }
         else if(pendingAction.registry==='Official'){
           if(pendingAction.platform){
             if(sessions.size||pendingSessionStarts||pendingLeaseTabIds.size||queueRegistry?.activeCount()||queueRegistry?.list().items.length)throw Error('Finish active Sessions and queued work before installing Actions');
@@ -1091,12 +1098,12 @@ async function pollExtensionControl() {
         }
         else throw Error('Unknown registry');
       } else if(action==='pack-remove'){
-        // Keep version files for verified reinstallation. Never touch local
-        // overrides or deactivate a pack during a Session or queued work.
+        // Downloaded removal preserves cached files. Only explicit Local removal
+        // deletes its own directory. Never mutate during active work.
         if(sessions.size||pendingSessionStarts||pendingLeaseTabIds.size||queueRegistry?.activeCount()||queueRegistry?.list().items.length)throw Error('Finish active Sessions and queued work before removing Actions');
         actionsActivating=true;queueRegistry?.setPaused(true);
         try{
-          const data=pendingAction.registry==='Official'?removeRegistryPack(pendingAction.slug,{platform:pendingAction.platform}):pendingAction.registry==='Public'?removePublicPack(pendingAction.slug):null;
+          const data=pendingAction.registry==='Official'?removeRegistryPack(pendingAction.slug,{platform:pendingAction.platform}):pendingAction.registry==='Public'?removePublicPack(pendingAction.slug,{platform:pendingAction.platform}):pendingAction.registry==='Local'&&pendingAction.slug===pendingAction.platform?removeLocalPlatform(pendingAction.platform):null;
           if(!data)throw Error('Unknown registry');
           await queueRegistry?.refresh();
           response={ok:true,data};

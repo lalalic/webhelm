@@ -17,6 +17,24 @@ function namePart(name) {
 }
 
 const dirs=base=>fs.existsSync(base)?fs.readdirSync(base,{withFileTypes:true}).filter(i=>i.isDirectory()&&/^[a-z0-9][a-z0-9-]*$/i.test(i.name)).map(i=>i.name).sort():[];
+// Local removal is explicit and destructive. Never follow a platform symlink,
+// delete a parent folder, or change any downloaded pack or Git history.
+export function localPlatformCatalog(root=PLATFORMS){
+ return dirs(root).filter(platform=>fs.existsSync(path.join(root,platform,'manifest.yaml'))).map(platform=>({
+   slug:platform,title:platform,registry:'Local',version:'local',installedVersion:'local',
+   platforms:[platform],tags:[],description:'Local Actions checkout'
+ }));
+}
+export function removeLocalPlatform(platform,root=PLATFORMS){
+ namePart(platform);
+ const base=fs.realpathSync(root),target=path.join(base,platform);
+ if(!fs.existsSync(target))return {platform,removed:false};
+ if(!fs.lstatSync(target).isDirectory()||fs.realpathSync(target)!==target||
+    !fs.lstatSync(path.join(target,'manifest.yaml')).isFile())
+   throw Error('Not a regular local platform directory');
+ fs.rmSync(target,{recursive:true});
+ return {platform,removed:true};
+}
 export function platformSources(root=PLATFORMS,registry=(root===PLATFORMS&&(!process.env.WEBHELM_PLATFORM_DIR||process.env.WEBHELM_PACKS_HOME))?defaultRoot():null){
   const map=new Map();
   function add(base,kind,pack,selection=null){
@@ -30,7 +48,7 @@ export function platformSources(root=PLATFORMS,registry=(root===PLATFORMS&&(!pro
     }
   }
   if(registry)for(const pack of dirs(registry))add(path.join(registry,pack,'current','platforms'),'Official',pack,pack===OFFICIAL_SLUG?officialPlatformSelection(registry):null);
-  if(registry)for(const pack of publicPackSources(registry===defaultRoot()?defaultPublicRoot():registry+'-public'))add(path.join(pack.dir,'platforms'),'Public',pack.slug);
+  if(registry)for(const pack of publicPackSources(registry===defaultRoot()?defaultPublicRoot():registry+'-public'))add(path.join(pack.dir,'platforms'),'Public',pack.slug,new Set(pack.enabledPlatforms));
   add(root,'Local',null);
   return map;
 }

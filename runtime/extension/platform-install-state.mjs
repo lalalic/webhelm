@@ -1,9 +1,8 @@
 // Resolve availability from the full catalog, not the currently filtered
-// card. Local coverage is not a downloaded-pack installation and is never
-// removable through the marketplace. Only compare canonical action names;
+// card. Local coverage is not a downloaded-pack installation. Only compare canonical action names;
 // a local override need not be identical to the official implementation.
 export function platformInstallState(pack,platform,items){
- const downloaded=pack.registry==="Official"&&Array.isArray(pack.enabledPlatforms)
+ const downloaded=Array.isArray(pack.enabledPlatforms)
    ?pack.enabledPlatforms.includes(platform):!!pack.installedVersion;
  if(downloaded)return "downloaded";
  if(pack.registry!=="Official")return "available";

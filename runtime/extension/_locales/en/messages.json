@@ -808,7 +808,7 @@
     "message": "Local Actions available"
   },
   "local_install_hint": {
-    "message": "Local Actions are managed in your local checkout and are not removed by Advance."
+    "message": "Local Actions are present in your checkout; this Official pack is not enabled."
   },
   "install_missing": {
     "message": "Install missing Actions"
@@ -827,5 +827,13 @@
   },
   "copy_help_command": {
     "message": "Copy help"
+  },
+  "confirm_remove_local": {
+    "message": "Permanently delete the local platform folder for $PLATFORM$, including uncommitted files? Downloaded Actions will remain.",
+    "placeholders": {
+      "platform": {
+        "content": "$1"
+      }
+    }
   }
 }

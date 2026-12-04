@@ -150,7 +150,7 @@ function render(){
   }
   const actual=items.filter(a=>a.platform===platform),count=actual.filter(a=>!a.blocked).length;
   const allOffers=packs.filter(p=>p.platforms.includes(platform));
-  const hasLocal=actual.some(a=>!a.blocked&&(a.source==="Local"||a.source==="Override"));
+  const hasLocal=allOffers.some(p=>p.registry==="Local")||actual.some(a=>!a.blocked&&(a.source==="Local"||a.source==="Override"));
   const hasOfficial=allOffers.some(p=>p.registry==="Official")||actual.some(a=>!a.blocked&&a.source==="Official");
   const hasPublic=allOffers.some(p=>p.registry==="Public")||actual.some(a=>!a.blocked&&a.source==="Public");
   const heading=node("div",undefined,"platform-heading");heading.append(node("h2",name));
@@ -171,27 +171,28 @@ function render(){
    const state=platformInstallState(p,platform,items),installed=state==="downloaded";
    const version=installed?(p.installedVersion||p.version):p.version;
    const row=node("div",undefined,"pack-row");
-   const hint=sourceLabel(p.registry)+" · "+p.title+" · "+(p.registry==="Official"?version.slice(0,8):"v"+version);
+   const hint=sourceLabel(p.registry)+" · "+p.title+(p.registry==="Local"?"":" · "+(p.registry==="Official"?version.slice(0,8):"v"+version));
    row.title=hint;
    if(state==="local"||state==="local-unknown"){
+    if(allOffers.some(p=>p.registry==="Local"))continue;
     const status=node("span",t("installed","Installed"),"local-install-status");
     status.dataset.pack=p.slug;status.dataset.registry=p.registry;status.dataset.packPlatform=platform;status.dataset.installState=state;
-    status.title=t("local_install_hint","Local Actions are managed in your local checkout and are not removed by Advance.");
+    status.title=t("local_install_hint","Local Actions are present in your checkout; this Official pack is not enabled.");
     row.append(status);controls.append(row);continue;
    }
    const button=node("button",installed?t("remove_pack","Remove"):t("install","Install"));
    button.title=(state==="partial"?t("install_missing","Install missing Actions"):button.textContent)+" · "+hint;
    button.setAttribute("aria-label",button.title);
-   if(allOffers.length>1)button.textContent+=" "+(p.registry==="Official"?sourceLabel("Official"):p.title);
+   if(allOffers.filter(o=>!["local","local-unknown"].includes(platformInstallState(o,platform,items))).length>1)button.textContent+=" "+(p.registry==="Public"?p.title:sourceLabel(p.registry));
    button.dataset.installState=state;
    button.dataset.pack=p.slug;button.dataset.registry=p.registry;button.dataset.packPlatform=platform;button.disabled=busy||!catalogFresh;
    if(installed)button.classList.add("remove-pack");
    button.onclick=()=>{
-    if(installed&&!confirm(p.registry==="Official"?t("confirm_remove_platform","Remove downloaded Actions for $1? Local custom Actions will remain.",name):t("confirm_remove_pack","Remove $1 and all its downloaded platforms? Local custom Actions will remain.",p.title)))return;
+    if(installed&&!confirm(p.registry==="Local"?t("confirm_remove_local","Permanently delete the local platform folder for $1, including uncommitted files? Downloaded Actions will remain.",name):t("confirm_remove_platform","Remove downloaded Actions for $1? Local custom Actions will remain.",name)))return;
     if(!installed&&p.registry==="Public"&&!confirm(t("confirm_third_party","Install third-party npm code $1? Actions run with local Runtime permissions. Only install packages you trust.",p.slug)))return;
     return work(async()=>{
      catalogFresh=false;cacheShown=catalogLoaded;
-     await request(installed?"pack-remove":"pack-install",{slug:p.slug,version:p.version,registry:p.registry,...(p.registry==="Official"?{platform}:{})});
+     await request(installed?"pack-remove":"pack-install",{slug:p.slug,version:p.version,registry:p.registry,platform});
      await refresh();
     },installed?t("removing_pack","Removing $1…",p.slug):t("downloading","Verifying and downloading $1…",p.slug));
    };
