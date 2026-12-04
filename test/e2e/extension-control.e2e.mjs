@@ -165,6 +165,57 @@ try {
   await waitFor(async()=>fs.existsSync(env.WEBHELM_SOCKET) && (await request({op:'ping'})).ok, 'daemon');
   const first=await Promise.race([request({op:'start'}),sleep(15000).then(()=>{throw Error('Isolated daemon Session did not start');})]);
   assert.equal(first.workspace,'WebHelm');
+  if(process.env.WEBHELM_SPONSOR_ONLY==='1'){
+    const sid=await attach(first.target_id);
+    let hits=0,mode='active',expiry=Date.now()+60000;
+    const sponsorUrl='https://webhelm.qili2.com/api/v1/sponsors/idle';
+    const onPause=async event=>{
+      const msg=JSON.parse(event.data);
+      if(msg.method!=='Fetch.requestPaused'||msg.sessionId!==sid)return;
+      const {requestId,request}=msg.params;
+      if(request.url!==sponsorUrl)return cdp('Fetch.continueRequest',{requestId},sid);
+      hits++;
+      assert.ok(!Object.keys(request.headers).some(k=>['cookie','authorization','referer'].includes(k.toLowerCase())),'no sensitive sponsor request headers');
+      const body=mode==='offline'?{}:{sponsor:{title:'Synthetic idle sponsor',body:'Isolated Chrome fixture',imageUrl:'https://webhelm.qili2.com/sponsor.svg',destinationUrl:'https://example.invalid/',endsAt:new Date(mode==='expired'?Date.now()-1000:expiry).toISOString()}};
+      await cdp('Fetch.fulfillRequest',{requestId,responseCode:mode==='offline'?503:200,responseHeaders:[{name:'Content-Type',value:'application/json'},{name:'Access-Control-Allow-Origin',value:'*'}],body:Buffer.from(JSON.stringify(body)).toString('base64')},sid);
+    };
+    let interceptionError;
+    const listener=e=>onPause(e).catch(err=>{interceptionError=err});
+    ws.addEventListener('message',listener);
+    await cdp('Fetch.enable',{patterns:[{urlPattern:sponsorUrl}]},sid);
+    const stopped=await request({op:'stop',session_id:first.session_id});
+    assert.equal(stopped.returned_to_idle,true);
+    await cdp('Target.activateTarget',{targetId:first.target_id});
+    await waitFor(()=>evaluate(sid,"document.title==='WebHelm · Idle' && !document.getElementById('sponsor-card')?.hidden"),'visible sponsor',40);
+    assert.equal(await evaluate(sid,"document.getElementById('sponsor-title').textContent"),'Synthetic idle sponsor');
+    await evaluate(sid,"document.getElementById('sponsor-opt-out').click()");
+    assert.equal(await evaluate(sid,"document.getElementById('sponsor-card').hidden && !document.getElementById('sponsor-image').hasAttribute('src')"),true);
+    const optedHits=hits;
+    await cdp('Page.reload',{},sid);
+    await waitFor(()=>evaluate(sid,"document.getElementById('sponsor-opt-out')?.checked"),'persistent opt out',40);
+    await sleep(400);assert.equal(hits,optedHits);
+    mode='expired';
+    await evaluate(sid,"document.getElementById('sponsor-opt-out').click()");
+    await waitFor(()=>hits>optedHits,'expired sponsor request',40);
+    await sleep(300);assert.equal(await evaluate(sid,"document.getElementById('sponsor-card').hidden"),true);
+    mode='active';expiry=Date.now()+2400;
+    await cdp('Page.reload',{},sid);
+    await waitFor(()=>evaluate(sid,"!document.getElementById('sponsor-card')?.hidden"),'fresh expiring sponsor',20);
+    await waitFor(()=>evaluate(sid,"document.getElementById('sponsor-card')?.hidden===true"),'automatic expiration',40);
+    mode='offline';const prior=hits;
+    await cdp('Page.reload',{},sid);
+    await waitFor(()=>hits>prior,'offline response',40);
+    assert.equal(await evaluate(sid,"document.getElementById('sponsor-card').hidden"),true);
+    await cdp('Fetch.disable',{},sid);ws.removeEventListener('message',listener);
+    if(interceptionError)throw interceptionError;
+    const lease=await request({op:'start'});
+    const leasedSid=await attach(lease.target_id);
+    const state=await evaluate(leasedSid,"({title:document.title,visible:!!document.getElementById('sponsor-card')&&!document.getElementById('sponsor-card').hidden})");
+    assert.equal(state.visible,false);
+    await request({op:'stop',session_id:lease.session_id});
+    console.log('SPONSOR/LEASE PASS: isolated Chrome active, opt-out persisted, expiry, offline, credential-free fetch, real daemon lease and release; synthetic response only; hits='+hits);
+  }else{
+
   const helperProof=await request({op:'exec',session_id:first.session_id,
     code:"console.log(typeof cdp, typeof helpers.cdp, !!(await layout_diagnostics()).cssLayoutViewport, await policy_test())"});
   assert.equal(helperProof.ok,true,JSON.stringify(helperProof));
@@ -548,6 +599,7 @@ try {
   await request({op:'stop',session_id:appOwned.session_id});
   console.log('CLI SCOPE PASS: CLI stop --all stops WebHelm, leaves app-owned Custom intact');
   console.log('E2E PASS');
+  }
 } finally {
   ws?.close();
   if(daemon){daemon.kill('SIGTERM');await sleep(350);if(daemon.exitCode===null)daemon.kill('SIGKILL');}

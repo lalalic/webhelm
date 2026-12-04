@@ -29,31 +29,56 @@ if (role === "idle" && workspace) {
   };
   const setting = document.getElementById("sponsor-setting");
   const control = document.getElementById("sponsor-opt-out");
-  if (setting && control) {
-  setting.hidden = false;
-  control.checked = sponsorOptedOut();
-  control.onchange = () => {
-    try { localStorage.setItem("webhelm.adsOptOut", control.checked ? "1" : "0"); }
-    catch { control.checked = true; }
-    if (control.checked) document.getElementById("sponsor-card").hidden = true;
-    else loadSponsor().catch(() => {});
-  };
-  async function loadSponsor() {
-    if (sponsorOptedOut() || document.visibilityState === "hidden" || typeof fetch !== "function") return;
-    const response = await fetch("https://webhelm.qili2.com/api/v1/sponsors/idle", { credentials: "omit", referrerPolicy:"no-referrer", signal:AbortSignal.timeout(5000) });
-    if (!response.ok) return;
-    const { sponsor } = await response.json();
-    if (sponsorOptedOut() || document.visibilityState === "hidden") return;
-    if (!sponsor?.imageUrl?.startsWith("https://webhelm.qili2.com/") || !sponsor.destinationUrl?.startsWith("https://")) return;
-    if (sponsor.endsAt && Date.parse(sponsor.endsAt)<=Date.now()) return;
-    setText("sponsor-title", sponsor.title);
-    setText("sponsor-body", sponsor.body);
-    document.getElementById("sponsor-image").src = sponsor.imageUrl;
-    document.getElementById("sponsor-link").href = sponsor.destinationUrl;
-    document.getElementById("sponsor-card").hidden = false;
-  }
-  document.addEventListener?.("visibilitychange",()=>{if(document.visibilityState==="hidden")document.getElementById("sponsor-card").hidden=true;else loadSponsor().catch(()=>{});});
-  loadSponsor().catch(() => {});
+  const card=document.getElementById("sponsor-card");
+  const image=document.getElementById("sponsor-image");
+  const link=document.getElementById("sponsor-link");
+  if (setting && control && card && image && link) {
+    let generation=0, timer, controller;
+    function hideSponsor(){
+      generation++;
+      controller?.abort();
+      if(timer)clearTimeout(timer);
+      card.hidden=true;
+      image.removeAttribute?.("src");
+      link.removeAttribute?.("href");
+    }
+    setting.hidden = false;
+    control.checked = sponsorOptedOut();
+    control.onchange = () => {
+      try { localStorage.setItem("webhelm.adsOptOut", control.checked ? "1" : "0"); }
+      catch { control.checked = true; }
+      if (control.checked) hideSponsor();
+      else loadSponsor().catch(() => {});
+    };
+    async function loadSponsor() {
+      hideSponsor();
+      if (sponsorOptedOut() || document.visibilityState !== "visible" || typeof fetch !== "function") return;
+      const request=generation;
+      controller=new AbortController();
+      const activeController=controller;
+      const timeout=setTimeout(()=>activeController.abort(),5000);
+      try {
+        const response = await fetch("https://webhelm.qili2.com/api/v1/sponsors/idle", { credentials: "omit", referrerPolicy:"no-referrer", cache:"no-store", signal:activeController.signal });
+        if (response.status!==200) return;
+        const { sponsor } = await response.json();
+        if (request!==generation || sponsorOptedOut() || document.visibilityState !== "visible") return;
+        const expires=Date.parse(sponsor?.endsAt);
+        if (!Number.isFinite(expires) || expires<=Date.now()) return;
+        const creative=new URL(sponsor.imageUrl),destination=new URL(sponsor.destinationUrl);
+        if(creative.origin!=="https://webhelm.qili2.com"||creative.username||creative.password||creative.search||creative.hash||destination.protocol!=="https:"||destination.username||destination.password)return;
+        setText("sponsor-title", sponsor.title);
+        setText("sponsor-body", sponsor.body);
+        image.referrerPolicy="no-referrer";
+        image.src = creative.href;
+        link.href = destination.href;
+        card.hidden = false;
+        timer=setTimeout(hideSponsor,Math.min(expires-Date.now(),2147483647));
+      } finally {clearTimeout(timeout)}
+    }
+    document.addEventListener?.("visibilitychange",()=>loadSponsor().catch(()=>{}));
+    globalThis.addEventListener?.("pagehide",hideSponsor);
+    globalThis.addEventListener?.("storage",()=>{control.checked=sponsorOptedOut();loadSponsor().catch(()=>{})});
+    loadSponsor().catch(() => {});
   }
 } else if (role === "lease" && validTabId && workspace) {
   setText("status-label", "Reserved for a task");
