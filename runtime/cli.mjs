@@ -5,12 +5,13 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { ensureDaemon, request, SOCKET } from './node-daemon.mjs';
-import { PLATFORMS, listPlatforms, platformProfile, actionPath, validateConfig, queueForAction } from './platforms.mjs';
+import { PLATFORMS, listPlatforms, platformProfile, actionPath, resolveAction, validateConfig, queueForAction } from './platforms.mjs';
 import { ACTIONS_DIR, ensureActions, syncActions, publishActions } from './actions-repo.mjs';
 import { activateRuntime, currentRuntimePath, installLoginGuard, installRuntimeUpdate, migrateLegacyRuntimeCli, stageRuntimeForLoginGuard } from './login-guard.mjs';
 import { upgradeRuntime } from './auto-update.mjs';
 import { cliHelp } from './cli-help.mjs';
 import { installRegistryPack, rollbackRegistryPack } from './registry-packs.mjs';
+import { installPublicPack } from './public-packs.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const CLI_WORKSPACE = 'WebHelm';
@@ -34,13 +35,13 @@ async function runPlatform(args) {
   const platform = args[2], action = args[3];
   if (!platform || !action) throw Error('platform run requires PLATFORM ACTION');
   await ensureActions();
-  actionPath(platform, action);
+  const resolved=resolveAction(platform,action);
   const config = loadConfig(args);
   if (arg(args,'--mode') !== undefined) throw Error('--mode has been removed; use --session-id for direct execution or omit for a registered Queue');
   const sid = arg(args, '--session-id');
   if (sid) await requireCliSession(sid);
   const auto = has(args, '--auto-session');
-  validateConfig(platform, action, config);
+  validateConfig(platform, action, config,resolved.profile);
   if (sid && auto) throw Error('--session-id and --auto-session are mutually exclusive');
   const registeredQueue=await queueForAction(platform,action);
   if (registeredQueue && !sid && !auto) {
@@ -96,6 +97,7 @@ async function main(args = process.argv.slice(2)) {
     const base=arg(args,'--base')||process.env.WEBHELM_PACK_REGISTRY_URL;
     const slug = args[2], version = args[3];
     if (!slug || !version) throw Error('pack install/rollback requires SLUG VERSION');
+    if(command==='install-public')return emit(await installPublicPack(slug,version));
     if (command === 'rollback') return emit(rollbackRegistryPack(slug, version,{runtime,base:arg(args,'--base')||process.env.WEBHELM_PACK_REGISTRY_URL}));
     if (command === 'install') {
       return emit(await installRegistryPack(slug, version, {runtime, base}));

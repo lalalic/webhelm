@@ -1,4 +1,4 @@
-import {listPlatforms, platformManifest, actionPath} from './platforms.mjs';
+import {listPlatforms, platformHeartbeatManifest, actionPath} from './platforms.mjs';
 
 const MAX_INTERVAL_MINUTES = 24 * 60;
 const MIN_INTERVAL_MINUTES = 5;
@@ -11,7 +11,7 @@ function matchingOrigin(pattern, origin) {
 // A platform opts in through a manifest keep_alive declaration. There is NO
 // generic web request or URL ping: only its own read-only Action can decide
 // whether a login is alive, expired, or unknown.
-export function resolveSiteHeartbeat(site, names=listPlatforms, manifestFor=platformManifest, actionFor=actionPath) {
+export function resolveSiteHeartbeat(site, names=listPlatforms, manifestFor=platformHeartbeatManifest, actionFor=actionPath) {
   let origin;
   try {
     const url = new URL(site?.url);

@@ -1,7 +1,7 @@
 import {createHash, createPublicKey, verify} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {gunzipSync} from 'node:zlib';
-import {existsSync, mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -54,7 +54,7 @@ function verifyArchive(archive, manifest) {
 }
 
 async function download(url, options = {}) {
-  const response = await (options.fetch || fetch)(url, {headers:options.headers, redirect:'error', signal:AbortSignal.timeout(30000)});
+  const response = await (options.fetch || fetch)(url, {headers:options.headers, redirect:'error', signal:options.signal||AbortSignal.timeout(30000)});
   if (!response.ok) throw Error(`pack request failed: ${response.status}`);
   const limit = options.limit || MAX_ARCHIVE;
   const length = Number(response.headers.get('content-length'));
@@ -93,6 +93,7 @@ export async function installRegistryPack(slug, version, options = {}) {
   if (!key) throw Error('trusted pack signing public key required (WEBHELM_PACK_PUBLIC_KEY)');
   const manifest = JSON.parse((await download(`${prefix}/${slug}/versions/${version}/manifest`, {...options, limit:65536})).toString());
   verifyManifest(manifest, key, slug, version, runtime);
+  if(options.requireFree&&manifest.free!==true&&manifest.free!==1)throw Error("pack is not free");
   const archive = await download(`${prefix}/${slug}/versions/${version}/artifact`, {...options});
   const archivePath = verifyArchive(archive, manifest);
   const temporary = `${versionDir}.tmp-${process.pid}`;
@@ -128,6 +129,7 @@ export function rollbackRegistryPack(slug, version, options = {}) {
   const key=trustedKey(options.base || PRODUCTION_REGISTRY,options);
   if(!key)throw Error('trusted pack signing public key required');
   verifyManifest(manifest,key,slug,version,options.runtime || manifest.runtime_min);
+  if(options.requireFree&&manifest.free!==true&&manifest.free!==1)throw Error("pack is not free");
   for(const file of manifest.files){
     const bytes=readFileSync(path.join(target,file.path));
     if(bytes.length!==file.size_bytes||createHash('sha256').update(bytes).digest('hex')!==file.sha256)throw Error('rollback file integrity mismatch');
@@ -138,4 +140,58 @@ export function rollbackRegistryPack(slug, version, options = {}) {
   symlinkSync(target, link);
   renameSync(link, current);
   return {slug, version, path:target};
+}
+
+// The public registry is a discovery service, not a payment service.
+// Derive platform membership from the verified signed manifest, never from
+// an unsigned listing or arbitrary download URL supplied by the UI.
+export function installedPackVersions(root=defaultRoot()){
+  const result=Object.create(null);
+  if(!existsSync(root))return result;
+  for(const d of readdirSync(root,{withFileTypes:true})){
+    if(!d.isDirectory()||!SLUG.test(d.name))continue;
+    try{const m=JSON.parse(readFileSync(path.join(root,d.name,'current','manifest.json'),'utf8'));if(m.slug===d.name&&VERSION.test(m.version))result[d.name]=m.version}catch{}
+  }
+  return result;
+}
+export async function listRegistryCatalog(options={}){
+  const base=(options.base||PRODUCTION_REGISTRY).replace(/\/$/,"");
+  const u=new URL(base);
+  if(u.protocol!=="https:"||u.username||u.password||u.pathname!=="/"||u.search||u.hash)throw Error("pack registry requires a plain HTTPS origin");
+  const key=trustedKey(base,options);if(!key)throw Error("trusted pack signing public key required");
+  const prefix=base+"/api/v1/packs",installed=installedPackVersions(options.root),runtime=options.runtime;
+  const opts={...options,limit:524288,signal:options.signal||AbortSignal.timeout(18000)};
+  const listing=JSON.parse((await download(prefix,opts)).toString());
+  if(!Array.isArray(listing.packs)||listing.packs.length>500)throw Error("invalid registry catalog");
+  const packs=[],errors=[];
+  const rows=listing.packs.filter(p=>p?.free===true&&typeof p.slug==="string"&&SLUG.test(p.slug));
+  let cursor=0;
+  await Promise.all(Array.from({length:Math.min(8,rows.length)},async()=>{
+    while(cursor<rows.length){
+      const {slug}=rows[cursor++];
+      try{
+        const versions=JSON.parse((await download(prefix+"/"+slug+"/versions",opts)).toString()).versions;
+        if(!Array.isArray(versions))throw Error("invalid registry versions");
+        const compatible=versions.filter(v=>VERSION.test(v.version||"")&&VERSION.test(v.runtime?.min||"")&&compare(runtime,v.runtime.min)>=0&&(!v.runtime.max||(VERSION.test(v.runtime.max)&&compare(runtime,v.runtime.max)<=0))).sort((a,b)=>compare(b.version,a.version));
+        if(!compatible.length)continue;
+        const version=compatible[0].version;
+        const m=JSON.parse((await download(prefix+"/"+slug+"/versions/"+version+"/manifest",opts)).toString());
+        verifyManifest(m,key,slug,version,runtime);
+        if(m.free!==true&&m.free!==1)throw Error("pack is not free");
+        const platforms=[...new Set(m.files.map(f=>f.path.match(/^platforms\/([a-z0-9][a-z0-9-]*)\/manifest\.yaml$/)?.[1]).filter(Boolean))];
+        if(!platforms.length)throw Error("pack contains no platform manifests");
+        packs.push({slug,version,installedVersion:installed[slug]||null,update:!!installed[slug]&&compare(version,installed[slug])>0,platforms,title:typeof m.title==="string"?m.title:slug,description:typeof m.description==="string"?m.description:"",tags:Array.isArray(m.tags)?m.tags.filter(t=>typeof t==="string"):[]});
+      }catch(e){errors.push({pack:slug,error:e.message})}
+    }
+  }));
+  return {packs:packs.sort((a,b)=>a.slug.localeCompare(b.slug)),errors};
+}
+export async function installMarketplacePack(slug,version,options={}){
+  if(!SLUG.test(slug)||!VERSION.test(version))throw Error("invalid pack identifier");
+  const root=options.root||defaultRoot(),current=installedPackVersions(root)[slug];
+  if(current===version)return {slug,version,alreadyInstalled:true};
+  if(current&&compare(version,current)<=0)throw Error("Marketplace cannot downgrade a pack");
+  // A previously verified download may be reselected after an explicit rollback.
+  if(existsSync(path.join(root,slug,"versions",version)))return rollbackRegistryPack(slug,version,{...options,requireFree:true});
+  return installRegistryPack(slug,version,{...options,requireFree:true});
 }

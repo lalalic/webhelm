@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 import { ACTIONS_DIR } from './actions-repo.mjs';
 import { defaultRoot } from './registry-packs.mjs';
+import { publicPackSources,defaultPublicRoot } from './public-packs.mjs';
 
 
 export const PLATFORMS = path.resolve(process.env.WEBHELM_PLATFORM_DIR || path.join(ACTIONS_DIR,'platforms'));
@@ -15,40 +16,105 @@ function namePart(name) {
   return name;
 }
 
-export function platformEntries(root=PLATFORMS) {
-  const entries=new Map();
-  const dirs=(base)=>fs.existsSync(base)?fs.readdirSync(base,{withFileTypes:true}).filter(i=>i.isDirectory()&&/^[a-z0-9][a-z0-9-]*$/i.test(i.name)).map(i=>i.name).sort():[];
-  for(const name of dirs(root)) {
-    const dir=path.join(root,name);
-    if(fs.existsSync(path.join(dir,'manifest.yaml')))entries.set(name,dir);
-  }
-  if(root!==PLATFORMS || process.env.WEBHELM_PLATFORM_DIR)return entries;
-  const registry=defaultRoot(), duplicate=new Set();
-  for(const pack of dirs(registry)){
-    const base=path.join(registry,pack,'current','platforms');
-    for(const name of dirs(base)){
-      const dir=path.join(base,name);
-      if(!fs.existsSync(path.join(dir,'manifest.yaml')) || fs.existsSync(path.join(root,name,'manifest.yaml')))continue;
-      if(entries.has(name)){entries.delete(name);duplicate.add(name)}
-      else if(!duplicate.has(name))entries.set(name,dir);
+const dirs=base=>fs.existsSync(base)?fs.readdirSync(base,{withFileTypes:true}).filter(i=>i.isDirectory()&&/^[a-z0-9][a-z0-9-]*$/i.test(i.name)).map(i=>i.name).sort():[];
+export function platformSources(root=PLATFORMS,registry=(root===PLATFORMS&&(!process.env.WEBHELM_PLATFORM_DIR||process.env.WEBHELM_PACKS_HOME))?defaultRoot():null){
+  const map=new Map();
+  function add(base,kind,pack){
+    for(const platform of dirs(base)){
+      const dir=path.join(base,platform);
+      if(!fs.existsSync(path.join(dir,'manifest.yaml')))continue;
+      const source={kind,pack,dir:fs.realpathSync(dir)};
+      if(!map.has(platform))map.set(platform,[]);
+      map.get(platform).push(source);
     }
   }
-  return entries;
+  if(registry)for(const pack of dirs(registry))add(path.join(registry,pack,'current','platforms'),'Official',pack);
+  if(registry)for(const pack of publicPackSources(registry===defaultRoot()?defaultPublicRoot():registry+'-public'))add(path.join(pack.dir,'platforms'),'Public',pack.slug);
+  add(root,'Local',null);
+  return map;
 }
-export function platformDirectory(platform) {
+export function platformEntries(root=PLATFORMS){
+  return new Map([...platformSources(root)].map(([name,sources])=>[name,sources.at(-1).dir]));
+}
+export function platformDirectory(platform){
   const dir=platformEntries().get(namePart(platform));
-  if(!dir)throw Error(`unknown or conflicting platform: ${platform}`);
+  if(!dir)throw Error(`unknown platform: ${platform}`);
   return dir;
 }
-export function listPlatforms() {return [...platformEntries().keys()].sort()}
-export function platformManifest(platform) {
-  const file = path.join(platformDirectory(platform), 'manifest.yaml');
-  if (!fs.existsSync(file)) throw new Error(`unknown platform: ${platform}`);
-  const manifest = parseYaml(fs.readFileSync(file, 'utf8'), { uniqueKeys: true });
-  if (!manifest || typeof manifest !== 'object' || manifest.platform !== platform) {
-    throw new Error(`invalid platform manifest: ${platform}`);
+export function listPlatforms(){return [...platformSources().keys()].sort()}
+function readManifest(platform,source){
+  const m=parseYaml(fs.readFileSync(path.join(source.dir,'manifest.yaml'),'utf8'),{uniqueKeys:true});
+  if(!m||typeof m!=='object'||m.platform!==platform)throw Error(`invalid platform manifest: ${platform}`);
+  return m;
+}
+const canonical=name=>namePart(name.replaceAll('_','-'));
+function overlay(platform,sources){
+  if(!sources?.length)throw Error(`unknown platform: ${platform}`);
+  const manifest=Object.create(null), actions=new Map();
+  for(const source of sources){
+    const m=readManifest(platform,source);
+    // Deterministic metadata: local wins, otherwise first official source.
+    for(const [key,value] of Object.entries(m))if(key!=='actions'&&!(key==='keep_alive'&&source.kind==='Public')&&(source.kind==='Local'||!Object.hasOwn(manifest,key)))manifest[key]=value;
+    const seen=new Set();
+    for(const [name,entry] of Object.entries(m.actions??{})){
+      const key=canonical(name);
+      if(seen.has(key))throw Error(`duplicate action alias: ${platform}/${key}`);
+      seen.add(key);
+      const record={...source,manifest:m,entry,name:key};
+      if(!actions.has(key))actions.set(key,[]);
+      actions.get(key).push(record);
+    }
   }
-  return manifest;
+  manifest.actions=Object.create(null);
+  for(const [name,records] of actions){
+    const selected=records.find(r=>r.kind==='Local')??(records.length===1?records[0]:null);
+    if(selected)manifest.actions[name]=selected.entry;
+  }
+  return {manifest,actions};
+}
+export function platformManifest(platform){return overlay(platform,platformSources().get(namePart(platform))).manifest}
+export function platformHeartbeatManifest(platform){
+  const trusted=(platformSources().get(namePart(platform))??[]).filter(s=>s.kind!=="Public");
+  return trusted.length?overlay(platform,trusted).manifest:{platform};
+}
+export function resolveAction(platform,action,{root=PLATFORMS,registry}={}){
+  const name=canonical(action),sources=platformSources(root,registry).get(namePart(platform));
+  return resolveOverlayAction(platform,name,overlay(platform,sources));
+}
+function resolveOverlayAction(platform,name,o){
+  const records=o.actions.get(name)??[],local=records.find(r=>r.kind==='Local'),official=records.filter(r=>r.kind!=='Local');
+  if(!local&&official.length>1)throw Error(`conflicting downloaded action: ${platform}/${name} (${official.map(r=>r.kind+':'+r.pack).join(', ')})`);
+  const selected=local??official[0];
+  if(!selected)throw Error(`unknown action: ${platform}/${name}`);
+  const {path:relative,credits}=actionDefinition(selected.manifest,name);
+  const file=path.resolve(selected.dir,relative);
+  if(!file.startsWith(selected.dir+path.sep)||!fs.existsSync(file))throw Error(`Node action missing or outside platform: ${platform}/${name}`);
+  const real=fs.realpathSync(file);
+  if(!real.startsWith(selected.dir+path.sep))throw Error(`Node action outside platform: ${platform}/${name}`);
+  return {...selected,file:real,credits,source:local?(official.length?'Override':'Local'):selected.kind,packs:official.map(r=>r.pack),profile:{...o.manifest,...selected.manifest}};
+}
+// Resolve policy files using the same local-first semantics, independently of action files.
+export function platformQueueFiles(root=PLATFORMS){
+  const output=[];
+  for(const [platform,sources] of platformSources(root)){
+    const groups=new Map();
+    for(const source of sources){
+      if(source.kind==='Public')continue;
+      const dir=path.join(source.dir,'queues');
+      if(!fs.existsSync(dir))continue;
+      for(const e of fs.readdirSync(dir,{withFileTypes:true})){
+        if(!e.isFile()||!/^[-a-z0-9]+\.mjs$/.test(e.name))continue;
+        const queue=e.name.slice(0,-4);
+        if(!groups.has(queue))groups.set(queue,[]);
+        groups.get(queue).push({...source,platform,queue,file:path.join(dir,e.name)});
+      }
+    }
+    for(const records of groups.values()){
+      const selected=records.find(r=>r.kind==='Local')??(records.length===1?records[0]:null);
+      if(selected)output.push(selected);
+    }
+  }
+  return output;
 }
 
 export function platformProfile(platform) {
@@ -59,7 +125,7 @@ export function platformProfile(platform) {
 
 export function actionDefinition(manifest, action) {
   const name = namePart(action.replaceAll('_', '-'));
-  const entry = manifest.actions?.[action] ?? manifest.actions?.[name];
+  const entry = manifest.actions?.[action] ?? manifest.actions?.[name] ?? Object.entries(manifest.actions??{}).find(([key])=>canonical(key)===name)?.[1];
   const relative = typeof entry === 'string' ? entry : entry?.path;
   const credits = typeof entry === 'string' ? 0 : (entry?.credits ?? 0);
   if (typeof relative !== 'string' || !/^actions\/[\w-]+\.mjs$/.test(relative))
@@ -68,43 +134,39 @@ export function actionDefinition(manifest, action) {
     throw Error(`invalid credits for ${manifest.platform}/${name}`);
   return {path:relative,credits};
 }
-export function listActionCatalog() {
+export function listActionCatalog(){
   const items=[],errors=[];
   const tags=value=>Array.isArray(value)?value.filter(t=>typeof t==="string"&&t.trim()).map(t=>t.trim().slice(0,80)):[];
-  for(const platform of listPlatforms()){
+  for(const [platform,sources] of platformSources()){
     try{
-      const m=platformManifest(platform);
-      for(const [name,entry] of Object.entries(m.actions??{})){
+      const o=overlay(platform,sources);
+      for(const name of o.actions.keys()){
         try{
-          const {credits}=actionDefinition(m,name);
-          const meta=typeof entry==="object"&&entry?entry:{};
-          items.push({platform,platformName:typeof m.display_name==="string"?m.display_name:platform,name,
+          const a=resolveOverlayAction(platform,name,o),meta=typeof a.entry==="object"&&a.entry?a.entry:{};
+          items.push({platform,platformName:typeof o.manifest.display_name==="string"?o.manifest.display_name:platform,name,
             title:typeof meta.title==="string"?meta.title:name,description:typeof meta.description==="string"?meta.description:"",
-            tags:[...new Set([...tags(m.tags),...tags(meta.tags)])].sort(),credits});
-        }catch(e){errors.push({platform,action:name,error:e.message})}
+            tags:[...new Set([...tags(o.manifest.tags),...tags(a.manifest.tags),...tags(meta.tags)])].sort(),credits:a.credits,source:a.source,packs:a.packs});
+        }catch(e){
+          errors.push({platform,action:name,error:e.message});
+          items.push({platform,platformName:o.manifest.display_name||platform,name,title:name,description:e.message,tags:tags(o.manifest.tags),credits:null,source:"Conflict",blocked:true});
+        }
       }
     }catch(e){errors.push({platform,error:e.message})}
   }
   return {items,errors};
 }
-export function actionCredits(platform,action) {
-  return actionDefinition(platformManifest(platform),action).credits;
+export function resolveAutomaticAction(platform,action,options){
+  const resolved=resolveAction(platform,action,options);
+  if(resolved.kind==="Public")throw Error("Public npm Actions require explicit execution");
+  return resolved;
 }
-export function actionPath(platform, action) {
-  const name = namePart(action.replaceAll('_', '-'));
-  const {path:relative}=actionDefinition(platformManifest(platform),action);
-  const directory = platformDirectory(platform);
-  const file = path.resolve(directory, relative);
-  if (!file.startsWith(path.resolve(directory) + path.sep) || !fs.existsSync(file)) {
-    throw new Error(`Node action missing or outside platform: ${platform}/${name}`);
-  }
-  return file;
-}
+export function actionCredits(platform,action){return resolveAction(platform,action).credits}
+export function actionPath(platform,action){return resolveAction(platform,action).file}
 
-export function validateConfig(platform, action, config) {
+export function validateConfig(platform, action, config, profile) {
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('platform config must be a JSON object');
   if (action !== 'post') return;
-  const { fields = {}, media = {} } = platformProfile(platform);
+  const { fields = {}, media = {} } = profile??platformProfile(platform);
   for (const [name, spec] of Object.entries(fields)) {
     if (typeof spec !== 'object' || spec?.type === 'operation') continue;
     const value = config[name];
@@ -130,9 +192,9 @@ export function validateConfig(platform, action, config) {
   if (maxImages !== undefined && (config.images || []).length > maxImages) throw new Error('images exceeds platform maximum');
 }
 
-export async function invokePlatformAction(platform, action, { helpers, config, log }) {
-  const file = actionPath(platform, action);
-  validateConfig(platform, action, config);
+export async function invokePlatformAction(platform, action, { helpers, config, log, resolved=resolveAction(platform,action) }) {
+  const file = resolved.file;
+  validateConfig(platform, action, config,resolved.profile);
   const module = await import(pathToFileURL(file).href + `?mtime=${fs.statSync(file).mtimeMs}`);
   const runner = module.run || module.default;
   if (typeof runner !== 'function') throw new Error(`Node action does not export a run function: ${platform}/${action}`);
@@ -142,17 +204,15 @@ export async function invokePlatformAction(platform, action, { helpers, config, 
 /** Find the queue whose policy dispatches an Action. Never infer registration from
  *  a manifest key; the daemon watches the same queues/ directory. */
 export async function queueForAction(platform, action) {
-  const dir=path.join(platformDirectory(platform),'queues');
-  if (!fs.existsSync(dir)) return null;
   let match=null;
-  for (const entry of fs.readdirSync(dir,{withFileTypes:true})) {
-    if (!entry.isFile() || !/^[a-z0-9-]+\.mjs$/.test(entry.name)) continue;
-    const file=path.join(dir,entry.name);
+  for(const {file,queue} of platformQueueFiles().filter(x=>x.platform===platform)){
     const stat=fs.statSync(file);
     const module=await import(pathToFileURL(file).href+`?version=${stat.mtimeMs}-${stat.size}`);
-    if (module.default?.action === action) {
+    if (module.default?.action && canonical(module.default.action) === canonical(action)) {
+      resolveAutomaticAction(platform,module.default.action);
+      resolveAutomaticAction(platform,module.default.validate);
       if (match) throw Error(`multiple queues registered for ${platform}/${action}; enqueue by queue name`);
-      match=entry.name.slice(0,-4);
+      match=queue;
     }
   }
   return match;

@@ -36,7 +36,8 @@ Commands:
   webhelm platform run NAME ACTION [...]  Execute an installed site Action
   webhelm platform sync                   Update installed site Actions
   webhelm platform publish --message MSG  Publish reviewed site Action changes
-  webhelm pack install SLUG VERSION       Verify and install a registry Action Pack
+  webhelm pack install SLUG VERSION       Verify and install an official Action Pack
+  webhelm pack install-public NAME VERSION Install trusted third-party npm Action Pack
   webhelm pack rollback SLUG VERSION      Select a previously installed Pack version
   webhelm credits status                  Read local credit balance and usage
   webhelm credits topup CENTS             Open a prepaid credit Checkout
@@ -460,6 +461,7 @@ Example:
 
 Usage:
   webhelm pack install SLUG VERSION
+  webhelm pack install-public NAME VERSION
   webhelm pack rollback SLUG VERSION
   webhelm pack install --help
 
@@ -475,6 +477,15 @@ archive hash, paths and Runtime version, then atomically selects the new
 version under ~/.local/webhelm/registry-packs. Downloads require no account.
 The Actions Git checkout is untouched. Action usage prices are local.
 Output: JSON install result.`,
+  'pack install-public': `webhelm pack install-public — install a public npm Action Pack
+
+Usage:
+  webhelm pack install-public NAME VERSION
+
+The package must have keyword webhelm-actions and declare webhelm.platforms.
+No lifecycle scripts or dependencies are installed. SHA-512 integrity is checked.
+Actions execute with local Runtime privileges; install only trusted packages.
+`,
   'pack rollback': `webhelm pack rollback — select an installed Pack version
 
 Usage:

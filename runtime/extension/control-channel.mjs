@@ -94,14 +94,15 @@ export class ControlChannel {
     });
   }
 
-  async requestCommerce(action,cents) {
+  async requestCommerce(action,cents,slug,version,registry) {
     return this.serialize(async()=>{
-      if(!['credits-status','credits-topup','credits-refresh','actions-catalog'].includes(action))throw Error('Invalid commerce request');
+      if(!['credits-status','credits-topup','credits-refresh','actions-catalog','pack-install'].includes(action))throw Error('Invalid commerce request');
+      if(action==='pack-install'&&(!['Official','Public'].includes(registry)||typeof slug!=='string'||!(registry==='Official'?/^[a-z0-9][a-z0-9-]*$/:/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/).test(slug)||typeof version!=='string'||!/^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/.test(version)))throw Error('Invalid pack identifier');
       if(action==='credits-topup'&&![500,1000,2000].includes(cents))throw Error('Invalid topup amount');
       const state=this.normalize(await this.read());
       if(state.request)throw Error('Another WebHelm operation is already running');
       if(!Number.isFinite(state.daemon?.seenAt)||this.now()-state.daemon.seenAt>=FRESH_MS)throw Error('WebHelm daemon is not responding');
-      const request={id:this.makeId(),action,...(action==='credits-topup'?{cents}:{}),state:'pending',createdAt:this.now()};
+      const request={id:this.makeId(),action,...(action==='credits-topup'?{cents}:{}),...(action==='pack-install'?{slug,version,registry}:{}),state:'pending',createdAt:this.now()};
       await this.save({...state,request,lastResult:null});
       return {id:request.id,state:'pending'};
     });
@@ -128,7 +129,7 @@ export class ControlChannel {
       await this.save({...state, request, daemon: {seenAt: this.now(), sessions}, queue});
       return request?.state === 'processing' && state.request?.state === 'pending'
         ? {id: request.id, action: request.action, ...(request.sessionId ? {sessionId:request.sessionId} : {}),
-          ...(request.workspace ? {workspace:request.workspace} : {}), ...(request.queueId ? {queueId:request.queueId} : {}), ...(request.action==="credits-topup"?{cents:request.cents}:{})}
+          ...(request.workspace ? {workspace:request.workspace} : {}), ...(request.queueId ? {queueId:request.queueId} : {}), ...(request.action==="credits-topup"?{cents:request.cents}:{}),...(request.action==="pack-install"?{slug:request.slug,version:request.version,registry:request.registry}:{})}
         : null;
     });
   }
@@ -141,7 +142,7 @@ export class ControlChannel {
       const errors = response?.errors || [];
       const errorText = response?.error || errors.map(e => e.error || String(e)).join('; ');
       const lastResult = response?.ok
-        ? {id, ok: errors.length === 0, stoppedCount, errors, ...(response.queue_id ? {queue_id:response.queue_id,state:response.state} : {}), ...(errors.length ? {error: errorText} : {}), ...((state.request.action.startsWith("credits-")||state.request.action==="actions-catalog")?{data:response.data}:{})}
+        ? {id, ok: errors.length === 0, stoppedCount, errors, ...(response.queue_id ? {queue_id:response.queue_id,state:response.state} : {}), ...(errors.length ? {error: errorText} : {}), ...((state.request.action.startsWith("credits-")||["actions-catalog","pack-install"].includes(state.request.action))?{data:response.data}:{})}
         : {id, ok: false, stoppedCount, errors, error: String(errorText || 'Unable to stop sessions')};
       await this.save({...state, request: null, lastResult});
       return lastResult;

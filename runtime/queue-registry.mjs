@@ -1,41 +1,25 @@
-import {watch, existsSync, readdirSync, readFileSync} from 'node:fs';
+import {watch, existsSync, readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {parse as parseYaml} from 'yaml';
 import {join, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {PLATFORMS,platformEntries,actionDefinition} from './platforms.mjs';
+import {PLATFORMS,platformSources,platformQueueFiles,resolveAutomaticAction} from './platforms.mjs';
 import {PlatformDeliveryQueue} from './platform-delivery-queue.mjs';
 
 const validName=/^[a-z0-9][a-z0-9-]*$/;
 function definitions(root) {
   const files=new Map();
-  for (const [platform,site] of platformEntries(root)) {
-    if(!validName.test(platform))continue;
-    if (!existsSync(join(site,'manifest.yaml'))) continue;
-    const dir=join(site,'queues');
-    if (!existsSync(dir)) continue;
-    for (const entry of readdirSync(dir,{withFileTypes:true})) {
-      if (!entry.isFile() || !entry.name.endsWith('.mjs')) continue;
-      const queue=entry.name.slice(0,-4);
-      if (!validName.test(queue)) continue;
-      const file=join(dir,entry.name);
-      const hash=createHash('sha256').update(readFileSync(file)).digest('hex');
-      files.set(`${platform}/${queue}`,{platform,site,queue,file,signature:hash});
-    }
+  for(const {platform,dir:site,queue,file} of platformQueueFiles(root)){
+    if(!validName.test(platform)||!validName.test(queue))continue;
+    const hash=createHash('sha256').update(file).update(readFileSync(file)).digest('hex');
+    files.set(`${platform}/${queue}`,{platform,site,queue,file,signature:hash});
   }
   return files;
 }
-function validPolicy(definition, platform, site) {
+function validPolicy(definition, platform, root) {
   if (!definition || typeof definition!=='object') throw TypeError('queue policy must export an object');
   if (typeof definition.group!=='function' || typeof definition.title!=='function') throw TypeError('queue policy needs group(action) and title(action)');
   if (typeof definition.action!=='string' || typeof definition.validate!=='string') throw TypeError('queue policy needs action and validate action names');
-  const manifest=parseYaml(readFileSync(join(site,'manifest.yaml'),'utf8'));
-  if (manifest?.platform!==platform) throw Error('queue platform manifest mismatch');
-  for (const name of [definition.action,definition.validate]) {
-    const {path:relative}=actionDefinition(manifest,name);
-    if (typeof relative!=='string' || !/^actions\/[\w-]+\.mjs$/.test(relative) ||
-        !existsSync(join(site,relative))) throw Error(`unknown or missing queue action: ${platform}/${name}`);
-  }
+  for(const name of [definition.action,definition.validate])resolveAutomaticAction(platform,name,{root});
   for (const name of ['merge','execute','url','success']) {
     if (definition[name]!==undefined && typeof definition[name]!=='function') throw TypeError(`${name} must be a function`);
   }
@@ -71,16 +55,14 @@ export class PlatformQueueRegistry {
     const found=definitions(this.platformsRoot);
     for (const [key,entry] of found) {
       const existing=this.records.get(key);
-      if (existing && existing.signature===entry.signature) {
-        existing.instance.enabled=true;
-        continue;
-      }
       try {
         const module=await import(pathToFileURL(entry.file).href+`?version=${encodeURIComponent(entry.signature)}`);
         const definition=module.default;
-        validPolicy(definition,entry.platform,entry.site);
+        validPolicy(definition,entry.platform,this.platformsRoot);
+        if(existing&&existing.signature===entry.signature){existing.instance.enabled=true;continue;}
         if (existing) {
           existing.instance.setDefinition(definition);
+          existing.instance.enabled=true;
           existing.signature=entry.signature;
           continue;
         }
@@ -90,6 +72,7 @@ export class PlatformQueueRegistry {
         this.records.set(key,{instance,signature:entry.signature});
         if (!this.paused) instance.start();
       } catch(error) {
+        if(existing)existing.instance.enabled=false;
         this.logger({event:'queue_policy_load_failed',key,error:String(error)});
       }
     }
@@ -100,7 +83,7 @@ export class PlatformQueueRegistry {
   }
   _syncWatchers() {
     const dirs=new Set([this.platformsRoot]);
-    for (const dir of platformEntries(this.platformsRoot).values()) {
+    for (const {dir} of [...platformSources(this.platformsRoot).values()].flat()) {
       dirs.add(dir);
       if (existsSync(join(dir,'queues'))) dirs.add(join(dir,'queues'));
     }

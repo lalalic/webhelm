@@ -6,8 +6,10 @@ import os from 'node:os';
 import vm from 'node:vm';
 import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { invokePlatformAction, actionCredits, listActionCatalog } from './platforms.mjs';
+import { invokePlatformAction, listActionCatalog, resolveAction, resolveAutomaticAction } from './platforms.mjs';
 import {localCredits} from './local-credits.mjs';
+import {listRegistryCatalog,installMarketplacePack} from './registry-packs.mjs';
+import {listPublicCatalog,installPublicPack} from './public-packs.mjs';
 import { validateExtensionCommand, diagnosticEvent, loadUserHelpers } from './user-helpers.mjs';
 import { observeJsonResponse, responseOptions } from './network-response.mjs';
 import { createWebMCPNamespace, listWebMCPTools, webmcpListOptions, readWebMCPTool, webmcpReadOptions } from './webmcp.mjs';
@@ -966,7 +968,7 @@ async function getQueueRegistry() {
       persistenceRoot:RUNTIME,
       startSession:({url,workspace})=>createSession({url,workspace}),
       stopSession,
-      runAction:runPlatform,
+      runAction:req=>runPlatform(req,true),
       paused:process.env.WEBHELM_QUEUE_PAUSED==='1',
       logger:entry=>console.error(JSON.stringify({component:'queue-registry',...entry})),
     });
@@ -1043,7 +1045,20 @@ async function pollExtensionControl() {
       } else if (action === 'stop') {
         response = {ok:true,stopped:await stopSession(sessionId)};
       } else if (action === 'actions-catalog') {
-        response={ok:true,data:listActionCatalog()};
+        const local=listActionCatalog();
+        const results=await Promise.allSettled([listRegistryCatalog({runtime:PACKAGE_VERSION,base:process.env.WEBHELM_PACK_REGISTRY_URL}),listPublicCatalog()]);
+        const packs=[],registryErrors=[];
+        for(const [index,result] of results.entries()){
+          const registry=index===0?'Official':'Public';
+          if(result.status==='fulfilled'){packs.push(...result.value.packs.map(p=>({...p,registry})));registryErrors.push(...result.value.errors.map(e=>({...e,error:registry+': '+e.error})))}
+          else registryErrors.push({error:registry+': '+result.reason.message});
+        }
+        response={ok:true,data:{...local,packs,registryErrors}};
+      } else if(action==='pack-install'){
+        const options={runtime:PACKAGE_VERSION,base:process.env.WEBHELM_PACK_REGISTRY_URL};
+        if(pendingAction.registry==='Public')response={ok:true,data:await installPublicPack(pendingAction.slug,pendingAction.version)};
+        else if(pendingAction.registry==='Official')response={ok:true,data:await installMarketplacePack(pendingAction.slug,pendingAction.version,options)};
+        else throw Error('Unknown registry');
       } else if (action === 'credits-status') {
         response={ok:true,data:localCredits().status()};
       } else if (action === 'credits-topup') {
@@ -1083,7 +1098,7 @@ export function actionOutput(logs, value) {
   return output.join('\n').slice(-40000);
 }
 
-async function runPlatform(req) {
+async function runPlatform(req,automatic=false) {
   const platform=req.platform, action=req.action, config=req.config || {};
   const auto=Boolean(req.auto_session);
   const started=auto ? await createSession({url:req.url,workspace:req.workspace}) : {session_id:req.session_id};
@@ -1099,12 +1114,13 @@ async function runPlatform(req) {
       const logs=[];
       let reservation;
       try {
-        const credits=actionCredits(platform,action);
+        const resolved=automatic?resolveAutomaticAction(platform,action):resolveAction(platform,action);
+        const credits=resolved.credits;
         reservation=localCredits().reserve(platform,action,credits);
         const helpers=await makeExtendedHelpers(session);
         const actionTimeoutMs=Math.max(50,Math.min(300000,Number(process.env.WEBHELM_PLATFORM_TIMEOUT_MS)||180000));
         const value=await withinDeadline(Promise.resolve().then(()=>invokePlatformAction(platform,action,{
-          helpers, config,
+          helpers, config,resolved,
           log:(...items)=>logs.push(items.map(v=>typeof v==='string'?v:JSON.stringify(v)).join(' ')),
         })),actionTimeoutMs,'Platform action');
         // Keep the legacy stdout JSON receipt for NeoY/Relay callers, while
@@ -1149,9 +1165,9 @@ const siteKeepalive = createSiteKeepaliveScheduler({
     return !sessions.has(sid);
   },
   run:async plan => {
-    if(actionCredits(plan.platform,plan.action)>0)throw Error('Paid Action cannot be used as an automatic heartbeat');
+    if(resolveAutomaticAction(plan.platform,plan.action).credits>0)throw Error('Paid Action cannot be used as an automatic heartbeat');
     const outcome=await runPlatform({platform:plan.platform,action:plan.action,
-      url:plan.url,auto_session:true,config:{}});
+      url:plan.url,auto_session:true,config:{}},true);
     if (outcome.result.cleanup?.release_error) return {status:'release_error',releaseSessionId:outcome.result.cleanup.session_id};
     if (!outcome.result.ok) throw Error('Platform heartbeat action failed');
     return outcome.result.value;

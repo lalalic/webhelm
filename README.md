@@ -107,9 +107,31 @@ New installations use the default Chrome tab group `WebHelm` and the idle page `
 
 For a real browser integration check on macOS, run `node test/e2e/extension-control.e2e.mjs`; it creates a temporary isolated Chrome profile and daemon and does not touch the current production Sessions.
 
-The Actions checkout is `~/.local/webhelm`, with site modules at `~/.local/webhelm/platforms`. Setup clones if absent, then reuses that checkout without discarding local modifications. Run `platform sync` for new commits. For a verified local Action fix, `platform publish --message "..."` tests, commits and pushes only the action changes to the separate repo.
+### Action Marketplace and local customization
 
-Registry Packs install separately under `~/.local/webhelm/registry-packs`; `pack install` verifies a signed manifest, archive hash, contents and Runtime compatibility before selecting a version. `pack rollback SLUG VERSION` selects a previously installed version. Free Packs require no GitHub credential. Action Packs are anonymous downloads. Each Action can declare a local integer credit price; the default is zero. Use `webhelm credits status` to inspect the local SQLite ledger. Idle tabs expose a “Hide sponsored cards” setting stored in the Extension.
+The Extension Marketplace combines two download registries in one platform-card catalog. Use the Official, Public or Local tabs, category tags, and search. Install or Update downloads the selected pack; no WebHelm account or payment is required.
+
+- **Official:** signed free Action Packs from the WebHelm registry. `webhelm pack install SLUG VERSION` verifies the signed manifest, archive hash, individual file hashes and Runtime compatibility. `webhelm pack rollback SLUG VERSION` reselects a previously verified version. Stored under `~/.local/webhelm/registry-packs`.
+- **Public:** npm packages discovered by the exact keyword `webhelm-actions`. The package must declare `webhelm.platforms` in its package.json, and contain those platform directories, each with a manifest.yaml and actions/*.mjs. Optional `webhelm.tags` and `webhelm.title` supply catalog metadata. `webhelm pack install-public NAME VERSION` downloads and verifies npm SHA-512 integrity, and stores the unpacked version separately under `~/.local/webhelm/registry-packs-public`. No npm lifecycle scripts or dependency installation; public packs must be self-contained and cannot register automatic queues or heartbeats. npm integrity is not an official WebHelm endorsement. Only install and execute code you trust: Actions run with local Runtime permissions.
+- **Local:** create or edit `~/.local/webhelm/platforms/<platform>/manifest.yaml` and its Action files. For authorized maintainers, an existing private checkout can be updated with `webhelm platform sync` and published using `webhelm platform publish --message "..."`.
+
+Example public package.json metadata:
+
+```json
+{
+  "name": "your-webhelm-actions",
+  "version": "1.0.0",
+  "keywords": ["webhelm-actions"],
+  "files": ["platforms"],
+  "webhelm": {
+    "platforms": ["my-platform"],
+    "tags": ["utilities"],
+    "title": "My platform"
+  }
+}
+```
+
+Actions from downloaded and local platforms are merged by action name, not by directory. A local manifest entry overrides the same downloaded Action. Other downloaded Actions remain available. Remove the local manifest entry to restore the downloaded implementation; a broken declared local override fails rather than silently executing another implementation. Two downloaded packs defining the same Action are blocked as a conflict unless a local entry resolves it. Pack updates never overwrite the local platforms directory. Source labels are Official, Public, Local, Override and Conflict. Local Action prices default to zero. Use `webhelm credits status` to inspect local credits and usage. Configure sponsored cards from the Extension menu.
 
 ## Optional site Keep Alive (Extension)
 
@@ -172,7 +194,7 @@ Keep platform-specific code and tests in `lalalic/webhelm-actions`. Runtime test
 
 ### Adding an unsupported platform
 
-For new platforms, follow the canonical [`platforms/NEW_PLATFORM.md`](https://github.com/lalalic/webhelm-actions/blob/main/platforms/NEW_PLATFORM.md) in the installed Actions checkout. All new platform code belongs in **`~/.local/webhelm/platforms/<slug>`**, checked out from `lalalic/webhelm-actions`, including tests and docs. There is no separate `platforms/` directory in the Skill or npm package. Publishing an Action uses Git, not npm.
+For new platforms, follow the canonical [`platforms/NEW_PLATFORM.md`](https://github.com/lalalic/webhelm-actions/blob/main/platforms/NEW_PLATFORM.md) in the installed Actions checkout. Develop local platform code in **`~/.local/webhelm/platforms/<slug>`**. Official maintainer Actions are developed in the authorized Actions checkout; third-party authors may publish self-contained packs to npm with the `webhelm-actions` keyword. The Runtime npm package never bundles those platform sources.
 
 ## npm publishing
 
