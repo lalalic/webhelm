@@ -15,19 +15,32 @@ function namePart(name) {
   return name;
 }
 
-function registryPlatform(platform) {
-  return path.join(defaultRoot(),namePart(platform),'current','platforms',platform);
+export function platformEntries(root=PLATFORMS) {
+  const entries=new Map();
+  const dirs=(base)=>fs.existsSync(base)?fs.readdirSync(base,{withFileTypes:true}).filter(i=>i.isDirectory()&&/^[a-z0-9][a-z0-9-]*$/i.test(i.name)).map(i=>i.name).sort():[];
+  for(const name of dirs(root)) {
+    const dir=path.join(root,name);
+    if(fs.existsSync(path.join(dir,'manifest.yaml')))entries.set(name,dir);
+  }
+  if(root!==PLATFORMS || process.env.WEBHELM_PLATFORM_DIR)return entries;
+  const registry=defaultRoot(), duplicate=new Set();
+  for(const pack of dirs(registry)){
+    const base=path.join(registry,pack,'current','platforms');
+    for(const name of dirs(base)){
+      const dir=path.join(base,name);
+      if(!fs.existsSync(path.join(dir,'manifest.yaml')) || fs.existsSync(path.join(root,name,'manifest.yaml')))continue;
+      if(entries.has(name)){entries.delete(name);duplicate.add(name)}
+      else if(!duplicate.has(name))entries.set(name,dir);
+    }
+  }
+  return entries;
 }
-function platformDirectory(platform) {
-  const legacy=path.join(PLATFORMS,namePart(platform));
-  if (fs.existsSync(path.join(legacy,'manifest.yaml'))) return legacy;
-  return registryPlatform(platform);
+export function platformDirectory(platform) {
+  const dir=platformEntries().get(namePart(platform));
+  if(!dir)throw Error(`unknown or conflicting platform: ${platform}`);
+  return dir;
 }
-export function listPlatforms() {
-  const dirs=(root)=>fs.existsSync(root)?fs.readdirSync(root,{withFileTypes:true}).filter(i=>i.isDirectory()).map(i=>i.name):[];
-  const names=[...dirs(PLATFORMS),...dirs(defaultRoot())].filter(name=>/^[a-z0-9][a-z0-9-]*$/i.test(name));
-  return [...new Set(names.filter(name=>fs.existsSync(path.join(platformDirectory(name),'manifest.yaml'))))].sort();
-}
+export function listPlatforms() {return [...platformEntries().keys()].sort()}
 export function platformManifest(platform) {
   const file = path.join(platformDirectory(platform), 'manifest.yaml');
   if (!fs.existsSync(file)) throw new Error(`unknown platform: ${platform}`);
@@ -100,7 +113,7 @@ export async function invokePlatformAction(platform, action, { helpers, config, 
 /** Find the queue whose policy dispatches an Action. Never infer registration from
  *  a manifest key; the daemon watches the same queues/ directory. */
 export async function queueForAction(platform, action) {
-  const dir=path.join(PLATFORMS,namePart(platform),'queues');
+  const dir=path.join(platformDirectory(platform),'queues');
   if (!fs.existsSync(dir)) return null;
   let match=null;
   for (const entry of fs.readdirSync(dir,{withFileTypes:true})) {
