@@ -26,7 +26,7 @@ export class InstallationStats {
  record(resolved,platform){
   // Never report private/local action names, configuration, account IDs or
   // payment information. Count an attempted invocation, not a credit charge.
-  if(!['Official','Public'].includes(resolved?.source)||!this.status().enabled)return false;
+  if(!['Official','Public'].includes(resolved?.source)||resolved.name?.toLowerCase()==='heartbeat'||!this.status().enabled)return false;
   const key=platform+'.'+resolved.name;if(!KEY.test(key))return false;
   const prior=this.db.prepare('SELECT calls FROM counters WHERE action=?').get(key);
   if(!prior&&this.db.prepare('SELECT COUNT(*) AS n FROM counters').get().n>=MAX_KEYS)return false;

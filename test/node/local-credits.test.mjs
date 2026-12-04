@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {generateKeyPairSync,sign,randomUUID} from 'node:crypto';
-import {LocalCredits} from '../../runtime/local-credits.mjs';
+import {LocalCredits,actionSucceeded} from '../../runtime/local-credits.mjs';
 import {actionDefinition} from '../../runtime/platforms.mjs';
 test('legacy and new action pricing, defaults zero, invalid prices rejected',()=>{
  const manifest={platform:'fixture',actions:{free:'actions/a.mjs',default:{path:'actions/b.mjs'},paid:{path:'actions/c.mjs',credits:3},zero:{path:'actions/d.mjs',credits:0},bad:{path:'actions/e.mjs',credits:-1},float:{path:'actions/f.mjs',credits:1.2}}};
@@ -32,8 +32,10 @@ test('offline local SQLite receipt and per-action counter: duplicate, failed, re
  assert.deepEqual(store.importReceipt(signed),{credited:500,balance:500});
  assert.deepEqual(store.importReceipt(signed),{credited:0,balance:500});
  const a=store.reserve('fixture','three',3), b=store.reserve('fixture','seven',7);
- assert.equal(store.status().balance,490);
- assert.deepEqual(store.settle(a,true),{charged:3,balance:490});
+ assert.equal(store.status().balance,500);
+ assert.throws(()=>store.reserve("fixture","oversubscribe",491),/Insufficient/);
+ assert.deepEqual(store.settle(a,true),{charged:3,balance:497});
+ assert.deepEqual(store.settle(a,true),{charged:3,balance:497});
  assert.deepEqual(store.settle(b,false),{charged:0,balance:497});
  assert.deepEqual(store.settle(b,false),{charged:0,balance:497});
  assert.throws(()=>store.settle(b,true),/conflict/);
@@ -57,4 +59,26 @@ test('usage aggregation includes more than the limited history and excludes fail
  store.settle(store.reserve('fixture','failure',9),false);store.reserve('fixture','pending',8);
  const data=store.status();
  assert.equal(data.history.length,100);assert.equal(data.usage.reduce((n,x)=>n+x.credits,0),105);assert.equal(data.usage.reduce((n,x)=>n+x.runs,0),105);
+});
+
+test('paid Actions need affirmative evidence; negative and ambiguous outcomes do not charge',()=>{
+ for(const value of [false,null,undefined,{}, {status:'failed'}, {status:'login_required'}, {ok:false,success:true}, {ok:true,success:false}])assert.equal(actionSucceeded(value,null,3),false);
+ for(const value of [true,{ok:true},{success:true}])assert.equal(actionSucceeded(value,null,3),true);
+ assert.equal(actionSucceeded({status:'submitted'},v=>v.status==='submitted',3),true);
+ assert.equal(actionSucceeded({ok:false},()=>true,3),false);
+ assert.equal(actionSucceeded({ok:true},()=>false,3),false);
+ assert.equal(actionSucceeded({title:'read'},null,0),true);
+});
+test('unsettled in-memory holds vanish on restart without changing balance or ledger',t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'wh-credit-holds-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const file=path.join(root,'credits.sqlite3');
+ let store=new LocalCredits(file);store.db.prepare('UPDATE wallet SET balance=10').run();
+ const id=store.reserve('fixture','pending',8);
+ assert.equal(store.status().balance,10);assert.equal(store.status().history.length,0);
+ assert.throws(()=>store.reserve('fixture','other',3),/Insufficient/);
+ store.close();store=new LocalCredits(file);
+ assert.equal(store.status().balance,10);assert.equal(store.status().history.length,0);
+ assert.throws(()=>store.settle(id,true),/Unknown local reservation/);
+ const full=store.reserve('fixture','confirmed',10);assert.equal(store.settle(full,true).balance,0);
+ store.close();
 });

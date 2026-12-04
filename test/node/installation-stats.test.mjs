@@ -16,6 +16,8 @@ test('opt-in, persisted counters and id, per-app payload, 15 minute interval, of
  assert.equal(store.record(action,'chatgpt'),false);
  assert.equal((await store.tick()).status,'skipped');assert.equal(requests.length,0);
  store.setEnabled(true);assert.equal(store.record(action,'chatgpt'),true);
+ assert.equal(store.record({...action,name:'heartbeat'},'chatgpt'),false);
+ assert.equal(store.record({...action,name:'Heartbeat',source:'Public'},'youtube'),false);
  assert.equal(store.record({...action,source:'Local'},'private'),false);
  assert.equal(store.record({...action,source:'Override'},'private'),false);
  assert.equal(store.record({...action,source:'Public'},'youtube'),true);

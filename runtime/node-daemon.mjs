@@ -7,7 +7,7 @@ import vm from 'node:vm';
 import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { invokePlatformAction, listActionCatalog, resolveAction, resolveAutomaticAction } from './platforms.mjs';
-import {localCredits} from './local-credits.mjs';
+import {localCredits,actionSucceeded} from './local-credits.mjs';
 import {installationStats,STATS_INTERVAL_MS} from './installation-stats.mjs';
 import {listRegistryCatalog,installMarketplacePack} from './registry-packs.mjs';
 import {createOfficialActionsUpdater} from './official-auto-update.mjs';
@@ -1105,7 +1105,7 @@ export function actionOutput(logs, value) {
   return output.join('\n').slice(-40000);
 }
 
-async function runPlatform(req,automatic=false,onResult=null) {
+async function runPlatform(req,automatic=false,onResult=null,keepAlive=false) {
   const platform=req.platform, action=req.action, config=req.config || {};
   const auto=Boolean(req.auto_session);
   const started=auto ? await createSession({url:req.url,workspace:req.workspace}) : {session_id:req.session_id};
@@ -1123,10 +1123,12 @@ async function runPlatform(req,automatic=false,onResult=null) {
       try {
         const resolved=automatic?resolveAutomaticAction(platform,action):resolveAction(platform,action);
         const credits=resolved.credits;
-        reservation=localCredits().reserve(platform,action,credits);
+        const heartbeat=keepAlive||resolved.name.toLowerCase()==='heartbeat';
+        if(heartbeat&&credits!==0)throw Error('Heartbeat Actions must be free');
+        if(!heartbeat)reservation=localCredits().reserve(platform,resolved.name,credits);
         const helpers=await makeExtendedHelpers(session);
         const actionTimeoutMs=Math.max(50,Math.min(300000,Number(process.env.WEBHELM_PLATFORM_TIMEOUT_MS)||180000));
-        try{installationStats().record(resolved,platform)}catch{/* Statistics never block an Action. */}
+        if(!heartbeat)try{installationStats().record(resolved,platform)}catch{/* Statistics never block an Action. */}
         const value=await withinDeadline(Promise.resolve().then(()=>invokePlatformAction(platform,action,{
           helpers, config,resolved,
           log:(...items)=>logs.push(items.map(v=>typeof v==='string'?v:JSON.stringify(v)).join(' ')),
@@ -1134,7 +1136,8 @@ async function runPlatform(req,automatic=false,onResult=null) {
         // Keep the legacy stdout JSON receipt for NeoY/Relay callers, while
         // retaining the structured `value` for new integrations. Do not print
         // a duplicate receipt if the Action already logged its JSON result.
-        const payment=localCredits().settle(reservation,value!==false && value?.ok!==false && value?.success!==false && (typeof req.success!=="function" || req.success(value)===true));
+        const success=actionSucceeded(value,req.success,credits);
+        const payment=heartbeat?{charged:0,balance:localCredits().status().balance}:localCredits().settle(reservation,success);
         // Optional internal observer runs while the Action's page is still leased.
         if(onResult) try { await onResult(helpers,value); } catch {}
         return {ok:true,stdout:actionOutput(logs,value),stderr:'',value,credits:payment};
@@ -1180,7 +1183,7 @@ const siteKeepalive = createSiteKeepaliveScheduler({
     const outcome=await runPlatform({platform:plan.platform,action:plan.action,
       url:plan.url,auto_session:true,config:{}},true,async(helpers,value)=>{
         if(value?.status==='alive') title=heartbeatPageTitle(await helpers.page_info(),plan.site.id);
-      });
+      },true);
     if (outcome.result.cleanup?.release_error) return {status:'release_error',releaseSessionId:outcome.result.cleanup.session_id};
     if (!outcome.result.ok) throw Error('Platform heartbeat action failed');
     return {...outcome.result.value,title};

@@ -7,9 +7,20 @@ export const CREDIT_DB=path.join(CONFIG_ROOT,'credits.sqlite3');
 const ID=/^[a-f0-9-]{36}$/;
 export const COMMERCE_BASE='https://webhelm-commerce-v2-staging.lalalic-48f.workers.dev';
 export const RECEIPT_PUBLIC_KEY='482IXrszLTcmgiBkLyt6bB4x68scL3dYZ7P1tFyQ4k4=';
+// Paid Actions must positively attest success. Queue-specific predicates are
+// authoritative when provided; a negative result can never be charged.
+export function actionSucceeded(value,predicate,credits){
+ if(value===false||value?.ok===false||value?.success===false)return false;
+ if(typeof predicate==='function')return predicate(value)===true;
+ if(credits>0)return value===true||value?.ok===true||value?.success===true;
+ return true;
+}
 export class LocalCredits {
  constructor(file=CREDIT_DB,{publicKey=RECEIPT_PUBLIC_KEY}={}){
   this.publicKey=publicKey;
+  // The daemon is the sole wallet writer. In-memory holds protect concurrent
+  // Actions without a debit or persistent unfinished charge on a crash.
+  this.holds=new Map();
   fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
   if(fs.existsSync(file)&&!fs.lstatSync(file).isFile())throw Error('Invalid credits database');
   this.db=new DatabaseSync(file);fs.chmodSync(file,0o600);
@@ -29,27 +40,31 @@ export class LocalCredits {
   return {...w,usage,history:this.db.prepare('SELECT id,platform,action,credits,state,created_at,finished_at FROM usage ORDER BY created_at DESC,rowid DESC LIMIT 100').all(),pending:this.db.prepare("SELECT id,cents FROM pending_topups WHERE state='pending' ORDER BY rowid DESC").all()}}
  reserve(platform,action,credits,id=randomUUID()){
   if(!Number.isSafeInteger(credits)||credits<0||credits>100000||!ID.test(id))throw Error('Invalid credits reservation');
-  return this.transaction(()=>{
-   if(this.db.prepare('SELECT id FROM usage WHERE id=?').get(id))throw Error('Action reservation already exists');
-   const w=this.db.prepare('UPDATE wallet SET balance=balance-? WHERE balance>=? RETURNING balance').get(credits,credits);
-   if(!w)throw Error('Insufficient local credits');
-   this.db.prepare("INSERT INTO usage(id,platform,action,credits,state) VALUES(?,?,?,?,'reserved')").run(id,platform,action,credits);
-   return id;
-  });
+  if(this.holds.has(id)||this.db.prepare('SELECT id FROM usage WHERE id=?').get(id))throw Error('Action reservation already exists');
+  const balance=this.db.prepare('SELECT balance FROM wallet').get().balance;
+  const held=[...this.holds.values()].reduce((sum,row)=>sum+row.credits,0);
+  if(balance-held<credits)throw Error('Insufficient local credits');
+  this.holds.set(id,{platform,action,credits,createdAt:new Date().toISOString().slice(0,19).replace("T"," ")});
+  return id;
  }
  settle(id,success){
   if(!id)return null;
-  return this.transaction(()=>{
+  const hold=this.holds.get(id),next=success?'completed':'released';
+  const result=this.transaction(()=>{
    const row=this.db.prepare('SELECT credits,state FROM usage WHERE id=?').get(id);
-   if(!row)throw Error('Unknown local reservation');
-   const next=success?'completed':'released';
-   if(row.state!=='reserved'&&row.state!==next)throw Error('Local settlement conflict');
-   if(row.state==='reserved'){
-    this.db.prepare("UPDATE usage SET state=?,finished_at=CURRENT_TIMESTAMP WHERE id=?").run(next,id);
-    if(!success)this.db.prepare('UPDATE wallet SET balance=balance+?').run(row.credits);
+   if(row){
+    // Legacy pre-debited reservations cannot be safely inferred as a success
+    // or failure after a crash. Never debit/refund them automatically.
+    if(row.state!==next)throw Error('Local settlement conflict');
+    return {charged:success?row.credits:0,balance:this.db.prepare('SELECT balance FROM wallet').get().balance};
    }
-   return {charged:success?row.credits:0,balance:this.db.prepare('SELECT balance FROM wallet').get().balance};
+   if(!hold)throw Error('Unknown local reservation');
+   if(success&&!this.db.prepare('UPDATE wallet SET balance=balance-? WHERE balance>=? RETURNING balance').get(hold.credits,hold.credits))throw Error('Insufficient local credits at settlement');
+   this.db.prepare("INSERT INTO usage(id,platform,action,credits,state,created_at,finished_at) VALUES(?,?,?,?,?,?,CURRENT_TIMESTAMP)").run(id,hold.platform,hold.action,hold.credits,next,hold.createdAt);
+   return {charged:success?hold.credits:0,balance:this.db.prepare('SELECT balance FROM wallet').get().balance};
   });
+  this.holds.delete(id);
+  return result;
  }
  importReceipt(receipt){
   if(!receipt||typeof receipt!=='object'||!ID.test(receipt.id||'')||!ID.test(receipt.walletId||'')||receipt.mode!=='test'||![500,1000,2000].includes(receipt.credits)||typeof receipt.signature!=='string'||!/^[a-f0-9]{128}$/.test(receipt.signature))throw Error('Invalid topup receipt');
