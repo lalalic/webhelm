@@ -14,7 +14,7 @@ import {listPublicCatalog,installPublicPack} from './public-packs.mjs';
 import { validateExtensionCommand, diagnosticEvent, loadUserHelpers } from './user-helpers.mjs';
 import { observeJsonResponse, responseOptions } from './network-response.mjs';
 import { createWebMCPNamespace, listWebMCPTools, webmcpListOptions, readWebMCPTool, webmcpReadOptions } from './webmcp.mjs';
-import {createSiteKeepaliveScheduler} from './site-keepalive.mjs';
+import {createSiteKeepaliveScheduler,heartbeatPageTitle} from './site-keepalive.mjs';
 import { PlatformQueueRegistry } from './queue-registry.mjs';
 import { idleUrlFromIdentity, sameIdleUrl, staleSession, withinDeadline, SessionDeadlineError, endedDesignSessions } from './session-lifecycle.mjs';
 import { stopMatchingSessions } from './session-control.mjs';
@@ -1099,7 +1099,7 @@ export function actionOutput(logs, value) {
   return output.join('\n').slice(-40000);
 }
 
-async function runPlatform(req,automatic=false) {
+async function runPlatform(req,automatic=false,onResult=null) {
   const platform=req.platform, action=req.action, config=req.config || {};
   const auto=Boolean(req.auto_session);
   const started=auto ? await createSession({url:req.url,workspace:req.workspace}) : {session_id:req.session_id};
@@ -1128,6 +1128,8 @@ async function runPlatform(req,automatic=false) {
         // retaining the structured `value` for new integrations. Do not print
         // a duplicate receipt if the Action already logged its JSON result.
         const payment=localCredits().settle(reservation,value!==false && value?.ok!==false && value?.success!==false && (typeof req.success!=="function" || req.success(value)===true));
+        // Optional internal observer runs while the Action's page is still leased.
+        if(onResult) try { await onResult(helpers,value); } catch {}
         return {ok:true,stdout:actionOutput(logs,value),stderr:'',value,credits:payment};
       } catch(error) {
         if(error instanceof SessionDeadlineError)session.poisoned=true;
@@ -1167,11 +1169,14 @@ const siteKeepalive = createSiteKeepaliveScheduler({
   },
   run:async plan => {
     if(resolveAutomaticAction(plan.platform,plan.action).credits>0)throw Error('Paid Action cannot be used as an automatic heartbeat');
+    let title='';
     const outcome=await runPlatform({platform:plan.platform,action:plan.action,
-      url:plan.url,auto_session:true,config:{}},true);
+      url:plan.url,auto_session:true,config:{}},true,async(helpers,value)=>{
+        if(value?.status==='alive') title=heartbeatPageTitle(await helpers.page_info(),plan.site.id);
+      });
     if (outcome.result.cleanup?.release_error) return {status:'release_error',releaseSessionId:outcome.result.cleanup.session_id};
     if (!outcome.result.ok) throw Error('Platform heartbeat action failed');
-    return outcome.result.value;
+    return {...outcome.result.value,title};
   },
 });
 

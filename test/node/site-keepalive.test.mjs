@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {resolveSiteHeartbeat,createSiteKeepaliveScheduler} from '../../runtime/site-keepalive.mjs';
-import {siteOrigin,sitePage,documentTitle,siteIsOffline,listKeptSites,setKeptSite,reportKeptSite,sitesWithStatus} from '../../runtime/extension/site-registry.mjs';
+import {resolveSiteHeartbeat,createSiteKeepaliveScheduler,heartbeatPageTitle} from '../../runtime/site-keepalive.mjs';
+import {siteOrigin,sitePage,documentTitle,siteIsOffline,listKeptSites,setKeptSite,reportKeptSite,sitesWithStatus,rememberKeptSiteTitles} from '../../runtime/extension/site-registry.mjs';
 import {ControlChannel} from '../../runtime/extension/control-channel.mjs';
 import {createControlRpc} from '../../runtime/extension/control-rpc.mjs';
 import {summarizeWorkspaces} from '../../runtime/extension/workspace-summary.mjs';
@@ -210,4 +210,58 @@ test('offline means heartbeat failure, not pending or unsupported',()=>{
     assert.equal(siteIsOffline({status}),false,status);
   assert.equal(documentTitle('https://example.com/?token=private'),'');
   assert.equal(documentTitle('  Example document  '),'Example document');
+});
+
+
+test('legacy registration learns a matching title, persists it without a tab, and preserves revision',async()=>{
+  const {chrome}=mockChrome();
+  const {sites:[registered]}=await setKeptSite(chrome,site.id+'/new/note-manager',true);
+  await rememberKeptSiteTitles(chrome,[
+    {url:site.id+'/other',title:'Unrelated page'},
+    {url:registered.url+'?ignored=1',title:'小红书创作服务平台'}
+  ]);
+  await rememberKeptSiteTitles(chrome,[]);
+  await rememberKeptSiteTitles(chrome,[{url:registered.url,title:site.id},
+    {url:registered.url,title:'creator.xiaohongshu.com'}]);
+  const [saved]=await sitesWithStatus(chrome);
+  assert.equal(saved.title,'小红书创作服务平台');
+  assert.equal(saved.revision,registered.revision);
+  assert.equal(saved.addedAt,registered.addedAt);
+  assert.equal(saved.status,'pending');
+  const resumed=await setKeptSite(chrome,registered.url,true);
+  assert.equal(resumed.sites[0].title,saved.title);
+});
+
+test('heartbeat title is same-origin display metadata, survives session release, and only alive can replace it',async()=>{
+  const {chrome}=mockChrome();
+  const {sites:[registered]}=await setKeptSite(chrome,site.url,true,'Previous title');
+  assert.equal(heartbeatPageTitle({url:site.id+'/new/note-manager',title:'小红书创作服务平台'},site.id),'小红书创作服务平台');
+  assert.equal(heartbeatPageTitle({url:'https://example.org/',title:'Other site'},site.id),'');
+  assert.equal(heartbeatPageTitle({url:site.url,title:site.id},site.id),'');
+  const scheduler=createSiteKeepaliveScheduler({
+    listSites:()=>sitesWithStatus(chrome),report:r=>reportKeptSite(chrome,r),resolve,
+    run:async()=>({status:'alive',title:'小红书创作服务平台'})
+  });
+  assert.equal((await scheduler.tick()).status,'alive');
+  let [saved]=await sitesWithStatus(chrome);
+  assert.equal(saved.title,'小红书创作服务平台');
+  assert.equal(saved.revision,registered.revision);
+  for(const [status,title] of [['failed','Login page'],['alive',''],['alive',site.url]]) {
+    await reportKeptSite(chrome,{id:site.id,revision:registered.revision,status,title});
+    assert.equal((await listKeptSites(chrome))[0].title,saved.title);
+  }
+  await setKeptSite(chrome,site.url,false);
+  assert.deepEqual(await reportKeptSite(chrome,{id:site.id,revision:registered.revision,status:'alive',title:'Stale'}),{ignored:true});
+  assert.deepEqual(await listKeptSites(chrome),[]);
+});
+
+test('concurrent title refresh and registry removal never resurrect a removed site',async()=>{
+  const {chrome}=mockChrome();
+  await setKeptSite(chrome,site.url,true);
+  await Promise.all([
+    rememberKeptSiteTitles(chrome,[{url:site.url,title:'Creator'}]),
+    setKeptSite(chrome,site.url,false),
+    rememberKeptSiteTitles(chrome,[{url:site.url,title:'Late title'}])
+  ]);
+  assert.deepEqual(await listKeptSites(chrome),[]);
 });

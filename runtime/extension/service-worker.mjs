@@ -4,7 +4,7 @@ import { summarizeWorkspaces } from "./workspace-summary.mjs";
 import { sessionBadge } from "./session-badge.mjs";
 import { createControlRpc } from "./control-rpc.mjs";
 import { DesignMode } from "./design-mode.mjs";
-import { sitesWithStatus, siteIsOffline } from "./site-registry.mjs";
+import { sitesWithStatus, siteIsOffline, rememberKeptSiteTitles } from "./site-registry.mjs";
 
 const manager = new WorkspaceManager(chrome);
 const control = new ControlChannel(chrome);
@@ -157,6 +157,8 @@ chrome.webNavigation.onCreatedNavigationTarget.addListener((details) => {
 });
 
 chrome.tabs.onUpdated.addListener((_tabId, changeInfo, tab) => {
+  if (changeInfo.title || changeInfo.status === "complete")
+    rememberKeptSiteTitles(chrome,[tab]).catch(error=>console.warn("WebHelm title update failed",error));
   if (changeInfo.url || Object.prototype.hasOwnProperty.call(changeInfo, "groupId")) scheduleBadge();
   if (!Object.prototype.hasOwnProperty.call(changeInfo, "groupId") &&
       !/^chrome:\/\/(?:newtab|new-tab-page)(?:[/?#]|$)/.test(changeInfo.url || "")) return;

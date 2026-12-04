@@ -648,6 +648,15 @@ actions:
   assert.equal(siteAdded.title,'Keep Alive Test Account');
   assert.equal(await waitFor(async()=>evaluate(popupSid,"document.querySelector('.keepalive-row .tab-title')?.textContent==='Keep Alive Test Account'"),'document title shown in Extension popup'),true);
   assert.equal(await waitFor(async()=>evaluate(popupSid,"document.getElementById('keepalive-add').hidden"),'registered domain hides plus'),true);
+  await evaluate(workerSid,`(async()=>{const key='webhelm.keepalive.sites.v1',data=await chrome.storage.local.get(key);const sites=data[key];delete sites.find(s=>s.id==='https://example.invalid').title;await chrome.storage.local.set({[key]:sites})})()`);
+  await evaluate(siteSid,"document.title='Creator Studio Restored Title'");
+  await waitFor(async()=>evaluate(workerSid,
+    "chrome.storage.local.get('webhelm.keepalive.sites.v1').then(r=>r['webhelm.keepalive.sites.v1'].find(s=>s.id==='https://example.invalid')?.title==='Creator Studio Restored Title')"),
+    'legacy site title is backfilled in Chrome local storage');
+  await evaluate(siteSid,"document.title='Keep Alive Test Account'");
+  await waitFor(async()=>evaluate(workerSid,
+    "chrome.storage.local.get('webhelm.keepalive.sites.v1').then(r=>r['webhelm.keepalive.sites.v1'].find(s=>s.id==='https://example.invalid')?.title==='Keep Alive Test Account')"),
+    'valid title changes are persisted');
   const loginRequired=await waitFor(async()=>{
     const state=await rpc(workerSid,'workspace.control.status');
     return state.keptSites.find(entry=>entry.id===registeredOrigin && entry.status==='failed' && entry.reason==='login_required') || null;
@@ -689,6 +698,14 @@ actions:
     `[...document.querySelectorAll('.tab-title')].some(button=>button.textContent==='Review Target Tab')`),
     'popup real tab title');
   assert.equal(tabTitle,true);
+  // Legacy entry must retain the title after observing it once, even when
+  // the original tab is no longer on the registered URL.
+  const storedTitle=await evaluate(workerSid,`chrome.storage.local.get('webhelm.keepalive.sites.v1').then(r=>r['webhelm.keepalive.sites.v1'].find(s=>s.id==='https://example.invalid')?.title)`);
+  assert.equal(storedTitle,'Keep Alive Test Account');
+  assert.equal(await waitFor(async()=>evaluate(popupSid,
+    "document.querySelector('.keepalive-row .keepalive-name')?.textContent==='Keep Alive Test Account'"),
+    'saved site title survives tab navigation'),true);
+  console.log('KEEP ALIVE TITLE PERSISTENCE PASS: title remains after tab navigates away');
   await evaluate(popupSid,`[...document.querySelectorAll('.tab-title')].find(button=>button.textContent==='Review Target Tab').click()`);
   const activated=await waitFor(async()=>{
     const tabs=await evaluate(workerSid,"chrome.tabs.query({active:true})");

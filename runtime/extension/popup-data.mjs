@@ -50,11 +50,11 @@ export async function keptSitesWithTitles(chromeApi, sites) {
   const titles = new Map();
   for (const tab of tabs) {
     try {
-      const page = sitePage(tab.url), title = documentTitle(tab.title);
+      const page = sitePage(tab.url), title = documentTitle(tab.title,tab.url);
       if (title) titles.set(page,title);
     } catch {}
   }
-  return sites.map(site => ({...site,title:titles.get(site.url) || documentTitle(site.title)}));
+  return sites.map(site => ({...site,title:documentTitle(site.title,site.url) || titles.get(site.url) || ''}));
 }
 
 export async function keepAliveAddCandidate(chromeApi, sites) {

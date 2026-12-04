@@ -1,4 +1,11 @@
 import {listPlatforms, platformHeartbeatManifest, actionPath} from './platforms.mjs';
+import {documentTitle,siteOrigin} from './extension/site-registry.mjs';
+
+// Metadata is read from the actual page before releasing its leased tab.
+export function heartbeatPageTitle(page,siteId) {
+  try { return siteOrigin(page?.url)===siteId ? documentTitle(page.title,page.url) : ''; }
+  catch { return ''; }
+}
 
 const MAX_INTERVAL_MINUTES = 24 * 60;
 const MIN_INTERVAL_MINUTES = 5;
@@ -72,10 +79,11 @@ export function createSiteKeepaliveScheduler({listSites, report, run, resolve=re
           }
           if (!await canRun()) return {deferred:true};
           next.set(site.id,{at:now()+plan.intervalMs,revision:site.revision});
-          let reason='error', releaseSessionId;
+          let reason='error', releaseSessionId, title;
           try {
             const result=await run({...plan,site});
             releaseSessionId=result?.releaseSessionId;
+            title=documentTitle(result?.title);
             reason=['alive','login_required','unknown','release_error'].includes(result?.status)?result.status:'unknown';
           } catch { /* No secret URLs, cookies, or Action traces in the popup. */ }
           const status=reason==='alive'?'alive':'failed';
@@ -83,7 +91,7 @@ export function createSiteKeepaliveScheduler({listSites, report, run, resolve=re
           if (reason==='release_error' && releaseSessionId)
             cleanup.set(site.id,{sessionId:releaseSessionId,at:now()+60000});
           next.set(site.id,{at:paused?Infinity:now()+plan.intervalMs,revision:site.revision,paused});
-          await report({id:site.id,revision:site.revision,platform:plan.platform,status,reason,paused});
+          await report({id:site.id,revision:site.revision,platform:plan.platform,status,reason,paused,...(status==='alive'&&title?{title}:{})});
           return {id:site.id,status};
         }
         return {idle:true};

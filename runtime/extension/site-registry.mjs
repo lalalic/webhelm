@@ -27,9 +27,16 @@ export async function listKeptSites(chromeApi) {
   }) : [];
 }
 
-export function documentTitle(title) {
-  // Chrome may report the URL as a temporary title; do not persist URL tokens.
-  return typeof title === 'string' && !/^https?:\/\//i.test(title.trim()) ? title.trim().slice(0, 300) : '';
+export function documentTitle(title, rawUrl) {
+  // Chrome may report a URL or bare hostname on loading/error pages.
+  if(typeof title!=='string') return '';
+  const name=title.trim();
+  if(!name || /^https?:\/\//i.test(name)) return '';
+  if(rawUrl) try {
+    const url=new URL(rawUrl);
+    if(name===url.hostname || name===url.host || name===url.host+url.pathname) return '';
+  } catch {}
+  return name.slice(0,300);
 }
 
 export function siteIsOffline(site) {
@@ -39,17 +46,30 @@ export function siteIsOffline(site) {
 export async function activeKeepAliveTab(chromeApi) {
   const [tab] = await chromeApi.tabs.query({active:true,lastFocusedWindow:true});
   try {
-    return {id:tab.id, origin:siteOrigin(tab.url), url:sitePage(tab.url), title:documentTitle(tab.title)};
+    return {id:tab.id, origin:siteOrigin(tab.url), url:sitePage(tab.url), title:documentTitle(tab.title,tab.url)};
   } catch { return null; }
 }
 
-export async function setKeptSite(chromeApi, url, enabled, title = '') {
+// Serialize registry writes so title refreshes cannot resurrect removed sites
+// or overwrite another registration's revision.
+let registryWrites = Promise.resolve();
+function writeRegistry(task) {
+  const result=registryWrites.then(task);
+  registryWrites=result.catch(()=>{});
+  return result;
+}
+
+export function setKeptSite(chromeApi, url, enabled, title = '') {
+  return writeRegistry(()=>setKeptSiteInternal(chromeApi,url,enabled,title));
+}
+
+async function setKeptSiteInternal(chromeApi, url, enabled, title) {
   const id = siteOrigin(url);
   const current = await listKeptSites(chromeApi);
   const page = sitePage(url);
   const prior = current.find(site => site.id === id && site.url === page);
   const sites = current.filter(site => site.id !== id);
-  const name = documentTitle(title) || documentTitle(prior?.title);
+  const name = documentTitle(title,url) || documentTitle(prior?.title,url);
   if (enabled) sites.push({id, url:page, ...(name ? {title:name} : {}), enabled:true, addedAt:Date.now(), revision:crypto.randomUUID()});
   sites.sort((a,b) => a.id.localeCompare(b.id));
   await chromeApi.storage.local.set({[SITE_STORAGE_KEY]: sites});
@@ -61,6 +81,30 @@ export async function setKeptSite(chromeApi, url, enabled, title = '') {
     }
   }
   return {id, enabled:Boolean(enabled), sites};
+}
+
+// Remember titles from already-open matching pages, including registrations
+// created before title persistence existed. Never navigate just for a title.
+export function rememberKeptSiteTitles(chromeApi,tabs) {
+  const titles=new Map();
+  for(const tab of tabs || []) {
+    try {
+      const title=documentTitle(tab.title,tab.url);
+      if(title) titles.set(sitePage(tab.url),title);
+    } catch {}
+  }
+  if(!titles.size) return Promise.resolve();
+  return writeRegistry(async()=>{
+    const sites=await listKeptSites(chromeApi);
+    let changed=false;
+    const next=sites.map(site=>{
+      const title=titles.get(site.url);
+      if(!title || title===site.title) return site;
+      changed=true;
+      return {...site,title};
+    });
+    if(changed) await chromeApi.storage.local.set({[SITE_STORAGE_KEY]:next});
+  });
 }
 
 export async function sitesWithStatus(chromeApi) {
@@ -80,8 +124,13 @@ export async function sitesWithStatus(chromeApi) {
   });
 }
 
-export async function reportKeptSite(chromeApi, report) {
-  const registered = (await listKeptSites(chromeApi)).some(site => site.id === report?.id && site.revision === report?.revision);
+export function reportKeptSite(chromeApi, report) {
+  return writeRegistry(()=>reportKeptSiteInternal(chromeApi,report));
+}
+
+async function reportKeptSiteInternal(chromeApi, report) {
+  const sites=await listKeptSites(chromeApi);
+  const registered = sites.find(site => site.id === report?.id && site.revision === report?.revision);
   if (!registered || !['alive','login_required','unknown','error','unsupported','release_error','failed'].includes(report?.status))
     return {ignored:true};
   const states = (await chromeApi.storage.local.get(SITE_STATUS_KEY))[SITE_STATUS_KEY] || {};
@@ -89,6 +138,10 @@ export async function reportKeptSite(chromeApi, report) {
     paused:report.paused===true,
     ...(['login_required','unknown','error','release_error'].includes(report.reason)?{reason:report.reason}:{}),
     ...(typeof report.platform === 'string' ? {platform:report.platform} : {})};
-  await chromeApi.storage.local.set({[SITE_STATUS_KEY]:states});
+  const title=report.status==='alive' ? documentTitle(report.title,registered.url) : '';
+  const updates={[SITE_STATUS_KEY]:states};
+  if(title && title!==registered.title)
+    updates[SITE_STORAGE_KEY]=sites.map(site=>site===registered?{...site,title}:site);
+  await chromeApi.storage.local.set(updates);
   return {ok:true};
 }

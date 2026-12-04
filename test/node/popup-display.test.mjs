@@ -125,7 +125,7 @@ test('terminal outcomes do not appear in the active queue',()=>{
   assert.equal(queue.total,1);
 });
 
-test('popup uses matching document title, stored title, then URL fallback; add is origin-scoped',async()=>{
+test('popup prefers persisted titles, with matching live title for legacy workers; add is origin-scoped',async()=>{
   const registered={id:'https://example.com',url:'https://example.com/account',title:'Saved title',enabled:true};
   const legacy={id:'https://legacy.example',url:'https://legacy.example',enabled:true};
   let active={id:12,url:'https://example.com/another',title:'Another page'};
@@ -133,7 +133,8 @@ test('popup uses matching document title, stored title, then URL fallback; add i
     active,{id:13,url:registered.url+'?query=value',title:'Account document'}
   ]}};
   const titles=await keptSitesWithTitles(chrome,[registered,legacy]);
-  assert.equal(titles[0].title,'Account document');
+  assert.equal(titles[0].title,'Saved title');
+  assert.equal((await keptSitesWithTitles(chrome,[{...registered,title:undefined}]))[0].title,'Account document');
   assert.equal(titles[1].title,'');
   assert.equal(await keepAliveAddCandidate(chrome,[registered]),null);
   active={id:12,url:'https://new.example/path?token=private',title:'New document'};

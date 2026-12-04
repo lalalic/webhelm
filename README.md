@@ -140,7 +140,7 @@ Use the **+** next to **Keep Alive Sites** to register the active HTTPS tab when
 There is one site entry per origin, so enabling Keep Alive on another path
 updates its saved destination. The website stays in the popup's Keep Alive
 Sites list even after the original Session ends. Custom/other Workspace
-Sessions have no per-Session Keep Alive toggle. The list shows the document title where available, falling back to the saved URL for legacy registrations without a known title. Green means the Platform last confirmed login, red means a failed heartbeat, and gray means pending or unsupported. If any site has a failed heartbeat, the toolbar icon and badge turn red (hover to see the exact status). Click a website to open/focus it in the
+Sessions have no per-Session Keep Alive toggle. The list persists the last valid document title from matching tabs and successful heartbeats, including legacy registrations; it remains visible after Session release or browser restart. The saved URL is shown only before any valid title has been observed. Titles are display metadata, never a login-state decision. Green means the Platform last confirmed login, red means a failed heartbeat, and gray means pending or unsupported. If any site has a failed heartbeat, the toolbar icon and badge turn red (hover to see the exact status). Click a website to open/focus it in the
 existing managed Chrome profile and sign in again. The × control
 clears the registration. Credentials, cookies, URL query strings, and browser
 Session IDs are never copied into the registry. Site registration does **not**

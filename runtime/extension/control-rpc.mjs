@@ -1,6 +1,6 @@
 import {showSessionTab} from './workspace-summary.mjs';
 import {activeChatThread} from './design-mode.mjs';
-import {sitePage, activeKeepAliveTab, setKeptSite, listKeptSites, sitesWithStatus, reportKeptSite} from "./site-registry.mjs";
+import {sitePage, activeKeepAliveTab, setKeptSite, listKeptSites, sitesWithStatus, reportKeptSite, rememberKeptSiteTitles} from "./site-registry.mjs";
 function validTabId(tabId) { return Number.isSafeInteger(tabId) && tabId > 0; }
 function validateQueueUrl(url) {
   const parsed = new URL(url);
@@ -27,6 +27,12 @@ export function createControlRpc({control, manager, design=null, summarizeWorksp
             showSessionTab(session.tab_url, chromeApi.runtime?.getURL?.('helm.html'))),
         })));
         const activeChat = await activeChatThread(chromeApi).catch(()=>null);
+        // Backfill legacy registrations even if a matching tab was already
+        // loaded before this worker started.
+        if(chromeApi.storage?.local && chromeApi.tabs?.query) {
+          const tabs=await chromeApi.tabs.query({}).catch(()=>[]);
+          await rememberKeptSiteTitles(chromeApi,tabs);
+        }
         return {...state,...summary,canEnableDesign:Boolean(activeChat),
           workspaces:workspaces.filter(workspace => workspace.showInMenu !== false),
           keptSites:chromeApi.storage?.local ? await sitesWithStatus(chromeApi) : []};
