@@ -389,12 +389,18 @@ actions:
       const buttonText=p=>evaluate(catalogSid,`document.querySelector(${JSON.stringify(packButton(p))})?.textContent`);
       const clickPack=p=>evaluate(catalogSid,`document.querySelector(${JSON.stringify(packButton(p))}).click()`);
       const waitPack=async(p,label,why)=>waitFor(async()=>await buttonText(p)===label&&await evaluate(catalogSid,"!document.getElementById('reload').disabled"),why,600);
-      await waitFor(()=>evaluate(catalogSid,"[...document.querySelectorAll('#results .platform-mark')].length===17 && [...document.querySelectorAll('#results .platform-mark')].every(e=>e.tagName==='IMG'&&e.complete&&e.naturalWidth>0&&e.src.startsWith(chrome.runtime.getURL('icons/platform-logos/')))"),'all 17 bundled official platform logos loaded',150);
+      try{await waitFor(()=>evaluate(catalogSid,"[...document.querySelectorAll('#results .platform-mark')].length===17 && [...document.querySelectorAll('#results .platform-mark')].every(e=>e.tagName==='IMG'&&e.complete&&e.naturalWidth>0&&e.src.startsWith(chrome.runtime.getURL('icons/platform-logos/')))"),'all 17 bundled official platform logos loaded',150);}catch(e){console.error("Official catalog/logo state:",await evaluate(catalogSid,"({status:document.getElementById('status').textContent,cardCount:document.querySelectorAll('.platform-card').length,logos:[...document.querySelectorAll('.platform-mark')].map(x=>({src:x.src,complete:x.complete,width:x.naturalWidth}))})"));throw e}
       assert.equal(await evaluate(catalogSid,"document.querySelector('[data-platform=capcut] .platform-mark').alt"),'');
       await tag('');
       assert.equal(await evaluate(catalogSid,"!!document.querySelector('[data-platform=e2e-platform] .platform-mark')"),false);
       await tag('Official');
       console.log('PLATFORM LOGOS PASS: 17 bundled site favicons loaded in real Chrome; custom unknown platforms have no icon.');
+      const cardLayout=()=>evaluate(catalogSid,"[...document.querySelectorAll('#results .platform-card')].map(c=>({height:c.getBoundingClientRect().height,footer:c.getBoundingClientRect().bottom-c.querySelector('.platform-footer').getBoundingClientRect().bottom,labels:[...c.querySelectorAll('.platform-source')].map(x=>x.dataset.source),text:c.innerText}))");
+      const cards=await cardLayout();
+      assert.equal(new Set(cards.map(c=>c.height)).size,1,'all cards same height');
+      assert.equal(new Set(cards.map(c=>c.footer)).size,1,'all card footers aligned');
+      assert.ok(cards.every(c=>c.labels.includes('Official')));
+      assert.ok(cards.every(c=>!/Available to install|Local customization|WebHelm Official Actions/.test(c.text)));
       assert.equal(await buttonText('capcut'),'Install');
       await clickPack('capcut');await waitPack('capcut','Remove','install only capcut');
       assert.equal(await buttonText('youtube'),'Install');
@@ -414,6 +420,10 @@ actions:
       await tag('');await evaluate(catalogSid,"document.getElementById('reload').click()");
       await waitFor(()=>evaluate(catalogSid,"!document.getElementById('reload').disabled"),'override refresh finished',250);
       await openCard('youtube');assert.match(await modalText(),/Override/);await closeCard();
+      assert.deepEqual(await evaluate(catalogSid,"[...document.querySelectorAll('[data-platform=youtube] .platform-source')].map(e=>e.dataset.source)"),['Official','Local']);
+      const mixedCards=await cardLayout();assert.equal(new Set(mixedCards.map(c=>c.height)).size,1);
+      console.log('CARD LAYOUT PASS: uniform card heights, aligned footers, compact source labels, no redundant availability/repository text.');
+
       assert.equal(await evaluate(catalogSid,"document.querySelectorAll('[data-platform=youtube]').length"),1);
       fs.writeFileSync(path.join(custom,'manifest.yaml'),'platform: youtube\nactions:\n  extra: actions/extra.mjs\n');
       const restored=await runInspect();assert.equal(restored.result.ok,true);assert.ok(restored.result.value.status);
@@ -422,7 +432,7 @@ actions:
       await openCard('youtube');assert.match(await modalText(),/Official/);await closeCard();
       await waitFor(()=>evaluate(catalogSid,"!document.getElementById('reload').disabled"),'catalog refresh finished',250);
       await evaluate(catalogSid,"window.confirm=()=>true");
-      await clickPack('youtube');await waitPack('youtube','Install missing Actions','remove only youtube; local partial coverage');
+      await clickPack('youtube');await waitPack('youtube','Install','remove only youtube; local partial coverage');
       assert.equal(await buttonText('capcut'),'Remove');
       assert.ok(fs.existsSync(path.join(env.WEBHELM_PACKS_HOME,'webhelm-actions','current')));
       await openCard('youtube');assert.match(await modalText(),/Local/);await closeCard();
@@ -439,14 +449,14 @@ actions:
       fs.writeFileSync(path.join(custom,'manifest.yaml'),localManifest);
       await evaluate(catalogSid,"document.getElementById('reload').click()");
       await waitFor(()=>evaluate(catalogSid,"!document.getElementById('reload').disabled"),'full local coverage refresh',250);
-      await clickPack('youtube');await waitPack('youtube','Installed locally','remove downloaded source, preserve all local actions');
-      await tag('Official');assert.equal(await buttonText('youtube'),'Installed locally');
+      await clickPack('youtube');await waitPack('youtube','Installed','remove downloaded source, preserve all local actions');
+      await tag('Official');assert.equal(await buttonText('youtube'),'Installed');
       assert.equal(await evaluate(catalogSid,`document.querySelector(${JSON.stringify(packButton('youtube'))}).tagName`),'SPAN');
       assert.equal(await evaluate(catalogSid,"document.querySelector('[data-platform=youtube] .platform-heading p').textContent"),officialNames.length+' actions');
       assert.equal(fs.readFileSync(path.join(custom,'manifest.yaml'),'utf8'),localManifest);
       assert.equal((await runInspect()).result.value.source,'local-override');
-      await tag('');await search('youtube');assert.equal(await buttonText('youtube'),'Installed locally');await search('');
-      console.log('LOCAL COVERAGE PASS: complete local Actions show Installed locally, partial coverage installs missing Actions, downloaded pack removal leaves local execution intact.');
+      await tag('');await search('youtube');assert.equal(await buttonText('youtube'),'Installed');await search('');
+      console.log('LOCAL COVERAGE PASS: complete local Actions show Installed, partial coverage offers Install, downloaded pack removal leaves local execution intact.');
       console.log('OFFICIAL GITHUB PASS: actual download, read-only browser execution, local override, remove and verified reinstall.');
     }else console.log('LOCAL-ONLY REGRESSION: official download not tested.');
     assert.equal(await tag('Public'),'true');assert.equal(await tag(''),'true');

@@ -128,26 +128,40 @@ function render(){
    mark.addEventListener("error",()=>mark.remove(),{once:true});mark.src=chrome.runtime.getURL(logo);head.append(mark);
   }
   const actual=items.filter(a=>a.platform===platform),count=actual.filter(a=>!a.blocked).length;
-  const heading=node("div",undefined,"platform-heading");heading.append(node("h2",name),node("p",count?(count===1?t("one_action","$1 action",count):t("action_count","$1 actions",count)):actual.length?t("blocked","Blocked"):t("available_install","Available to install")));
+  const allOffers=packs.filter(p=>p.platforms.includes(platform));
+  const hasLocal=actual.some(a=>!a.blocked&&(a.source==="Local"||a.source==="Override"));
+  const hasOfficial=allOffers.some(p=>p.registry==="Official")||actual.some(a=>!a.blocked&&a.source==="Official");
+  const hasPublic=allOffers.some(p=>p.registry==="Public")||actual.some(a=>!a.blocked&&a.source==="Public");
+  const heading=node("div",undefined,"platform-heading");heading.append(node("h2",name));
+  if(count)heading.append(node("p",count===1?t("one_action","$1 action",count):t("action_count","$1 actions",count)));
+  else if(actual.length)heading.append(node("p",t("blocked","Blocked")));
   head.append(heading);article.append(head);
   head.tabIndex=0;head.setAttribute("role","button");head.setAttribute("aria-haspopup","dialog");
   head.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();showPlatform(platform)}};
   article.onclick=e=>{if(!e.target.closest("button"))showPlatform(platform)};
   const tags=[...new Set([...offers.flatMap(p=>platformMetadata(p,platform)?.tags||p.tags),...actions.flatMap(a=>a.platformTags||[]),...actions.flatMap(a=>a.tags)])].slice(0,3);
-  if(tags.length){const row=node("div",undefined,"card-tags");for(const tag of tags)row.append(node("span",sourceLabel(tag)));article.append(row)}
-  if(actual.some(a=>!a.blocked&&(a.source==="Local"||a.source==="Override")))article.append(node("p",t("local_custom","Local customization"),"platform-note"));
-  for(const p of offers){
+  const tagRow=node("div",undefined,"card-tags");for(const tag of tags)tagRow.append(node("span",sourceLabel(tag)));article.append(tagRow);
+  const footer=node("div",undefined,"platform-footer"),sources=node("div",undefined,"platform-sources"),controls=node("div",undefined,"pack-controls");
+  for(const [source,present] of [["Official",hasOfficial],["Public",hasPublic],["Local",hasLocal]]){
+   if(present){const badge=node("span",sourceLabel(source),"platform-source");badge.dataset.source=source;sources.append(badge)}
+  }
+  footer.append(sources,controls);article.append(footer);
+  for(const p of allOffers){
    const state=platformInstallState(p,platform,items),installed=state==="downloaded";
    const version=installed?(p.installedVersion||p.version):p.version;
-   const row=node("div",undefined,"pack-row"),label=node("span",sourceLabel(p.registry)+" · "+p.title+" · "+(p.registry==="Official"?version.slice(0,8):"v"+version));
-   row.append(label);
+   const row=node("div",undefined,"pack-row");
+   const hint=sourceLabel(p.registry)+" · "+p.title+" · "+(p.registry==="Official"?version.slice(0,8):"v"+version);
+   row.title=hint;
    if(state==="local"||state==="local-unknown"){
-    const status=node("span",state==="local"?t("installed_locally","Installed locally"):t("local_actions_available","Local Actions available"),"local-install-status");
+    const status=node("span",t("installed","Installed"),"local-install-status");
     status.dataset.pack=p.slug;status.dataset.registry=p.registry;status.dataset.packPlatform=platform;status.dataset.installState=state;
     status.title=t("local_install_hint","Local Actions are managed in your local checkout and are not removed by Advance.");
-    row.append(status);article.append(row);continue;
+    row.append(status);controls.append(row);continue;
    }
-   const button=node("button",installed?t("remove_pack","Remove"):state==="partial"?t("install_missing","Install missing Actions"):t("install","Install"));
+   const button=node("button",installed?t("remove_pack","Remove"):t("install","Install"));
+   button.title=(state==="partial"?t("install_missing","Install missing Actions"):button.textContent)+" · "+hint;
+   button.setAttribute("aria-label",button.title);
+   if(allOffers.length>1)button.textContent+=" "+(p.registry==="Official"?sourceLabel("Official"):p.title);
    button.dataset.installState=state;
    button.dataset.pack=p.slug;button.dataset.registry=p.registry;button.dataset.packPlatform=platform;button.disabled=busy||!catalogFresh;
    if(installed)button.classList.add("remove-pack");
@@ -160,7 +174,7 @@ function render(){
      await refresh();
     },installed?t("removing_pack","Removing $1…",p.slug):t("downloading","Verifying and downloading $1…",p.slug));
    };
-   row.append(button);article.append(row);
+   row.append(button);controls.append(row);
   }
   results.append(article);
  }
