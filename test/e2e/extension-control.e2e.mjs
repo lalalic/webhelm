@@ -191,13 +191,15 @@ try {
       local.close();
       const target=await cdp('Target.createTarget',{url:`chrome-extension://${EXTENSION_ID}/commerce.html`});
       const sid=await attach(target.targetId);
-      await waitFor(()=>evaluate(sid,"document.getElementById('balance')?.textContent==='0'"),'empty local wallet UI',100);
+      await waitFor(()=>evaluate(sid,"document.getElementById('balance')?.textContent==='0' && !document.getElementById('claim')?.disabled"),'empty local wallet UI ready',200);
       await evaluate(sid,"document.getElementById('claim').click()");
-      await waitFor(()=>evaluate(sid,"document.getElementById('balance')?.textContent==='500'"),'actual signed receipt imported via UI',100);
+      try{
+        await waitFor(()=>evaluate(sid,"document.getElementById('balance')?.textContent==='500' && !document.getElementById('claim')?.disabled"),'actual signed receipt imported via UI',200);
+      }catch(e){console.error('Wallet UI status:',await evaluate(sid,"document.getElementById('status')?.textContent"));throw e}
       const dir=process.env.WEBHELM_USER_EVIDENCE_DIR;
       if(dir){fs.mkdirSync(dir,{recursive:true});const image=await cdp('Page.captureScreenshot',{format:'png'},sid);fs.writeFileSync(path.join(dir,'stripe-topup-neo-master.png'),Buffer.from(image.data,'base64'));}
       await evaluate(sid,"document.getElementById('claim').click()");
-      await waitFor(()=>evaluate(sid,"document.getElementById('status')?.textContent==='Payment receipts checked.'"),'receipt recheck',100);
+      await waitFor(()=>evaluate(sid,"document.getElementById('status')?.textContent==='Payment receipts checked.' && !document.getElementById('claim')?.disabled"),'receipt recheck',200);
       assert.equal((await request({op:'credits-status'})).balance,500);
       await cdp('Target.closeTarget',{targetId:target.targetId});
     }else{
