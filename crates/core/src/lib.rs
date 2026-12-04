@@ -1,3 +1,5 @@
 //! Incremental Rust Core components. The production daemon still uses Node.
 #[cfg(unix)]
 pub mod worker;
+
+pub mod browser;

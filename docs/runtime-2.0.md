@@ -39,7 +39,7 @@ retained; the source layout does not change the installation layout.
 ## Next migration boundary
 
 Rust migration starts with the reusable worker protocol and Session Worker
-implementation in `crates/webhelm-protocol` and `crates/webhelm-core`.
+implementation in `crates/protocol` and `crates/core`.
 These are compiled and exercised directly against the existing Node worker;
 they are not yet selected by the production daemon.
 See [Rust Core migration](rust-core-migration.md).

@@ -6,9 +6,9 @@ native persistent queue. The Rust development branch is not deployed.
 
 ## Phase R1: worker lifecycle and wire transport
 
-- `crates/webhelm-protocol`: Worker Protocol v1 bounded JSON frames,
+- `crates/protocol`: Worker Protocol v1 bounded JSON frames,
   async reader with cancellation-safe partial reads and common wire limits.
-- `crates/webhelm-core/src/worker/process.rs`: actual Node worker process
+- `crates/core/src/worker/process.rs`: actual Node worker process
   with private inherited async and sync sockets, explicit kill and reap.
 - `worker/mod.rs`: startup handshake, persistent per-Session worker,
   independent deadlines, cancellation guard and poisoned state.
@@ -20,6 +20,20 @@ No JavaScript Action modules or Node production runtime are changed.
 Rust invokes the real `runtime/action-worker/session-process.mjs`, with
 unchanged wire framing. Wire values remain encoded JSON, including tagged
 values. The integration tests use synthetic Core helper responses, not CDP.
+
+## Phase R2: shared CDP transport
+
+`crates/core/src/browser` owns a single browser-level WebSocket with
+correlated concurrent requests, per-attachment failure, bounded event
+broadcast, deadlines and explicit reconnect. No timed-out command is
+replayed. Local discovery reads the HTTP body by Content-Length, with
+a bounded response and loopback-only endpoint validation. Reconnect
+requires the Session owner to reattach and reconcile before further use.
+
+The real disposable Chrome test verifies two attached targets on one
+socket, load events, concurrent evaluation, PNG capture and reattachment
+after reconnect. No production profile is accessed. This does not yet
+provide Session leases or the full semantic browser helper API.
 
 ## Ownership and remaining integration work
 
@@ -40,7 +54,7 @@ full lease/cancellation integration. The worker is not a sandbox.
 ## Migration order
 
 1. Worker process and wire protocol (implemented, fixture-tested).
-2. Shared CDP transport, request correlation, event routing and reconnect.
+2. Shared CDP transport, request correlation, event routing and reconnect (implemented, real Chrome tested).
 3. Session/lease ownership, browser helpers, Extension management.
 4. Existing public daemon IPC and CLI adapter.
 5. Durable queue and JavaScript queue policy boundary, preserving atomicity.
@@ -58,6 +72,7 @@ From the repository root on macOS/Linux with Node and Rust installed:
 ```sh
 cargo fmt --all -- --check
 cargo test --locked --workspace
+cargo test --locked -p webhelm-core --test cdp_chrome -- --ignored --nocapture
 cargo clippy --locked --workspace --all-targets -- -D warnings
 npm test
 ```
