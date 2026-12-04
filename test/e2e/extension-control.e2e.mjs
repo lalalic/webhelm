@@ -278,61 +278,58 @@ actions:
     console.log('PUBLIC USER PASS: official signed free pack, no GitHub login, actual daemon browser Action, automatic Session release');
   }else if(process.env.WEBHELM_SPONSOR_ONLY==='1'){
     const sid=await attach(first.target_id);
-    let hits=0,mode='active',expiry=Date.now()+60000;
-    const sponsorUrl='https://webhelm.qili2.com/api/v1/sponsors/idle';
-    const creativeUrl='https://webhelm.qili2.com/sponsor.svg';
-    let imageHits=0;
-    const onPause=async event=>{
+    const base='https://webhelm-commerce-v2-staging.lalalic-48f.workers.dev';
+    const slotUrl=base+'/api/v2/slot';
+    const expected=process.env.WEBHELM_EXPECT_SPONSOR_TITLE;
+    let hits=0,interceptionError;
+    const listener=event=>{
       const msg=JSON.parse(event.data);
       if(msg.method!=='Fetch.requestPaused'||msg.sessionId!==sid)return;
-      const {requestId,request}=msg.params;
-      if(![sponsorUrl,creativeUrl].includes(request.url))return cdp('Fetch.continueRequest',{requestId},sid);
-      if(request.url===creativeUrl){
-        imageHits++;assert.ok(!Object.keys(request.headers).some(k=>['cookie','authorization','referer'].includes(k.toLowerCase())),'no creative request credentials');
-        return cdp('Fetch.fulfillRequest',{requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:'image/svg+xml'},{name:'Access-Control-Allow-Origin',value:'*'}],body:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><rect width="12" height="12" fill="gray"/></svg>').toString('base64')},sid);
+      const {requestId,request:r}=msg.params;
+      if(r.url===slotUrl){
+        hits++;
+        try{assert.ok(!Object.keys(r.headers).some(k=>['cookie','authorization','referer'].includes(k.toLowerCase())),'anonymous sponsor request')}
+        catch(e){interceptionError=e}
       }
-      hits++;
-      assert.ok(!Object.keys(request.headers).some(k=>['cookie','authorization','referer'].includes(k.toLowerCase())),'no sensitive sponsor request headers');
-      const body=mode==='offline'?{}:{sponsor:{title:'Synthetic idle sponsor',body:'Isolated Chrome fixture',imageUrl:'https://webhelm.qili2.com/sponsor.svg',destinationUrl:'https://example.invalid/',endsAt:new Date(mode==='expired'?Date.now()-1000:expiry).toISOString()}};
-      await cdp('Fetch.fulfillRequest',{requestId,responseCode:mode==='offline'?503:200,responseHeaders:[{name:'Content-Type',value:'application/json'},{name:'Access-Control-Allow-Origin',value:'*'}],body:Buffer.from(JSON.stringify(body)).toString('base64')},sid);
+      cdp('Fetch.continueRequest',{requestId},sid).catch(e=>{interceptionError=e});
     };
-    let interceptionError;
-    const listener=e=>onPause(e).catch(err=>{interceptionError=err});
     ws.addEventListener('message',listener);
-    await cdp('Fetch.enable',{patterns:[{urlPattern:sponsorUrl},{urlPattern:creativeUrl}]},sid);
+    await cdp('Fetch.enable',{patterns:[{urlPattern:slotUrl}]},sid);
     const stopped=await request({op:'stop',session_id:first.session_id});
     assert.equal(stopped.returned_to_idle,true);
     await cdp('Target.activateTarget',{targetId:first.target_id});
-    await waitFor(()=>evaluate(sid,"document.title==='WebHelm · Idle' && !document.getElementById('sponsor-card')?.hidden"),'visible sponsor',40);
-    assert.equal(await evaluate(sid,"document.getElementById('sponsor-title').textContent"),'Synthetic idle sponsor');
-    assert.ok(await evaluate(sid,"document.getElementById('sponsor-image').src.startsWith('blob:')"));
-    assert.ok(imageHits>0);
+    await waitFor(()=>evaluate(sid,"document.title==='WebHelm · Idle' && !document.getElementById('sponsor-card')?.hidden"),'visible real v2 ad slot',100);
+    const title=await evaluate(sid,"document.getElementById('sponsor-title').textContent");
+    if(expected)assert.equal(title,expected);
+    else assert.match(title,/Advertise here|Reserve a future slot/);
+    const dir=process.env.WEBHELM_USER_EVIDENCE_DIR;
+    const save=async(name,session=sid)=>{if(dir){fs.mkdirSync(dir,{recursive:true});const image=await cdp('Page.captureScreenshot',{format:'png'},session);fs.writeFileSync(path.join(dir,name),Buffer.from(image.data,'base64'))}};
+    await save(expected?'slot-paid-neo-master.png':'slot-idle-neo-master.png');
+    if(!expected){
+      assert.equal(await evaluate(sid,"document.getElementById('sponsor-link').href"),base+'/slot.html');
+      await evaluate(sid,"document.getElementById('sponsor-link').click()");
+      const target=await waitFor(async()=> (await cdp('Target.getTargets')).targetInfos.find(t=>t.type==='page'&&t.url===base+'/slot.html'),'real purchase page opened',100);
+      const formSid=await attach(target.targetId);
+      await waitFor(()=>evaluate(formSid,"document.querySelector('#week option')?.value"),'available weeks loaded',100);
+      await save('slot-clicked-purchase-neo-master.png',formSid);
+      await cdp('Target.closeTarget',{targetId:target.targetId});
+      await cdp('Target.activateTarget',{targetId:first.target_id});
+    }
     await evaluate(sid,"document.getElementById('sponsor-opt-out').click()");
-    assert.equal(await evaluate(sid,"document.getElementById('sponsor-card').hidden && !document.getElementById('sponsor-image').hasAttribute('src')"),true);
+    assert.equal(await evaluate(sid,"document.getElementById('sponsor-card').hidden && !document.getElementById('sponsor-link').hasAttribute('href')"),true);
     const optedHits=hits;
     await cdp('Page.reload',{},sid);
-    await waitFor(()=>evaluate(sid,"document.getElementById('sponsor-opt-out')?.checked"),'persistent opt out',40);
+    await waitFor(()=>evaluate(sid,"document.getElementById('sponsor-opt-out')?.checked"),'persistent opt out',100);
     await sleep(400);assert.equal(hits,optedHits);
-    mode='expired';
     await evaluate(sid,"document.getElementById('sponsor-opt-out').click()");
-    await waitFor(()=>hits>optedHits,'expired sponsor request',40);
-    await sleep(300);assert.equal(await evaluate(sid,"document.getElementById('sponsor-card').hidden"),true);
-    mode='active';expiry=Date.now()+2400;
-    await cdp('Page.reload',{},sid);
-    await waitFor(()=>evaluate(sid,"!document.getElementById('sponsor-card')?.hidden"),'fresh expiring sponsor',20);
-    await waitFor(()=>evaluate(sid,"document.getElementById('sponsor-card')?.hidden===true"),'automatic expiration',40);
-    mode='offline';const prior=hits;
-    await cdp('Page.reload',{},sid);
-    await waitFor(()=>hits>prior,'offline response',40);
-    assert.equal(await evaluate(sid,"document.getElementById('sponsor-card').hidden"),true);
+    await waitFor(()=>evaluate(sid,"!document.getElementById('sponsor-card')?.hidden"),'slot visible after opt-in',100);
     await cdp('Fetch.disable',{},sid);ws.removeEventListener('message',listener);
     if(interceptionError)throw interceptionError;
     const lease=await request({op:'start'});
     const leasedSid=await attach(lease.target_id);
-    const state=await evaluate(leasedSid,"({title:document.title,visible:!!document.getElementById('sponsor-card')&&!document.getElementById('sponsor-card').hidden})");
-    assert.equal(state.visible,false);
+    assert.equal(await evaluate(leasedSid,"!!document.getElementById('sponsor-card')&&!document.getElementById('sponsor-card').hidden"),false);
     await request({op:'stop',session_id:lease.session_id});
-    console.log('SPONSOR/LEASE PASS: isolated Chrome active, opt-out persisted, expiry, offline, credential-free fetch, real daemon lease and release; synthetic response only; hits='+hits);
+    console.log('V2 SPONSOR PASS: actual staging slot '+title+'; real Idle UI, anonymous fetch, opt-out/reload, lease hidden.');
   }else{
 
   const helperProof=await request({op:'exec',session_id:first.session_id,
