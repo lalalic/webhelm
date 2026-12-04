@@ -1,12 +1,22 @@
 import {t, localizeError} from "./i18n.mjs";
-import {api} from "./commerce-config.mjs";
+import {api,publicStats} from "./commerce-config.mjs";
 import {httpsUrl,loadAdImage} from "./ad-creative.mjs";
 const params=new URLSearchParams(location.search);
 if(params.get("role")==="idle"&&params.get("workspace")){
  const $=id=>document.getElementById(id),link=$("sponsor-link"),image=$("sponsor-image"),dialog=$("reserve-dialog");
  let generation=0,timer,objectUrl=null,placeholder=true,pending=null,loadingSlots=false;
+ let statsCheckedAt=0,stats=null,statsPending=null;
+ function renderStats(){const panel=$("global-stats");panel.hidden=!stats||document.visibilityState!=="visible";if(stats){$("total-calls").textContent=stats.totalCalls.toLocaleString();$("total-users").textContent=stats.totalUsers.toLocaleString()}}
+ async function refreshStats(request){
+  if(!statsPending&&Date.now()-statsCheckedAt>=900000){
+   statsCheckedAt=Date.now();
+   statsPending=(async()=>{try{const d=await publicStats();if(!Number.isSafeInteger(d.totalCalls)||d.totalCalls<0||!Number.isSafeInteger(d.totalUsers)||d.totalUsers<0)throw Error("Invalid totals");stats=d}catch{/* No fabricated fallback. */}finally{statsPending=null}})();
+  }
+  if(statsPending)await statsPending;
+  if(request===generation)renderStats();
+ }
  function clearImage(){if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null}}
- function hide(){generation++;clearTimeout(timer);clearImage();link.hidden=true;link.removeAttribute("href");image.removeAttribute("src");if(dialog.open)dialog.close()}
+ function hide(){generation++;clearTimeout(timer);clearImage();link.hidden=true;$("global-stats").hidden=true;link.removeAttribute("href");image.removeAttribute("src");if(dialog.open)dialog.close()}
  function showPlaceholder(){
   clearImage();placeholder=true;link.dataset.empty="true";link.href="#reserve";image.src=chrome.runtime.getURL(t("placeholder_asset","ad-placeholder.svg"));image.alt=t("reserve_ad_alt","Reserve advertising space");link.hidden=false;
  }
@@ -15,7 +25,7 @@ if(params.get("role")==="idle"&&params.get("workspace")){
  }
  async function load(){
   hide();if(document.visibilityState!=="visible")return;
-  showPlaceholder();const request=generation;
+  showPlaceholder();const request=generation;void refreshStats(request);
   try{
    const d=await api("slot");if(request!==generation||document.visibilityState!=="visible")return;
    const expiry=Date.parse(d.endsAt);if(!Number.isFinite(expiry)||expiry<=Date.now())return;

@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { invokePlatformAction, listActionCatalog, resolveAction, resolveAutomaticAction } from './platforms.mjs';
 import {localCredits} from './local-credits.mjs';
+import {installationStats,STATS_INTERVAL_MS} from './installation-stats.mjs';
 import {listRegistryCatalog,installMarketplacePack} from './registry-packs.mjs';
 import {createOfficialActionsUpdater} from './official-auto-update.mjs';
 import {listPublicCatalog,installPublicPack} from './public-packs.mjs';
@@ -1060,6 +1061,11 @@ async function pollExtensionControl() {
         if(pendingAction.registry==='Public')response={ok:true,data:await installPublicPack(pendingAction.slug,pendingAction.version)};
         else if(pendingAction.registry==='Official')response={ok:true,data:await installMarketplacePack(pendingAction.slug,pendingAction.version)};
         else throw Error('Unknown registry');
+      } else if (action === 'stats-status') {
+        response={ok:true,data:installationStats().status()};
+      } else if (action === 'stats-enable' || action === 'stats-disable') {
+        response={ok:true,data:installationStats().setEnabled(action==='stats-enable')};
+        if(action==='stats-enable')syncInstallationStats();
       } else if (action === 'credits-status') {
         response={ok:true,data:localCredits().status()};
       } else if (action === 'credits-topup') {
@@ -1120,6 +1126,7 @@ async function runPlatform(req,automatic=false,onResult=null) {
         reservation=localCredits().reserve(platform,action,credits);
         const helpers=await makeExtendedHelpers(session);
         const actionTimeoutMs=Math.max(50,Math.min(300000,Number(process.env.WEBHELM_PLATFORM_TIMEOUT_MS)||180000));
+        try{installationStats().record(resolved,platform)}catch{/* Statistics never block an Action. */}
         const value=await withinDeadline(Promise.resolve().then(()=>invokePlatformAction(platform,action,{
           helpers, config,resolved,
           log:(...items)=>logs.push(items.map(v=>typeof v==='string'?v:JSON.stringify(v)).join(' ')),
@@ -1221,6 +1228,11 @@ export function serve(conn) {
   });
 }
 
+function syncInstallationStats(){
+ if(shuttingDown)return;
+ try{installationStats().tick().catch(()=>{})}catch{/* Offline or unavailable stats cannot affect Runtime. */}
+}
+
 async function main(){fs.mkdirSync(RUNTIME,{recursive:true,mode:0o700});let lockfd;try{lockfd=fs.openSync(LOCK,'wx',0o600);fs.writeFileSync(lockfd,String(process.pid))}catch{throw Error(`Node pilot lock exists: ${LOCK}`)}if(fs.existsSync(SOCKET)){try{const c=net.createConnection(SOCKET);await new Promise((res,rej)=>{c.once('connect',res);c.once('error',rej)});c.destroy();fs.closeSync(lockfd);fs.unlinkSync(LOCK);throw Error(`Node daemon socket already active: ${SOCKET}`)}catch(e){if(e.message.includes('already active'))throw e;fs.unlinkSync(SOCKET)}}socket=net.createServer(serve);await new Promise((res,rej)=>socket.listen(SOCKET,res).once('error',rej));fs.chmodSync(SOCKET,0o600);connectBrowser().catch(()=>{});managedChromeGuard.start();await getQueueRegistry();
   const officialUpdater=createOfficialActionsUpdater({
     canActivate:()=>!shuttingDown&&!upgradePending&&!actionsActivating&&!activeRequests&&!sessions.size&&!pendingSessionStarts&&!pendingLeaseTabIds.size&&!controlPollActive&&!(queueRegistry?.activeCount()||0),
@@ -1230,13 +1242,15 @@ async function main(){fs.mkdirSync(RUNTIME,{recursive:true,mode:0o700});let lock
   });
   // Check immediately on daemon startup, then check availability every minute.
   // Successful remote checks are throttled to five minutes by the updater.
+  const statsTimer=setInterval(syncInstallationStats,Math.min(STATS_INTERVAL_MS,60000));
+  syncInstallationStats();
   const actionsTimer=setInterval(()=>officialUpdater.tick().catch(()=>{}),60000);
   officialUpdater.tick().catch(()=>{});
   const controlTimer=setInterval(()=>pollExtensionControl(),3000);
   const siteTimer=setInterval(()=>siteKeepalive.tick().catch(e=>console.warn(`WebHelm site keep-alive: ${e.message}`)),Math.max(1000,Number(process.env.WEBHELM_SITE_HEARTBEAT_POLL_MS)||30000));
   pollExtensionControl().catch(()=>{});
   siteKeepalive.tick().catch(()=>{});
-  const cleanup=async()=>{if(shuttingDown)return;shuttingDown=true;clearInterval(controlTimer);clearInterval(siteTimer);clearInterval(actionsTimer);managedChromeGuard.stop();if(queueRegistry)await queueRegistry.shutdown().catch(()=>{});await handle({op:'stop-all'}).catch(()=>{});socket?.close();try{if(fs.existsSync(SOCKET))fs.unlinkSync(SOCKET)}catch{}try{fs.closeSync(lockfd);fs.unlinkSync(LOCK)}catch{}process.exit(0)};process.on('SIGTERM',cleanup);process.on('SIGINT',cleanup)}
+  const cleanup=async()=>{if(shuttingDown)return;shuttingDown=true;clearInterval(controlTimer);clearInterval(siteTimer);clearInterval(actionsTimer);clearInterval(statsTimer);managedChromeGuard.stop();if(queueRegistry)await queueRegistry.shutdown().catch(()=>{});await handle({op:'stop-all'}).catch(()=>{});socket?.close();try{if(fs.existsSync(SOCKET))fs.unlinkSync(SOCKET)}catch{}try{fs.closeSync(lockfd);fs.unlinkSync(LOCK)}catch{}process.exit(0)};process.on('SIGTERM',cleanup);process.on('SIGINT',cleanup)}
 // IPC duration is independent of the daemon's JS/Action execution timeout.
 // A wedged daemon can no longer strand CLI processes indefinitely.
 export function ipcTimeoutMs(op) {

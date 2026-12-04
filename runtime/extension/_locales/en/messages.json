@@ -700,5 +700,31 @@
   },
   "ui_language": {
     "message": "en"
+  },
+  "stats_consent": {
+    "message": "Share anonymous installation statistics"
+  },
+  "stats_description": {
+    "message": "Every 15 minutes: random installation ID and cumulative calls for published Actions only. No account, payment, browser content or custom Action names. Turning off stops future collection and uploads; previously reported counts remain."
+  },
+  "stats_error": {
+    "message": "Statistics: $DETAIL$",
+    "placeholders": {
+      "detail": {
+        "content": "$1"
+      }
+    }
+  },
+  "community_stats": {
+    "message": "WebHelm community statistics"
+  },
+  "total_calls": {
+    "message": "Total calls"
+  },
+  "total_users": {
+    "message": "Total users"
+  },
+  "total_users_hint": {
+    "message": "Unique reporting installations, not individual people"
   }
 }

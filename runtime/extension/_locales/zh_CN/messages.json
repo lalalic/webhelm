@@ -700,5 +700,31 @@
   },
   "ui_language": {
     "message": "zh-CN"
+  },
+  "stats_consent": {
+    "message": "分享匿名安装统计"
+  },
+  "stats_description": {
+    "message": "每 15 分钟上传随机安装 ID 和公开 Actions 的累计调用次数。不包含账号、付款、浏览器内容或自定义 Action 名称。关闭后停止收集与上传，已上报的累计数据保留。"
+  },
+  "stats_error": {
+    "message": "统计：$DETAIL$",
+    "placeholders": {
+      "detail": {
+        "content": "$1"
+      }
+    }
+  },
+  "community_stats": {
+    "message": "WebHelm 社区统计"
+  },
+  "total_calls": {
+    "message": "总调用次数"
+  },
+  "total_users": {
+    "message": "总用户数"
+  },
+  "total_users_hint": {
+    "message": "参与统计的唯一安装实例数，并非实际人数"
   }
 }

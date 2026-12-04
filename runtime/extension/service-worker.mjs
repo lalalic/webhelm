@@ -115,7 +115,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if(![chrome.runtime.getURL("actions.html")].includes(sender?.url)){
       sendResponse({ok:false,error:{message:"Commerce requests require the local Advance page"}});return false;
     }
-    const task=request.method==="commerce.status"?control.status().then(s=>({connected:s.connected,lastResult:s.lastResult,request:(s.request?.action?.startsWith("credits-")||["actions-catalog","pack-install"].includes(s.request?.action))?s.request:null})):
+    const task=request.method==="commerce.status"?control.status().then(s=>({connected:s.connected,lastResult:s.lastResult,request:(s.request?.action?.startsWith("credits-")||["actions-catalog","pack-install","stats-status","stats-enable","stats-disable"].includes(s.request?.action))?s.request:null})):
       request.method==="commerce.request"?control.requestCommerce(request.args?.action,request.args?.cents,request.args?.slug,request.args?.version,request.args?.registry):Promise.reject(Error("Unknown commerce request"));
     task.then(result=>sendResponse({ok:true,result}),error=>sendResponse({ok:false,error:{message:error.message}}));return true;
   }

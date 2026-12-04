@@ -3,7 +3,7 @@ import {api} from "./commerce-config.mjs";
 import {usageSeries} from "./usage.mjs";
 localizePage();
 const $=id=>document.getElementById(id);
-let items=[],packs=[],selectedTag="",busy=false,billingEnabled=false,balanceLoaded=false,pendingTopups=false,lastReceiptCheck=0;
+let items=[],packs=[],selectedTag="",busy=false,billingEnabled=false,balanceLoaded=false,pendingTopups=false,lastReceiptCheck=0,statsLoaded=false,statsEnabled=false;
 const expanded=new Set();
 async function rpc(method,args={}){const r=await chrome.runtime.sendMessage({method,args});if(!r?.ok)throw Error(r?.error?.message||t("runtime_unavailable","Local Runtime unavailable"));return r.result}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -92,6 +92,7 @@ function render(){
  if(!groups.size)results.append(node("p",all.size?t("no_matches","No matching platforms."):t("no_platforms","No platforms found."),"empty"));
 }
 function syncButtons(){
+ $("stats-consent").disabled=busy||!statsLoaded;
  $("reload").disabled=busy;$("usage-refresh").disabled=busy;$("topup").disabled=busy||!billingEnabled||!balanceLoaded;
 }
 function renderWallet(data){
@@ -122,14 +123,21 @@ async function refreshWallet(claim=false){
  let data=await request("credits-status");renderWallet(data);
  if(claim&&data.pending?.length){lastReceiptCheck=Date.now();try{data=await request("credits-refresh");renderWallet(data)}catch(e){$("status").textContent=t("receipt_check","Receipt check: $1",localizeError(e.message))}}
 }
+async function refreshStats(){
+ const data=await request("stats-status");statsEnabled=data.enabled===true;statsLoaded=true;$("stats-consent").checked=statsEnabled;
+}
+$("stats-consent").onchange=()=>{
+ const enabled=$("stats-consent").checked;
+ work(async()=>{try{const data=await request(enabled?"stats-enable":"stats-disable");statsEnabled=data.enabled===true}finally{$("stats-consent").checked=statsEnabled}});
+};
 function selectTab(usage){
  $("actions-panel").hidden=usage;$("usage-panel").hidden=!usage;
  $("actions-tab").setAttribute("aria-selected",String(!usage));$("usage-tab").setAttribute("aria-selected",String(usage));
- if(usage&&!busy)work(()=>refreshWallet(true));
+ if(usage&&!busy)work(async()=>{await refreshWallet(true);await refreshStats()});
 }
 $("actions-tab").onclick=()=>selectTab(false);$("usage-tab").onclick=()=>selectTab(true);
 $("search").addEventListener("input",render);$("reload").onclick=()=>work(async()=>{await refresh();await refreshWallet(true)});
-$("usage-refresh").onclick=()=>work(()=>refreshWallet(true));
+$("usage-refresh").onclick=()=>work(async()=>{await refreshWallet(true);await refreshStats()});
 $("topup").onclick=()=>work(async()=>{
  const d=await request("credits-topup",{cents:500});
  const url=new URL(d.checkoutUrl);if(url.protocol!=="https:"||url.hostname!=="checkout.stripe.com"||url.username||url.password||url.port)throw Error(t("invalid_checkout","Invalid Stripe checkout link"));
@@ -143,6 +151,7 @@ work(async()=>{
  try{await refreshWallet(true)}catch(e){errors.push(t("credits_error","Credits: $1",localizeError(e.message)))}
  const health=api("health").then(h=>{billingEnabled=h.billingEnabled===true}).catch(()=>{});
  try{await refresh()}catch(e){errors.push(t("actions_error","Actions: $1",localizeError(e.message)))}
+ try{await refreshStats()}catch(e){errors.push(t("stats_error","Statistics: $1",localizeError(e.message)))}
  await health;lastReceiptCheck=Date.now();
  if(errors.length)$("status").textContent=[...errors,$("status").textContent].filter(Boolean).join("\n");
 });

@@ -316,6 +316,8 @@ actions:
     assert.equal(await evaluate(sid,"document.querySelectorAll('#usage-chart .chart-bar').length"),30);
     assert.ok(await evaluate(sid,"document.getElementById('history').innerText.includes('e2e-platform/seven')"));
     await waitFor(()=>evaluate(sid,"!document.getElementById('usage-refresh').disabled"),'Usage refresh finished',180);
+    assert.equal(await evaluate(sid,"document.getElementById('stats-consent').checked"),false);
+    assert.equal(await evaluate(sid,"document.getElementById('stats-consent').disabled"),false);
     const dir=process.env.WEBHELM_USER_EVIDENCE_DIR;
     if(dir){fs.mkdirSync(dir,{recursive:true});const image=await cdp('Page.captureScreenshot',{format:'png'},sid);fs.writeFileSync(path.join(dir,paidFixture?'stripe-spend-neo-master.png':`local-credits-${process.env.WEBHELM_TEST_NODE||'neo-master'}.png`),Buffer.from(image.data,'base64'));}
     await cdp('Target.closeTarget',{targetId:target.targetId});
@@ -397,7 +399,7 @@ actions:
     console.log('PUBLIC USER PASS: exact public GitHub commit, no GitHub login, real read-only browser Action, automatic Session release');
   }else if(process.env.WEBHELM_SPONSOR_ONLY==='1'){
     const sid=await attach(first.target_id),base='https://webhelm-commerce-v2-staging.lalalic-48f.workers.dev';
-    const slotUrl=base+'/api/v2/slot',imageUrl='https://ad-fixture.example.test/banner.png',destination='https://example.com/';
+    const statsUrl=base+'/api/v3/apps/webhelm/stats',slotUrl=base+'/api/v2/slot',imageUrl='https://ad-fixture.example.test/banner.png',destination='https://example.com/';
     const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1WcAAAAASUVORK5CYII=';
     let hits=0,interceptionError,fixture=false;
     const listener=event=>{
@@ -405,6 +407,10 @@ actions:
       const {requestId,request:r}=msg.params;
       const respond=(type,body)=>cdp('Fetch.fulfillRequest',{requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:type},{name:'Access-Control-Allow-Origin',value:'*'}],body},sid);
       try{
+        if(r.url===statsUrl){
+          assert.equal(r.method,'GET');assert.ok(!Object.keys(r.headers).some(k=>['cookie','authorization','referer'].includes(k.toLowerCase())));
+          respond('application/json',Buffer.from(JSON.stringify({totalCalls:12345,totalUsers:87})).toString('base64')).catch(e=>{interceptionError=e});return
+        }
         if(r.url===slotUrl){hits++;assert.ok(!Object.keys(r.headers).some(k=>['cookie','authorization','referer'].includes(k.toLowerCase())),'anonymous sponsor request');
           if(fixture){respond('application/json',Buffer.from(JSON.stringify({endsAt:new Date(Date.now()+3600000).toISOString(),sponsor:{imageUrl,destination}})).toString('base64')).catch(e=>{interceptionError=e});return}
         }
@@ -413,11 +419,13 @@ actions:
       cdp('Fetch.continueRequest',{requestId},sid).catch(e=>{interceptionError=e});
     };
     ws.addEventListener('message',listener);
-    await cdp('Fetch.enable',{patterns:[{urlPattern:slotUrl},{urlPattern:imageUrl}]},sid);
+    await cdp('Fetch.enable',{patterns:[{urlPattern:slotUrl},{urlPattern:imageUrl},{urlPattern:statsUrl}]},sid);
     const stopped=await request({op:'stop',session_id:first.session_id});assert.equal(stopped.returned_to_idle,true);
     await cdp('Target.activateTarget',{targetId:first.target_id});
     await waitFor(()=>evaluate(sid,"document.title==='WebHelm · Idle' && !document.getElementById('sponsor-link')?.hidden && document.getElementById('sponsor-image').complete"),'visible placeholder image',150);
     await waitFor(()=>hits>0,'real anonymous staging slot request',100);
+    await waitFor(()=>evaluate(sid,"!document.getElementById('global-stats').hidden && Number(document.getElementById('total-calls').textContent.replace(/[^0-9]/g,''))===12345 && document.getElementById('total-users').textContent==='87'"),'app-scoped public statistics fixture in Idle',150);
+    console.log('STATS UI PASS: shared app endpoint, anonymous GET, formatted totals, real Chrome fixture.');
     assert.equal(await evaluate(sid,"!!document.getElementById('sponsor-title')||!!document.getElementById('sponsor-body')"),false);
     const dir=process.env.WEBHELM_USER_EVIDENCE_DIR;
     const save=async name=>{if(dir){fs.mkdirSync(dir,{recursive:true});const img=await cdp('Page.captureScreenshot',{format:'png'},sid);fs.writeFileSync(path.join(dir,name),Buffer.from(img.data,'base64'))}};
