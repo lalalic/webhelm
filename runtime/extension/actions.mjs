@@ -58,8 +58,8 @@ async function refresh(){
 function applyCatalog(data){
  if(!Array.isArray(data?.items))throw Error(t("catalog_unavailable","Local catalog did not respond"));
  items=data.items;packs=Array.isArray(data.packs)?data.packs:[];catalogLoaded=true;
- const sources=["Official","Public","Local"];
- const tags=[...sources,...[...new Set([...items.flatMap(x=>[...x.tags,...(x.platformTags||[])]),...packs.flatMap(x=>[...x.tags,...Object.values(x.platformCatalog||{}).flatMap(m=>[...m.tags,...m.actions.flatMap(a=>a.tags)])]),...items.filter(x=>x.blocked).map(x=>x.source)])].filter(t=>!sources.includes(t)&&t!=="Override").sort((a,b)=>a.localeCompare(b))];
+ const sources=["Official","Local"];
+ const tags=[...sources,...[...new Set([...items.flatMap(x=>[...x.tags,...(x.platformTags||[])]),...packs.flatMap(x=>[...x.tags,...Object.values(x.platformCatalog||{}).flatMap(m=>[...m.tags,...m.actions.flatMap(a=>a.tags)])]),...items.filter(x=>x.blocked).map(x=>x.source)])].filter(t=>!sources.includes(t)&&t!=="Override"&&t!=="Public").sort((a,b)=>a.localeCompare(b))];
  if(selectedTag&&!tags.includes(selectedTag))selectedTag="";
  renderTabs(tags);
  const messages=[...(data.errors||[]).map(e=>[e.platform,e.action,e.error].filter(Boolean).join(" · ")),...(data.registryErrors||[]).map(e=>t("registry_error","Registry: $1",[e.pack,e.error].filter(Boolean).join(" · ")))];
@@ -135,7 +135,7 @@ function render(){
  }
  for(const p of packs)for(const platform of p.platforms){
   const m=platformMetadata(p,platform);const tags=allPlatformTags(p,platform);const match=(!q||[platform,p.title,p.description,m?.title,...tags,...(m?.actions||[]).flatMap(a=>[a.name,a.title,a.description])].join(" ").toLowerCase().includes(q))&&(!selectedTag||(tags.includes(selectedTag)||p.registry===selectedTag));
-  if(match||groups.has(platform)&&!["Official","Public","Local","Override","Conflict"].includes(selectedTag))group(platform).packs.push(p);
+  if(match||groups.has(platform)&&!["Official","Local","Override","Conflict"].includes(selectedTag))group(platform).packs.push(p);
  }
  $("count").textContent=catalogLoaded?t("platform_count","$1 of $2 platforms",groups.size,all.size):busy?t("loading_platforms","Loading installed platforms…"):t("catalog_unavailable","Local catalog did not respond");
  const results=$("results");results.replaceChildren();

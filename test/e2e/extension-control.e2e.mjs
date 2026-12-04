@@ -358,18 +358,20 @@ actions:
     const closeCard=()=>evaluate(catalogSid,"document.getElementById('close-platform-dialog').click()");
     const modalText=()=>evaluate(catalogSid,"document.getElementById('platform-dialog-actions').innerText");
     assert.ok(await state()>=2);
-    // The loading slot must occupy the same geometry in all states. A real
+    // The floating loader must not occupy any layout space. A real
     // refresh should not move existing cards or search/filter controls.
     const layout=()=>evaluate(catalogSid,"JSON.stringify(['#search','#tags','#results'].map(q=>{const r=document.querySelector(q).getBoundingClientRect();return [r.x,r.y,r.width]}))");
     const settledLayout=await layout();
     await evaluate(catalogSid,"document.getElementById('reload').click()");
     await waitFor(()=>evaluate(catalogSid,"!document.getElementById('loading-state').hidden && document.getElementById('reload').disabled"),'loading indicator during refresh',100);
     assert.equal(await layout(),settledLayout,'loading must not move catalog');
+    assert.equal(await evaluate(catalogSid,"getComputedStyle(document.getElementById('loading-state')).position"),'fixed');
+    assert.equal(await evaluate(catalogSid,"getComputedStyle(document.getElementById('loading-state')).pointerEvents"),'none');
     await waitFor(()=>evaluate(catalogSid,"!document.getElementById('reload').disabled"),'stable layout refresh complete',250);
     assert.equal(await layout(),settledLayout,'settling must not move catalog');
-    assert.equal(await evaluate(catalogSid,"document.getElementById('loading-state').getBoundingClientRect().height"),36);
+    assert.equal(await evaluate(catalogSid,"document.getElementById('loading-state').getBoundingClientRect().height"),0);
     console.log('STABLE LOADING PASS: same search, tabs and grid geometry before, during and after refresh.');
-    assert.deepEqual(await evaluate(catalogSid,"[...document.querySelectorAll('#tags button')].slice(0,4).map(e=>e.dataset.tag)"),['','Official','Public','Local']);
+    assert.deepEqual(await evaluate(catalogSid,"[...document.querySelectorAll('#tags button')].slice(0,3).map(e=>e.dataset.tag)"),['','Official','Local']);
     assert.equal(await evaluate(catalogSid,"!!document.querySelector('#tags [data-tag=Override]')"),false);
     assert.equal(await evaluate(catalogSid,"document.querySelectorAll('#results .action-row').length"),0);
     assert.equal(await tag('automation'),'true');
@@ -494,7 +496,7 @@ actions:
     await waitFor(()=>evaluate(catalogSid,"!document.getElementById('reload').disabled && !document.querySelector('[data-platform=delete-fixture]')"),'local fixture removed',400);
     assert.equal(fs.existsSync(deleteFixture),false);assert.ok(fs.existsSync(mockPlatform));
     console.log('LOCAL REMOVE PASS: confirmation cancels deletion; confirmed removal deletes only selected local folder.');
-    assert.equal(await tag('Public'),'true');assert.equal(await tag(''),'true');
+    assert.equal(await evaluate(catalogSid,"!!document.querySelector('#tags [data-tag=Public]')"),false);assert.equal(await tag(''),'true');
     await evaluate(catalogSid,"for(const d of document.querySelectorAll('.platform-card details'))d.open=false");
     if(dir){const image=await cdp('Page.captureScreenshot',{format:'png'},catalogSid);fs.writeFileSync(path.join(dir,'marketplace-platform-cards.png'),Buffer.from(image.data,'base64'));}
     await cdp('Target.closeTarget',{targetId:catalog.targetId});await cdp('Target.closeTarget',{targetId:menu.targetId});
