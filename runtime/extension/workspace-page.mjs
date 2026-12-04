@@ -1,3 +1,5 @@
+import {t, localizePage} from "./i18n.mjs";
+localizePage();
 const params = new URLSearchParams(location.search);
 const workspace = params.get("workspace") || "";
 const role = params.get("role") || "";
@@ -17,13 +19,13 @@ const setText = (id, value) => {
   if (element) element.textContent = value;
 };
 
-setText("workspace-name", workspace || "Not assigned");
+setText("workspace-name", workspace || t("unassigned","Not assigned"));
 
 if (role === "idle" && workspace) {
-  setText("status-label", "Idle · Awaiting next task");
-  setText("description", "This tab is in the WebHelm pool and will be reused automatically when a task needs it.");
-  setText("help-text", "No action required. Leave this tab open. This status describes the tab, not daemon connectivity.");
+  setText("status-label", t("idle_wait","Idle · Awaiting next task"));
+  setText("description", t("idle_desc","This tab is in the WebHelm pool and will be reused automatically when a task needs it."));
+  setText("help-text", t("idle_help","No action required. Leave this tab open. This status describes the tab, not daemon connectivity."));
 } else if (role === "lease" && validTabId && workspace) {
-  setText("status-label", "Reserved for a task");
-  setText("description", "WebHelm has assigned this tab to a browser session.");
+  setText("status-label", t("reserved_task","Reserved for a task"));
+  setText("description", t("reserved_desc","WebHelm has assigned this tab to a browser session."));
 }

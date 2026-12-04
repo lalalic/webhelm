@@ -2,7 +2,8 @@
   "manifest_version": 3,
   "name": "WebHelm",
   "version": "1.0.65",
-  "description": "Own named Chrome tab-group workspaces and lazy reusable tab pools for browser agents.",
+  "description": "__MSG_extension_description__",
+  "default_locale": "en",
   "permissions": [
     "storage",
     "tabs",

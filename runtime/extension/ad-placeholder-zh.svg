@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 340" role="img" aria-label="在此投放广告">
+ <rect x="1" y="1" width="838" height="338" rx="16" fill="#f5f6f8" stroke="#a9aeb8" stroke-width="2" stroke-dasharray="7 6"/>
+ <g fill="#727986" stroke="#727986" stroke-width="2" transform="translate(390 100)"><rect width="60" height="44" rx="6" fill="none"/><circle cx="16" cy="13" r="4"/><path d="m5 37 15-14 10 9 14-17 11 12" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>
+ <text x="420" y="191" fill="#24272f" font-family="system-ui,sans-serif" font-size="27" font-weight="600" text-anchor="middle">在此投放广告</text>
+ <text x="420" y="222" fill="#646b77" font-family="system-ui,sans-serif" font-size="15" text-anchor="middle">预订此广告位</text>
+</svg>

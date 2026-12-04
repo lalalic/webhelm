@@ -12,6 +12,7 @@ const SOURCE_MODE=process.env.WEBHELM_SOURCE_MODE==='1';
 export const EXTENSION_HOME=path.resolve(process.env.WEBHELM_EXTENSION_HOME ||
   (SOURCE_MODE ? SOURCE : path.join(LOCAL_ROOT,'extension')));
 const FILES=[
+  'i18n.mjs','_locales/en/messages.json','_locales/zh_CN/messages.json','ad-placeholder-zh.svg',
   'manifest.json','service-worker.mjs','workspace-manager.mjs','workspace.html','helm.html','workspace-page.mjs',
   'commerce-config.mjs','idle-commerce.mjs','ad-placeholder.svg','ad-creative.mjs','usage.mjs',
   'actions.html','actions.mjs','actions.css',

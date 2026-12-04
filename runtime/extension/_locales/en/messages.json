@@ -1,0 +1,704 @@
+{
+  "connecting": {
+    "message": "Connecting…"
+  },
+  "advance": {
+    "message": "Advance"
+  },
+  "keep_alive": {
+    "message": "Keep Alive Sites"
+  },
+  "loading": {
+    "message": "Loading…"
+  },
+  "confirm_default": {
+    "message": "Stop the selected WebHelm session(s)? Tasks in progress may be interrupted. Queued jobs remain and may create new sessions."
+  },
+  "cancel": {
+    "message": "Cancel"
+  },
+  "confirm_stop": {
+    "message": "Confirm stop"
+  },
+  "version_label": {
+    "message": "WebHelm version"
+  },
+  "menu_label": {
+    "message": "WebHelm menu"
+  },
+  "add_active": {
+    "message": "Add active tab to Keep Alive"
+  },
+  "workspaces": {
+    "message": "Workspaces"
+  },
+  "queued_submissions": {
+    "message": "Queued submissions"
+  },
+  "confirm_clear": {
+    "message": "Confirm clear sessions"
+  },
+  "actions": {
+    "message": "Actions"
+  },
+  "usage": {
+    "message": "Usage"
+  },
+  "top_up": {
+    "message": "Top up"
+  },
+  "all": {
+    "message": "All"
+  },
+  "loading_platforms": {
+    "message": "Loading installed platforms…"
+  },
+  "refresh": {
+    "message": "Refresh"
+  },
+  "usage_period": {
+    "message": "Last 30 days · UTC · Local device only"
+  },
+  "credits_used": {
+    "message": "Credits used"
+  },
+  "successful_runs": {
+    "message": "Successful runs"
+  },
+  "daily_credits": {
+    "message": "Daily credits"
+  },
+  "today": {
+    "message": "Today"
+  },
+  "recent_activity": {
+    "message": "Recent activity"
+  },
+  "action": {
+    "message": "Action"
+  },
+  "date_utc": {
+    "message": "Date (UTC)"
+  },
+  "status": {
+    "message": "Status"
+  },
+  "credits": {
+    "message": "Credits"
+  },
+  "no_usage": {
+    "message": "No local usage yet."
+  },
+  "payment_note": {
+    "message": "Sandbox payments only · No live charges."
+  },
+  "advance_title": {
+    "message": "Advance · WebHelm"
+  },
+  "topup_price": {
+    "message": "USD 5 · 500 test credits · Stripe Sandbox"
+  },
+  "search": {
+    "message": "Search platforms and actions"
+  },
+  "filter_tag": {
+    "message": "Filter by tag"
+  },
+  "refresh_actions": {
+    "message": "Refresh actions"
+  },
+  "platforms": {
+    "message": "Platforms"
+  },
+  "daily_usage_chart": {
+    "message": "Daily credit usage for the last 30 days"
+  },
+  "credits_unit": {
+    "message": "credits"
+  },
+  "reserve_space": {
+    "message": "Reserve ad space"
+  },
+  "week_start": {
+    "message": "Week starting (UTC)"
+  },
+  "image_url": {
+    "message": "HTTPS image URL"
+  },
+  "destination_url": {
+    "message": "HTTPS destination"
+  },
+  "continue_stripe": {
+    "message": "Continue to Stripe"
+  },
+  "sponsored_placement": {
+    "message": "Sponsored placement"
+  },
+  "legacy_title": {
+    "message": "WebHelm · Legacy Tab"
+  },
+  "legacy_body": {
+    "message": "This is a legacy WebHelm tab. It will return to the managed pool when its session ends."
+  },
+  "request_failed": {
+    "message": "WebHelm request failed"
+  },
+  "stop_workspace": {
+    "message": "Stop all sessions in \"$ARG1$\"? Other workspaces are unaffected.",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "stop_session_confirm": {
+    "message": "Stop session $ARG1$…? Active work may be interrupted.",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "unsupported_stop": {
+    "message": "Unsupported stop action"
+  },
+  "empty_sites": {
+    "message": "Add an active HTTPS tab or enable Keep Alive from a WebHelm Session."
+  },
+  "logged_in": {
+    "message": "Logged in"
+  },
+  "heartbeat_failed": {
+    "message": "Heartbeat failed"
+  },
+  "login_required": {
+    "message": "Login required"
+  },
+  "login_unknown": {
+    "message": "Login not confirmed"
+  },
+  "release_failed": {
+    "message": "Tab release failed"
+  },
+  "no_heartbeat": {
+    "message": "No heartbeat action"
+  },
+  "checking_login": {
+    "message": "Checking login"
+  },
+  "paused_suffix": {
+    "message": " · Paused"
+  },
+  "site_tooltip": {
+    "message": "$ARG1$ · $ARG2$ · $ARG3$ · Click to open site",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      },
+      "arg2": {
+        "content": "$2"
+      },
+      "arg3": {
+        "content": "$3"
+      }
+    }
+  },
+  "site_open_label": {
+    "message": "$ARG1$: $ARG2$. Open site",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      },
+      "arg2": {
+        "content": "$2"
+      }
+    }
+  },
+  "remove_site": {
+    "message": "Remove $ARG1$ from Keep Alive",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "resume_heartbeat": {
+    "message": "Resume heartbeat after signing in"
+  },
+  "no_workspaces": {
+    "message": "No configured workspaces"
+  },
+  "untitled_tab": {
+    "message": "Untitled tab"
+  },
+  "update_daemon": {
+    "message": "Update the running WebHelm daemon to manage Keep Alive sites"
+  },
+  "disable_keep_alive": {
+    "message": "Disable Keep Alive for this site"
+  },
+  "enable_keep_alive": {
+    "message": "Enable Keep Alive for this site"
+  },
+  "exit_design": {
+    "message": "Exit Design Mode: restore ChatGPT tab"
+  },
+  "enter_design": {
+    "message": "Design Mode: split Session with active ChatGPT thread"
+  },
+  "stop_session": {
+    "message": "Stop Session"
+  },
+  "queue_heading": {
+    "message": "$ARG1$ Queue",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "waiting_daemon": {
+    "message": "Waiting for WebHelm daemon…"
+  },
+  "queue_message": {
+    "message": "$ARG1$ message",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "queue_cancel": {
+    "message": "Cancel $ARG1$ (best effort before sending)",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "online": {
+    "message": "Online"
+  },
+  "offline": {
+    "message": "Offline"
+  },
+  "applying_action": {
+    "message": "Applying WebHelm action…"
+  },
+  "last_stopped": {
+    "message": "Last action: stopped $ARG1$ session(s).",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "last_failed": {
+    "message": "Last action failed: $ARG1$",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "missing_stop_id": {
+    "message": "Missing WebHelm stop request ID"
+  },
+  "clear_sessions": {
+    "message": "Clear sessions"
+  },
+  "one_session": {
+    "message": "$ARG1$ session",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "many_sessions": {
+    "message": "$ARG1$ sessions",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "workspace_stats": {
+    "message": "$ARG1$/$ARG2$ available · $ARG3$ idle · $ARG4$",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      },
+      "arg2": {
+        "content": "$2"
+      },
+      "arg3": {
+        "content": "$3"
+      },
+      "arg4": {
+        "content": "$4"
+      }
+    }
+  },
+  "workspace_unavailable": {
+    "message": "Unavailable · $ARG1$",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "queue": {
+    "message": "Queue"
+  },
+  "runtime_unavailable": {
+    "message": "Local Runtime unavailable"
+  },
+  "runtime_busy": {
+    "message": "Local Runtime is busy. Refresh to inspect."
+  },
+  "request_unconfirmed": {
+    "message": "Request still unconfirmed. Refresh to inspect before retrying."
+  },
+  "catalog_unavailable": {
+    "message": "Local catalog did not respond"
+  },
+  "registry_error": {
+    "message": "Registry: $ARG1$",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "all_tag": {
+    "message": "All"
+  },
+  "platform_count": {
+    "message": "$ARG1$ of $ARG2$ platforms",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      },
+      "arg2": {
+        "content": "$2"
+      }
+    }
+  },
+  "action_count": {
+    "message": "$ARG1$ actions",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "available_install": {
+    "message": "Available to install"
+  },
+  "local_custom": {
+    "message": "Local customization"
+  },
+  "install": {
+    "message": "Install"
+  },
+  "confirm_third_party": {
+    "message": "Install third-party npm code $ARG1$? Actions run with local Runtime permissions. Only install packages you trust.",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "downloading": {
+    "message": "Verifying and downloading $ARG1$…",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "view_actions": {
+    "message": "View actions"
+  },
+  "credit_amount": {
+    "message": "$ARG1$ credits",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "copy_command": {
+    "message": "Copy command"
+  },
+  "copied": {
+    "message": "Copied"
+  },
+  "clipboard_unavailable": {
+    "message": "Clipboard unavailable"
+  },
+  "no_matches": {
+    "message": "No matching platforms."
+  },
+  "no_platforms": {
+    "message": "No platforms found."
+  },
+  "balance_unavailable": {
+    "message": "Local balance unavailable"
+  },
+  "daily_usage": {
+    "message": "$ARG1$ · $ARG2$ credits · $ARG3$ runs",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      },
+      "arg2": {
+        "content": "$2"
+      },
+      "arg3": {
+        "content": "$3"
+      }
+    }
+  },
+  "receipt_check": {
+    "message": "Receipt check: $ARG1$",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "invalid_checkout": {
+    "message": "Invalid Stripe checkout link"
+  },
+  "stripe_return": {
+    "message": "Stripe Sandbox · Return to Advance after checkout."
+  },
+  "credits_error": {
+    "message": "Credits: $ARG1$",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "actions_error": {
+    "message": "Actions: $ARG1$",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "one_action": {
+    "message": "$ARG1$ action",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "update": {
+    "message": "Update"
+  },
+  "installed": {
+    "message": "Installed"
+  },
+  "blocked": {
+    "message": "Blocked"
+  },
+  "free": {
+    "message": "Free"
+  },
+  "source_official": {
+    "message": "Official"
+  },
+  "source_public": {
+    "message": "Public"
+  },
+  "source_local": {
+    "message": "Local"
+  },
+  "source_override": {
+    "message": "Override"
+  },
+  "source_conflict": {
+    "message": "Conflict"
+  },
+  "state_completed": {
+    "message": "completed"
+  },
+  "state_failed": {
+    "message": "failed"
+  },
+  "state_reserved": {
+    "message": "reserved"
+  },
+  "reserve_ad_alt": {
+    "message": "Reserve advertising space"
+  },
+  "sponsor_alt": {
+    "message": "Sponsored advertisement"
+  },
+  "slot_price": {
+    "message": "USD $ARG1$ / week · Sandbox",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "invalid_payment": {
+    "message": "Invalid payment link"
+  },
+  "placeholder_asset": {
+    "message": "ad-placeholder.svg"
+  },
+  "unassigned": {
+    "message": "Not assigned"
+  },
+  "idle_wait": {
+    "message": "Idle · Awaiting next task"
+  },
+  "idle_desc": {
+    "message": "This tab is in the WebHelm pool and will be reused automatically when a task needs it."
+  },
+  "idle_help": {
+    "message": "No action required. Leave this tab open. This status describes the tab, not daemon connectivity."
+  },
+  "reserved_task": {
+    "message": "Reserved for a task"
+  },
+  "reserved_desc": {
+    "message": "WebHelm has assigned this tab to a browser session."
+  },
+  "badge_offline": {
+    "message": "WebHelm — daemon offline or status stale"
+  },
+  "badge_unknown": {
+    "message": "WebHelm — active session count unavailable"
+  },
+  "badge_sessions": {
+    "message": "WebHelm — $ARG1$ active Sessions",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "badge_sites": {
+    "message": " · $ARG1$ Keep Alive sites offline",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "badge_one_site": {
+    "message": " · $ARG1$ Keep Alive site offline",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "badge_one_session": {
+    "message": "WebHelm — $ARG1$ active Session",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "extension_description": {
+    "message": "Own named Chrome tab-group workspaces and lazy reusable tab pools for browser agents."
+  },
+  "error_daemon": {
+    "message": "WebHelm daemon is not responding"
+  },
+  "error_daemon_offline": {
+    "message": "WebHelm daemon is offline"
+  },
+  "error_busy": {
+    "message": "Another WebHelm operation is already running"
+  },
+  "error_session_active": {
+    "message": "Session is no longer active"
+  },
+  "error_session_tab_active": {
+    "message": "Session tab is no longer active"
+  },
+  "error_session_leased": {
+    "message": "Session tab is no longer leased"
+  },
+  "error_queue": {
+    "message": "Queue entry no longer available"
+  },
+  "error_keep_session": {
+    "message": "Keep Alive can be enabled only from a WebHelm Session"
+  },
+  "error_tab_changed": {
+    "message": "Active HTTPS tab changed; reopen the Keep Alive menu"
+  },
+  "error_site_missing": {
+    "message": "Keep Alive site is no longer registered"
+  },
+  "error_https": {
+    "message": "Keep Alive requires a normal HTTPS website"
+  },
+  "error_no_sessions": {
+    "message": "No active sessions in this workspace"
+  },
+  "error_no_active": {
+    "message": "No active sessions to stop"
+  },
+  "error_design_unavailable": {
+    "message": "Design Mode unavailable"
+  },
+  "error_design_chrome": {
+    "message": "Design Mode requires Chrome 155+ Split View APIs"
+  },
+  "error_design_activate": {
+    "message": "Activate a ChatGPT conversation tab before enabling Design Mode"
+  },
+  "error_design_restore": {
+    "message": "Design Mode restore is pending; cannot enable"
+  },
+  "error_design_tab": {
+    "message": "Session tab not found"
+  },
+  "error_design_group": {
+    "message": "Agent Session has no managed Chrome tab group"
+  },
+  "error_design_split": {
+    "message": "Agent tab is already in a Split View"
+  },
+  "error_design_pinned": {
+    "message": "Pinned Session tabs are not supported"
+  },
+  "error_design_chat_owned": {
+    "message": "Active ChatGPT tab is already owned, split or pinned"
+  },
+  "error_design_adjacent": {
+    "message": "Chrome could not place ChatGPT adjacent to the Session tab"
+  },
+  "error_image_url": {
+    "message": "Invalid HTTPS URL"
+  },
+  "error_ad_image": {
+    "message": "Invalid advertisement image"
+  },
+  "error_ad_large": {
+    "message": "Advertisement image too large"
+  },
+  "error_ad_empty": {
+    "message": "Empty advertisement image"
+  },
+  "error_service": {
+    "message": "Service unavailable"
+  },
+  "ui_language": {
+    "message": "en"
+  }
+}

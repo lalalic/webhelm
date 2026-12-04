@@ -4,10 +4,11 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import vm from 'node:vm';
+import {t,localizePage} from '../../runtime/extension/i18n.mjs';
 
 const extensionDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../runtime/extension');
 const html = readFileSync(path.join(extensionDir, 'helm.html'), 'utf8');
-const page = readFileSync(path.join(extensionDir, 'workspace-page.mjs'), 'utf8');
+const page = readFileSync(path.join(extensionDir, 'workspace-page.mjs'), 'utf8').replace(/^import[^\n]+\n/,'');
 const ids = ['workspace-name', 'status-label', 'description', 'help-text', 'sponsor-image', 'sponsor-title', 'sponsor-body', 'sponsor-link', 'sponsor-card', 'sponsor-setting', 'sponsor-opt-out'];
 
 function evaluate(query) {
@@ -20,18 +21,18 @@ function evaluate(query) {
     },
   };
   const location = new URL('chrome-extension://kkkpgmhpoeceojalkpfdidffdfnlgdog/helm.html' + query);
-  vm.runInNewContext(page, {document, location, URLSearchParams}, {timeout: 1000});
+  vm.runInNewContext(page, {document, location, URLSearchParams,t,localizePage:()=>{}}, {timeout: 1000});
   return {title: document.title, values: Object.fromEntries([...elements].map(([key, value]) => [key, value.textContent]))};
 }
 
 test('idle page contains a single image hyperlink, inline reservation and no text card', () => {
- assert.match(html, /<main aria-label="Sponsored placement">/);
+ assert.match(html, /<main aria-label="Sponsored placement"[^>]*>/);
  assert.match(html, /<a id="sponsor-link" hidden rel="noreferrer"/);
  assert.match(html, /<img id="sponsor-image"/);
  assert.match(html, /<dialog id="reserve-dialog"/);
  assert.doesNotMatch(html,/target="_blank"|id="sponsor-title"|id="sponsor-body"|id="sponsor-opt-out"/);
  const popup=readFileSync(path.join(extensionDir,'popup.html'),'utf8');
- assert.match(popup,/href="actions.html" target="_blank">Advance</);
+ assert.match(popup,/href="actions.html" target="_blank"[^>]*>Advance</);
  assert.doesNotMatch(popup,/sponsor-opt-out|commerce.html|Marketplace/);
  const advance=readFileSync(path.join(extensionDir,'actions.html'),'utf8');
  assert.match(advance,/id="balance"/);assert.match(advance,/id="topup"/);assert.match(advance,/id="usage-tab"/);
@@ -84,6 +85,6 @@ test('legacy workspace.html still preserves existing lease identity',()=>{
   const elements = new Map(ids.map(id=>[id,{textContent:''}]));
   const document = {title:'',getElementById:id=>elements.get(id)};
   const location = new URL('chrome-extension://kkkpgmhpoeceojalkpfdidffdfnlgdog/workspace.html?workspace=Harness&role=lease&tabId=75');
-  vm.runInNewContext(page,{document,location,URLSearchParams},{timeout:1000});
+  vm.runInNewContext(page,{document,location,URLSearchParams,t,localizePage:()=>{}},{timeout:1000});
   assert.equal(document.title,'__BW_TAB_75__');
 });

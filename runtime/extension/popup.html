@@ -27,7 +27,7 @@
     .workspace-row + .workspace-row { border-top:1px solid light-dark(var(--border),#334155); }
     .workspace-title { display:flex; align-items:center; gap:8px; justify-content:space-between; }
     .workspace-title strong { font-size:13px; overflow-wrap:anywhere; }
-    .workspace-title button { width:auto; flex-shrink:0; padding:4px 8px; font-size:11px; }
+    .workspace-title button { display:inline-flex; align-items:center; justify-content:center; width:27px; height:27px; flex-shrink:0; padding:5px; }
     .workspace-details { color:light-dark(var(--muted),#acb8c9); font-size:11px; margin:2px 0 0; white-space:nowrap; }
     .session-row { display:flex; align-items:center; gap:8px; padding:5px 0 0; }
     .session-info { min-width:0; flex:1; }
@@ -80,19 +80,19 @@
 </head>
 <body>
   <header class="panel-heading">
-    <span id="extension-version" class="extension-version" aria-label="WebHelm version"></span>
-    <span id="daemon-status" class="daemon-state" role="status">Connecting…</span>
+    <span id="extension-version" class="extension-version" aria-label="WebHelm version" data-i18n-aria-label="version_label"></span>
+    <span id="daemon-status" class="daemon-state" role="status" data-i18n="connecting">Connecting…</span>
   </header>
-  <nav class="product-menu" aria-label="WebHelm menu"><a href="actions.html" target="_blank">Advance</a></nav>
-  <div class="keepalive-heading"><strong>Keep Alive Sites</strong><button id="keepalive-add" aria-label="Add active tab to Keep Alive" title="Add active tab to Keep Alive" hidden>+</button></div>
-  <div id="keepalive-list" aria-label="Keep Alive Sites">Loading…</div>
-  <div id="workspace-list" class="session-list" aria-label="Workspaces" aria-live="polite">Connecting…</div>
-  <div id="queue-list" class="session-list" aria-label="Queued submissions" aria-live="polite" hidden></div>
-  <section id="confirmation" hidden aria-label="Confirm clear sessions">
-    <p id="confirm-text">Stop the selected WebHelm session(s)? Tasks in progress may be interrupted. Queued jobs remain and may create new sessions.</p>
+  <nav class="product-menu" aria-label="WebHelm menu" data-i18n-aria-label="menu_label"><a href="actions.html" target="_blank" data-i18n="advance">Advance</a></nav>
+  <div class="keepalive-heading"><strong data-i18n="keep_alive">Keep Alive Sites</strong><button id="keepalive-add" aria-label="Add active tab to Keep Alive" data-i18n-aria-label="add_active" title="Add active tab to Keep Alive" data-i18n-title="add_active" hidden>+</button></div>
+  <div id="keepalive-list" aria-label="Keep Alive Sites" data-i18n-aria-label="keep_alive" data-i18n="loading">Loading…</div>
+  <div id="workspace-list" class="session-list" aria-label="Workspaces" data-i18n-aria-label="workspaces" aria-live="polite" data-i18n="connecting">Connecting…</div>
+  <div id="queue-list" class="session-list" aria-label="Queued submissions" data-i18n-aria-label="queued_submissions" aria-live="polite" hidden></div>
+  <section id="confirmation" hidden aria-label="Confirm clear sessions" data-i18n-aria-label="confirm_clear">
+    <p id="confirm-text" data-i18n="confirm_default">Stop the selected WebHelm session(s)? Tasks in progress may be interrupted. Queued jobs remain and may create new sessions.</p>
     <div class="buttons">
-      <button id="cancel">Cancel</button>
-      <button class="danger" id="confirm">Confirm stop</button>
+      <button id="cancel" data-i18n="cancel">Cancel</button>
+      <button class="danger" id="confirm" data-i18n="confirm_stop">Confirm stop</button>
     </div>
   </section>
   <div id="message" role="status" aria-live="polite"></div>

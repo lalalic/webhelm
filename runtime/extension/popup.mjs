@@ -1,5 +1,7 @@
+import {t, localizePage, localizeError} from "./i18n.mjs";
 import {readKeptSites, keptSitesWithTitles, keepAliveAddCandidate, setStoredSite, readMenuWorkspaces, formatQueueElapsed} from './popup-data.mjs';
 import {siteIsOffline} from './site-registry.mjs';
+localizePage();
 const el = id => document.getElementById(id);
 el('extension-version').textContent = `v${chrome.runtime.getManifest().version}`;
 let confirming = false;
@@ -23,7 +25,7 @@ const queueOpenedAtSeconds=Math.floor(Date.now()/1000);
 
 async function rpc(method, args = {}) {
   const response = await chrome.runtime.sendMessage({method, args});
-  if (!response?.ok) throw new Error(response?.error?.message || 'WebHelm request failed');
+  if (!response?.ok) throw new Error(response?.error?.message || t("request_failed","WebHelm request failed"));
   return response.result;
 }
 
@@ -32,11 +34,11 @@ function showConfirmation(action, params = {}) {
   confirming = true;
   el('confirmation').hidden = false;
   if (action === 'stop-workspace') {
-    el('confirm-text').textContent = `Stop all sessions in "${params.workspace}"? Other workspaces are unaffected.`;
+    el('confirm-text').textContent = t("stop_workspace","Stop all sessions in \"$1\"? Other workspaces are unaffected.",params.workspace);
   } else if (action === 'stop') {
-    el('confirm-text').textContent = `Stop session ${params.sessionId.slice(0,12)}…? Active work may be interrupted.`;
+    el('confirm-text').textContent = t("stop_session_confirm","Stop session $1…? Active work may be interrupted.",params.sessionId.slice(0,12));
   } else {
-    throw new Error('Unsupported stop action');
+    throw new Error(t("unsupported_stop","Unsupported stop action"));
   }
 }
 
@@ -68,7 +70,9 @@ function iconButton(kind, disabled, onClick, title, active = false) {
     ? ['M12 3v18','M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z']
     : kind==='keepalive'
       ? ['M22 12h-4l-3 9L9 3l-3 9H2']
-      : ['M6 6h12v12H6z','M9 9l6 6','M15 9l-6 6'];
+      : kind==="clear"
+        ? ["M3 6h18","M8 6V4h8v2","M6 6l1 14h10l1-14","M10 10v6","M14 10v6"]
+        : ['M6 6h12v12H6z','M9 9l6 6','M15 9l-6 6'];
   for(const d of paths){
     const path=document.createElementNS('http://www.w3.org/2000/svg','path');
     path.setAttribute('d',d);
@@ -104,7 +108,7 @@ el('keepalive-add').addEventListener('click',async()=>{
     await rpc('workspace.control.site.addActive',{tabId,origin,url});
     renderAddCandidate(null);
     lastSiteSignature=''; lastSignature='';
-  } catch(error) { el('message').textContent=error.message; }
+  } catch(error) { el('message').textContent=localizeError(error.message); }
   finally { addingSite=false; el('keepalive-add').disabled=false; refresh(); }
 });
 
@@ -115,15 +119,15 @@ function renderKeptSites(sites, busy, connected) {
   const target = el('keepalive-list');
   target.replaceChildren();
   if (!sites.length) {
-    target.textContent='Add an active HTTPS tab or enable Keep Alive from a WebHelm Session.';
+    target.textContent=t("empty_sites","Add an active HTTPS tab or enable Keep Alive from a WebHelm Session.");
     return;
   }
-  const labels={alive:'Logged in',failed:'Heartbeat failed',login_required:'Login required',unknown:'Login not confirmed',
-    error:'Heartbeat failed',release_error:'Tab release failed',unsupported:'No heartbeat action',pending:'Checking login'};
+  const labels={alive:t("logged_in","Logged in"),failed:t("heartbeat_failed","Heartbeat failed"),login_required:t("login_required","Login required"),unknown:t("login_unknown","Login not confirmed"),
+    error:t("heartbeat_failed","Heartbeat failed"),release_error:t("release_failed","Tab release failed"),unsupported:t("no_heartbeat","No heartbeat action"),pending:t("checking_login","Checking login")};
   for (const site of sites) {
     const row=document.createElement('div'); row.className='keepalive-row';
     const loggedIn=site.status==='alive';
-    const statusText=(labels[site.status] || labels.pending)+(site.paused?' · Paused':'')+(site.reason&&site.reason!==site.status?' · '+(labels[site.reason]||site.reason):'');
+    const statusText=(labels[site.status] || labels.pending)+(site.paused?t("paused_suffix"," · Paused"):'')+(site.reason&&site.reason!==site.status?' · '+(labels[site.reason]||site.reason):'');
     const status=document.createElement('span'); status.className='keepalive-status';
     status.dataset.status=loggedIn?'alive':siteIsOffline(site)?'offline':'inactive';
     status.title=statusText;
@@ -133,26 +137,26 @@ function renderKeptSites(sites, busy, connected) {
       try {
         if (canControlSites) await rpc('workspace.control.site.open',{siteId:site.id});
         else await chrome.tabs.create({url:site.url,active:true});
-      } catch(error){el('message').textContent=error.message;}
+      } catch(error){el('message').textContent=localizeError(error.message);}
     },`tab-title keepalive-name ${loggedIn?'is-logged-in':''}`);
-    name.title=`${label} · ${siteLabel(site.url)} · ${statusText} · Click to open site`;
-    name.setAttribute('aria-label',`${label}: ${statusText}. Open site`);
+    name.title=t("site_tooltip","$1 · $2 · $3 · Click to open site",label,siteLabel(site.url),statusText);
+    name.setAttribute('aria-label',t("site_open_label","$1: $2. Open site",label,statusText));
     const remove=actionButton('×',false,async()=>{
       try {
         if (canControlSites) await rpc('workspace.control.site.remove',{siteId:site.id});
         else await setStoredSite(chrome,site.url,false);
         lastSiteSignature='';lastSignature='';refresh();
-      } catch(error){el('message').textContent=error.message;}
+      } catch(error){el('message').textContent=localizeError(error.message);}
     },'keepalive-remove');
-    remove.title=`Remove ${siteLabel(site.url)} from Keep Alive`;
+    remove.title=t("remove_site","Remove $1 from Keep Alive",siteLabel(site.url));
     remove.setAttribute('aria-label',remove.title);
     row.append(status,name);
     if (site.paused) {
       const resume=actionButton('↻',!connected,async()=>{
         try {await rpc('workspace.control.site.resume',{siteId:site.id});lastSiteSignature='';refresh();}
-        catch(error){el('message').textContent=error.message;}
+        catch(error){el('message').textContent=localizeError(error.message);}
       },'keepalive-remove');
-      resume.title=resume.getAttribute('aria-label') || 'Resume heartbeat after signing in';
+      resume.title=resume.getAttribute('aria-label') || t("resume_heartbeat","Resume heartbeat after signing in");
       resume.setAttribute('aria-label',resume.title);
       row.append(resume);
     }
@@ -170,7 +174,7 @@ function renderWorkspaces(workspaces, busy, connected) {
   const target = el('workspace-list');
   target.replaceChildren();
   if (!workspaces.length) {
-    target.textContent = 'No configured workspaces';
+    target.textContent = t("no_workspaces","No configured workspaces");
     return;
   }
   for (const workspace of workspaces) {
@@ -180,24 +184,26 @@ function renderWorkspaces(workspaces, busy, connected) {
     header.className = 'workspace-title';
     const heading = document.createElement('strong');
     heading.textContent = workspace.name;
-    header.append(heading, actionButton('Clear sessions', busy || !connected || !workspace.sessions.length,
-      () => showConfirmation('stop-workspace', {workspace:workspace.name})));
+    header.append(heading, iconButton("clear", busy || !connected || !workspace.sessions.length,
+      () => showConfirmation("stop-workspace", {workspace:workspace.name}), t("clear_sessions","Clear sessions")));
     const info = document.createElement('div');
     info.className = 'workspace-details';
+    const count = workspace.sessions.length;
+    const sessions = count === 1 ? t("one_session","$1 session",count) : t("many_sessions","$1 sessions",count);
     info.textContent = workspace.initialized
-      ? `${workspace.available}/${workspace.poolSize} available · ${workspace.idleTabs} idle · ${workspace.sessions.length} session${workspace.sessions.length === 1 ? "" : "s"}`
-      : `Unavailable · ${workspace.sessions.length} session${workspace.sessions.length === 1 ? "" : "s"}`;
+      ? t("workspace_stats","$1/$2 available · $3 idle · $4",workspace.available,workspace.poolSize,workspace.idleTabs,sessions)
+      : t("workspace_unavailable","Unavailable · $1",sessions);
     row.append(header, info);
     for (const session of workspace.sessions) {
       const sessionRow = document.createElement('div');
       sessionRow.className = 'session-row';
       const details = document.createElement('div');
       details.className = 'session-info';
-      const title = actionButton(session.tab_title || 'Untitled tab', busy || !connected || !session.tabId, async () => {
+      const title = actionButton(session.tab_title || t("untitled_tab","Untitled tab"), busy || !connected || !session.tabId, async () => {
         try { await rpc('workspace.control.activateTab', {sessionId:session.session_id}); }
-        catch(error) { el('message').textContent=error.message; }
+        catch(error) { el('message').textContent=localizeError(error.message); }
       }, 'tab-title');
-      title.title = session.tab_title || 'Untitled tab';
+      title.title = session.tab_title || t("untitled_tab","Untitled tab");
       details.append(title);
       const siteId=originForTab(session.tab_url);
       sessionRow.append(details);
@@ -208,10 +214,10 @@ function renderWorkspaces(workspaces, busy, connected) {
           try {
             await rpc('workspace.control.site.toggle',{sessionId:session.session_id,enabled:!enabled});
             lastSignature='';refresh();
-          } catch(error){el('message').textContent=error.message;}
+          } catch(error){el('message').textContent=localizeError(error.message);}
         },!canControlSites
-          ? 'Update the running WebHelm daemon to manage Keep Alive sites'
-          : enabled ? 'Disable Keep Alive for this site' : 'Enable Keep Alive for this site',enabled);
+          ? t("update_daemon","Update the running WebHelm daemon to manage Keep Alive sites")
+          : enabled ? t("disable_keep_alive","Disable Keep Alive for this site") : t("enable_keep_alive","Enable Keep Alive for this site"),enabled);
         if (siteIsOffline(registered)) toggle.classList.add('site-offline');
         sessionRow.append(toggle);
       }
@@ -222,15 +228,15 @@ function renderWorkspaces(workspaces, busy, connected) {
               await rpc('workspace.control.design.toggle',{sessionId:session.session_id});
               lastSignature='';
               refresh();
-            } catch(error){el('message').textContent=error.message;}
+            } catch(error){el('message').textContent=localizeError(error.message);}
           },session.designActive
-          ? 'Exit Design Mode: restore ChatGPT tab'
-          : 'Design Mode: split Session with active ChatGPT thread',session.designActive);
+          ? t("exit_design","Exit Design Mode: restore ChatGPT tab")
+          : t("enter_design","Design Mode: split Session with active ChatGPT thread"),session.designActive);
         sessionRow.append(designButton);
       }
       sessionRow.append(iconButton('stop', busy || !connected,
         () => showConfirmation('stop', {sessionId:session.session_id}),
-        'Stop Session'));
+        t("stop_session","Stop Session")));
       row.append(sessionRow);
     }
     target.append(row);
@@ -271,7 +277,7 @@ function renderQueue(items, busy, connected) {
     if(!group){
       group=document.createElement('section');group.className='queue-platform';
       const heading=document.createElement('strong');heading.className='queue-platform-title';
-      heading.textContent=platform==='Queue'?'Queue':platform+' Queue';
+      heading.textContent=platform==="Queue"?t("queue","Queue"):t("queue_heading","$1 Queue",platform);
       const list=document.createElement('div');list.className='queue-platform-threads';
       group.append(heading,list);queueGroups.set(platform,group);
     }
@@ -288,7 +294,7 @@ function renderQueue(items, busy, connected) {
           const queueId=thread.querySelector('.queue-row')?.dataset.queueId;
           if(!queueId)return;
           try{await rpc('workspace.control.openQueue',{queueId});}
-          catch(error){el('message').textContent=error.message;}
+          catch(error){el('message').textContent=localizeError(error.message);}
         });
         const rows=document.createElement('div');rows.className='queue-thread-rows';
         thread.append(link,rows);queueThreadGroups.set(threadKey,thread);
@@ -310,15 +316,15 @@ function renderQueue(items, busy, connected) {
           const remove=actionButton('×',false,async()=>{
             try{
               const result=await rpc('workspace.control.queueCancel',{queueId:item.id});
-              if(result.id)el('message').textContent='Waiting for WebHelm daemon…';
-            }catch(error){el('message').textContent=error.message;}
+              if(result.id)el('message').textContent=t("waiting_daemon","Waiting for WebHelm daemon…");
+            }catch(error){el('message').textContent=localizeError(error.message);}
             refresh();
           },'queue-remove');
           info.append(title,meta);row.append(info,remove);queueRows.set(key,row);
         }
         const title=row.querySelector('.queue-title');
-        title.textContent=item.title||platform+' message';
-        title.title=item.title||platform+' message';
+        title.textContent=item.title||t("queue_message","$1 message",platform);
+        title.title=item.title||t("queue_message","$1 message",platform);
         row.dataset.queueId=item.id;
         row.dataset.state=item.state;
         const elapsed=formatQueueElapsed(item.created_at,queueOpenedAtSeconds);
@@ -326,7 +332,7 @@ function renderQueue(items, busy, connected) {
         row.querySelector('.queue-meta').textContent='('+(elapsed??'–')+'/'+attempts+')';
         const remove=row.querySelector('.queue-remove');
         remove.disabled=busy||!connected;
-        remove.title='Cancel '+title.textContent+' (best effort before sending)';
+        remove.title=t("queue_cancel","Cancel $1 (best effort before sending)",title.textContent);
         remove.setAttribute('aria-label',remove.title);
         if(row.parentElement!==rows)rows.append(row);
       }
@@ -341,7 +347,7 @@ async function refresh() {
   refreshRunning = true;
   try {
     const state = await rpc('workspace.control.status');
-    el('daemon-status').textContent = state.connected ? 'Online' : 'Offline';
+    el('daemon-status').textContent = state.connected ? t("online","Online") : t("offline","Offline");
     el('daemon-status').className = `daemon-state ${state.connected ? 'online' : 'offline'}`;
     const busy = Boolean(state.request);
     canControlSites=Array.isArray(state.keptSites);
@@ -355,18 +361,18 @@ async function refresh() {
     renderQueue(currentQueue,busy,state.connected);
     el('confirm').disabled = !state.connected || busy;
     if (busy) {
-      el('message').textContent = 'Applying WebHelm action…';
+      el('message').textContent = t("applying_action","Applying WebHelm action…");
     } else if (state.lastResult) {
       el('message').textContent = state.lastResult.ok
-        ? (state.lastResult.queue_id ? '' : `Last action: stopped ${state.lastResult.stoppedCount} session(s).`)
-        : `Last action failed: ${state.lastResult.error}`;
+        ? (state.lastResult.queue_id ? '' : t("last_stopped","Last action: stopped $1 session(s).",state.lastResult.stoppedCount))
+        : t("last_failed","Last action failed: $1",localizeError(state.lastResult.error));
     }
   } catch (error) {
     renderAddCandidate(null);
     el('confirm').disabled = true;
-    el('daemon-status').textContent = 'Offline';
+    el('daemon-status').textContent = t("offline","Offline");
     el('daemon-status').className = 'daemon-state offline';
-    el('message').textContent = error.message;
+    el('message').textContent = localizeError(error.message);
   } finally {
     refreshRunning = false;
   }
@@ -382,10 +388,10 @@ el('confirm').addEventListener('click', async () => {
   el('confirm').disabled = true;
   try {
     const result = await rpc('workspace.control.requestStop', chosen);
-    if (!result.id) throw new Error('Missing WebHelm stop request ID');
-    el('message').textContent = 'Waiting for WebHelm daemon…';
+    if (!result.id) throw new Error(t("missing_stop_id","Missing WebHelm stop request ID"));
+    el('message').textContent = t("waiting_daemon","Waiting for WebHelm daemon…");
   } catch (error) {
-    el('message').textContent = error.message;
+    el('message').textContent = localizeError(error.message);
   } finally {
     confirming = false;
     el('confirmation').hidden = true;

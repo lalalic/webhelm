@@ -10,12 +10,30 @@ import {stageExtension,EXTENSION_ID} from '../../runtime/extension-manager.mjs';
 import {chromeLaunchArgs,chromeMajor as detectChromeMajor} from '../../runtime/chrome.mjs';
 
 const repo=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
-const testedRuntime=process.env.WEBHELM_TEST_RUNTIME_ROOT?path.resolve(process.env.WEBHELM_TEST_RUNTIME_ROOT):repo;
+let testedRuntime=process.env.WEBHELM_TEST_RUNTIME_ROOT?path.resolve(process.env.WEBHELM_TEST_RUNTIME_ROOT):repo;
 const RUNTIME_VERSION=JSON.parse(fs.readFileSync(path.join(testedRuntime,'package.json'),'utf8')).version;
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'webhelm-rename-e2e-'));
 const browserLog=fs.openSync(path.join(root,'browser.log'),'a');
 const daemonLog=fs.openSync(path.join(root,'daemon.log'),'a');
-const extension=stageExtension(path.join(root,'extension'));
+// macOS headless Chrome ignores --lang when the system UI is English.
+// Exercise the Chinese catalog with the real native i18n loader in a private
+// Runtime copy, without modifying the production catalog or OS preferences.
+let stage=stageExtension;
+if(process.env.WEBHELM_I18N_ZH_FIXTURE==='1'){
+  assert.equal(process.env.WEBHELM_I18N_ONLY,'1');
+  assert.equal(process.env.WEBHELM_TEST_LOCALE,'zh-CN');
+  const fixture=path.join(root,'zh-runtime');
+  fs.mkdirSync(fixture);
+  for(const name of ['runtime','bin'])fs.cpSync(path.join(testedRuntime,name),path.join(fixture,name),{recursive:true});
+  fs.copyFileSync(path.join(testedRuntime,'package.json'),path.join(fixture,'package.json'));
+  fs.symlinkSync(path.join(testedRuntime,'node_modules'),path.join(fixture,'node_modules'),'dir');
+  const locales=path.join(fixture,'runtime/extension/_locales');
+  fs.copyFileSync(path.join(locales,'zh_CN/messages.json'),path.join(locales,'en/messages.json'));
+  testedRuntime=fixture;
+  stage=(await import(path.join(fixture,'runtime/extension-manager.mjs'))).stageExtension;
+  console.log('CHINESE CATALOG FIXTURE: native message loader; OS UI language unchanged');
+}
+const extension=stage(path.join(root,'extension'));
 // One explicitly opted-in mock platform verifies the full daemon -> platform
 // Action -> Extension status path without contacting a real authenticated site.
 const mockPlatforms=path.join(root,'platforms');
@@ -73,7 +91,8 @@ if(process.env.WEBHELM_PUBLIC_USER_ONLY==='1'){
 const browserPath=process.env.WEBHELM_TEST_CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const chromeMajor=detectChromeMajor(browserPath);
 const launchArgs=chromeLaunchArgs(path.join(root,'chrome'),port,extension.path,chromeMajor);
-const chrome=spawn(browserPath,[...launchArgs.slice(0,-1),'--headless=new','--disable-gpu','about:blank'],
+const locale=process.env.WEBHELM_TEST_LOCALE;
+const chrome=spawn(browserPath,[...launchArgs.slice(0,-1),'--headless=new','--disable-gpu',...(locale?['--lang='+locale]:[]),'about:blank'],
   {stdio:['ignore',browserLog,browserLog]});
 const helpersDir=path.join(env.WEBHELM_LOCAL_ROOT,'helpers');
 fs.mkdirSync(helpersDir,{recursive:true});
@@ -194,7 +213,38 @@ try {
   }
   const first=await Promise.race([request({op:'start'}),sleep(15000).then(()=>{throw Error('Isolated daemon Session did not start');})]);
   assert.equal(first.workspace,'WebHelm');
-  if(process.env.WEBHELM_LOCAL_CREDITS_ONLY==='1'){
+  if(process.env.WEBHELM_I18N_ONLY==='1'){
+    const zh=locale==='zh-CN';
+    const nav=await request({op:'exec',session_id:first.session_id,code:"await goto_url('data:text/html,%3Ctitle%3ELocale%20test%3C%2Ftitle%3E')"});
+    assert.equal(nav.ok,true);
+    const target=await cdp('Target.createTarget',{url:`chrome-extension://${EXTENSION_ID}/popup.html`});
+    const sid=await attach(target.targetId);
+    await waitFor(()=>evaluate(sid,`document.querySelector('.workspace-title button svg')!==null && !document.querySelector('.workspace-title button').disabled`),'localized clear icon and active session');
+    const state=await evaluate(sid,`({locale:chrome.i18n.getUILanguage(),lang:document.documentElement.lang,heading:document.querySelector('.keepalive-heading strong').textContent,clear:document.querySelector('.workspace-title button').getAttribute('aria-label'),stats:document.querySelector('.workspace-details').textContent,icon:!!document.querySelector('.workspace-title button svg'),text:document.querySelector('.workspace-title button').textContent})`);
+    console.log('LOCALIZED POPUP',JSON.stringify(state));
+    assert.equal(state.heading,zh?'保活站点':'Keep Alive Sites');
+    assert.equal(state.lang,zh?'zh-CN':'en');
+    assert.equal(state.clear,zh?'清理会话':'Clear sessions');
+    assert.equal(state.text,'');assert.equal(state.icon,true);
+    assert.match(state.stats,zh?/1 个会话/:/1 session/);
+    await evaluate(sid,"document.querySelector('.workspace-title button').click()");
+    assert.match(await evaluate(sid,"document.querySelector('#confirm-text').textContent"),zh?/停止“WebHelm”中的所有会话/:/Stop all sessions in "WebHelm"/);
+    await evaluate(sid,"document.getElementById('cancel').click()");
+    assert.equal((await request({op:'list'})).session_count,1);
+    const advance=await cdp('Target.createTarget',{url:`chrome-extension://${EXTENSION_ID}/actions.html`});
+    const advanceSid=await attach(advance.targetId);
+    await waitFor(()=>evaluate(advanceSid,`document.readyState==='complete' && document.getElementById('usage-tab')?.textContent===${JSON.stringify(zh?'用量':'Usage')}`),'localized Advance loaded');
+    assert.equal(await evaluate(advanceSid,"document.getElementById('usage-tab').textContent"),zh?'用量':'Usage');
+    assert.equal(await evaluate(advanceSid,"document.getElementById('topup').textContent"),zh?'充值':'Top up');
+    assert.equal(await evaluate(advanceSid,"document.getElementById('search').placeholder"),zh?'搜索平台和操作':'Search platforms and actions');
+    const idle=await cdp('Target.createTarget',{url:`chrome-extension://${EXTENSION_ID}/helm.html?workspace=I18n&role=idle`});
+    const idleSid=await attach(idle.targetId);
+    await waitFor(()=>evaluate(idleSid,`document.title==='WebHelm · Idle' && document.getElementById('reserve-heading')?.textContent===${JSON.stringify(zh?'预订广告位':'Reserve ad space')}`),'localized ad page loaded');
+    assert.equal(await evaluate(idleSid,"document.getElementById('reserve-heading').textContent"),zh?'预订广告位':'Reserve ad space');
+    assert.equal(await evaluate(idleSid,"document.title"),'WebHelm · Idle');
+    await request({op:'stop',session_id:first.session_id});
+    console.log('I18N E2E PASS',locale||'default');
+  }else if(process.env.WEBHELM_LOCAL_CREDITS_ONLY==='1'){
     const {LocalCredits}=await import('../../runtime/local-credits.mjs');
     const local=new LocalCredits(path.join(env.WEBHELM_CONFIG_ROOT,'credits.sqlite3'));
     const paidFixture=process.env.WEBHELM_TEST_PAID_ORDER_FILE;
@@ -511,7 +561,8 @@ actions:
       groups:[...document.querySelectorAll('.workspace-row')].map(row=>({
         label:row.querySelector('.workspace-title strong')?.textContent,
         stats:row.querySelector('.workspace-details')?.textContent,
-        action:row.querySelector('.workspace-title button')?.textContent,
+        action:row.querySelector('.workspace-title button')?.getAttribute('aria-label'),
+        iconOnly:!!row.querySelector('.workspace-title button svg')&&!row.querySelector('.workspace-title button')?.textContent,
       })),
       hasGlobalStop:!!document.querySelector('#clear'),
       hasTotals:!!document.querySelector('.stats'),
@@ -530,7 +581,7 @@ actions:
   assert.equal(displayed.queueHidden,true,'empty queue has no visible section');
   assert.equal(displayed.hasGeneralQueueHeading,false,'no redundant global Queue heading');
   assert.equal(displayed.hasEmptyQueueText,false,'no empty queue placeholder');
-  assert.ok(displayed.groups.every(group=>group.action==='Clear sessions'));
+  assert.ok(displayed.groups.every(group=>group.action==='Clear sessions'&&group.iconOnly));
   assert.ok(displayed.groups.every(group=>/1 session$/.test(group.stats)));
   assert.ok(displayed.height<450,'popup remains compact with two active workspaces');
   console.log('COMPACT WORKSPACE UI',JSON.stringify({groups:displayed.groups,height:displayed.height}));

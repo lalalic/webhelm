@@ -1,3 +1,4 @@
+import {t, localizeError} from "./i18n.mjs";
 import {api} from "./commerce-config.mjs";
 import {httpsUrl,loadAdImage} from "./ad-creative.mjs";
 const params=new URLSearchParams(location.search);
@@ -7,10 +8,10 @@ if(params.get("role")==="idle"&&params.get("workspace")){
  function clearImage(){if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null}}
  function hide(){generation++;clearTimeout(timer);clearImage();link.hidden=true;link.removeAttribute("href");image.removeAttribute("src");if(dialog.open)dialog.close()}
  function showPlaceholder(){
-  clearImage();placeholder=true;link.dataset.empty="true";link.href="#reserve";image.src=chrome.runtime.getURL("ad-placeholder.svg");image.alt="Reserve advertising space";link.hidden=false;
+  clearImage();placeholder=true;link.dataset.empty="true";link.href="#reserve";image.src=chrome.runtime.getURL(t("placeholder_asset","ad-placeholder.svg"));image.alt=t("reserve_ad_alt","Reserve advertising space");link.hidden=false;
  }
  function showSponsor(url,destination){
-  clearImage();objectUrl=url;placeholder=false;link.dataset.empty="false";link.href=destination;image.src=url;image.alt="Sponsored advertisement";link.hidden=false;
+  clearImage();objectUrl=url;placeholder=false;link.dataset.empty="false";link.href=destination;image.src=url;image.alt=t("sponsor_alt","Sponsored advertisement");link.hidden=false;
  }
  async function load(){
   hide();if(document.visibilityState!=="visible")return;
@@ -40,9 +41,9 @@ if(params.get("role")==="idle"&&params.get("workspace")){
   loadingSlots=true;$("slot-status").textContent="";$("pay").disabled=true;dialog.showModal();
   try{
    const d=await api("slots/available");$("week").replaceChildren(...d.weeks.map(w=>new Option(w,w)));
-   $("slot-price").textContent="USD "+(d.price/100).toFixed(2)+" / week · Sandbox";
+   $("slot-price").textContent=t("slot_price","USD $1 / week · Sandbox",(d.price/100).toFixed(2));
    $("pay").disabled=!d.billingEnabled||!d.weeks.length;
-  }catch(e){$("slot-status").textContent=e.message}finally{loadingSlots=false}
+  }catch(e){$("slot-status").textContent=localizeError(e.message)}finally{loadingSlots=false}
  });
  $("close-reserve").onclick=()=>dialog.close();
  $("reserve-form").onsubmit=async e=>{
@@ -53,9 +54,9 @@ if(params.get("role")==="idle"&&params.get("workspace")){
    await loadAdImage(payload.imageUrl);
    const fingerprint=JSON.stringify(payload);if(pending?.fingerprint!==fingerprint)pending={fingerprint,id:crypto.randomUUID()};
    const d=await api("slot/checkout",{...payload,id:pending.id});const u=new URL(d.checkoutUrl);
-   if(u.protocol!=="https:"||u.hostname!=="checkout.stripe.com"||u.username||u.password||u.port)throw Error("Invalid payment link");
+   if(u.protocol!=="https:"||u.hostname!=="checkout.stripe.com"||u.username||u.password||u.port)throw Error(t("invalid_payment","Invalid payment link"));
    location.assign(u.href);
-  }catch(e){$("slot-status").textContent=e.message;$("pay").disabled=false}
+  }catch(e){$("slot-status").textContent=localizeError(e.message);$("pay").disabled=false}
  };
  document.addEventListener("visibilitychange",load);window.addEventListener("pagehide",hide);load();
 }

@@ -132,6 +132,8 @@ Example public package.json metadata:
 
 Actions from downloaded and local platforms are merged by action name, not by directory. A local manifest entry overrides the same downloaded Action. Other downloaded Actions remain available. Remove the local manifest entry to restore the downloaded implementation; a broken declared local override fails rather than silently executing another implementation. Two downloaded packs defining the same Action are blocked as a conflict unless a local entry resolves it. Pack updates never overwrite the local platforms directory. Source labels are Official, Public, Local, Override and Conflict. Local Action prices default to zero. Use `webhelm credits status` to inspect local credits and usage. The Advance header shows local credits and opens a USD 5 Stripe Sandbox Checkout directly. Usage shows the last 30 UTC days of successful runs and spent credits from the local ledger. Idle tabs display a single linked image; reserve an empty placement with its inline form.
 
+The extension follows Chrome’s UI language: English (default) and Simplified Chinese (zh-CN). Workspace names, page titles, third-party Action metadata and diagnostic messages retain their original content. The toolbar’s workspace trash icon stops all sessions in that workspace only, after confirmation.
+
 ## Optional site Keep Alive (Extension)
 
 Use the **+** next to **Keep Alive Sites** to register the active HTTPS tab when its origin is not already registered. A Session in the **WebHelm** Workspace can also use its existing Keep Alive toggle. Registrations retain the **origin, current path and document title** (without URL query or fragment).
