@@ -139,6 +139,52 @@ migration, signed top-up flows, paid settlement through the Rust bridge,
 restart/recovery against an existing queue, and full policy lifecycle
 compatibility remain pending.
 
+## Phase R6: standalone development bundle
+
+`scripts/build-rust-dev-bundle.sh NEW_OUTPUT_DIRECTORY` builds the
+host release Rust executable, downloads the pinned official Node 22 LTS
+archive (v22.23.5), verifies its checked-in SHA-256, and installs only the
+locked production JavaScript dependencies. It includes Node's license
+and copies the worker, policy service, CLI and Chrome Extension unchanged.
+
+The two bundle launchers explicitly require a private runtime directory.
+`webhelm-dev-daemon` starts only a fresh isolated Chrome profile with
+the bundled Node executable. The bundled `webhelm` CLI disallows
+production install/update/pack/payment commands and cannot fall back
+to a legacy Node daemon.
+
+Example (macOS; use a short socket path):
+
+```sh
+scripts/build-rust-dev-bundle.sh /tmp/webhelm-rust-dev-bundle
+export WEBHELM_DEV_RUNTIME=/tmp/wh-rust-demo
+export WEBHELM_DEV_CHROME='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+/tmp/webhelm-rust-dev-bundle/bin/webhelm-dev-daemon
+# In another terminal, with the same WEBHELM_DEV_RUNTIME:
+# /tmp/webhelm-rust-dev-bundle/bin/webhelm session list
+```
+
+To exercise the actual package, run:
+
+```sh
+/tmp/webhelm-rust-dev-bundle/bin/node scripts/test-rust-dev-bundle.mjs /tmp/webhelm-rust-dev-bundle
+```
+
+The darwin-arm64 development bundle was built and verified on Neo Master
+(macOS 26.2). It occupies approximately 114 MiB (Node 108 MiB, Rust
+executable 3.7 MiB). Both Mach-O binaries declare macOS 11.0 as the
+minimum deployment version and link only system libraries; this is not
+a runtime compatibility guarantee for home98. The packaged smoke test
+uses PATH=/usr/bin:/bin with no system Node, operates a real Chrome
+Session, runs a real fixture queue Action, checks its SQLite SENT
+receipt, and verifies graceful cleanup. The existing 263 Node tests
+pass under Node 25.6.0 and the bundled Node 22.23.5.
+
+This is a development bundle only. Official installation/update
+integration, Linux/x64 builds, old macOS runtime verification,
+distribution signatures, npm/release artifacts and production deployment
+remain pending.
+
 ## Ownership and remaining integration work
 
 The future Rust Session manager must serialize runs per Session, retain
@@ -162,7 +208,7 @@ full lease/cancellation integration. The worker is not a sandbox.
 3. Session/lease ownership, browser helpers, Extension management (initial real Chrome path implemented; full parity pending).
 4. Existing public daemon IPC and CLI adapter (initial real CLI path tested; full parity pending).
 5. Durable queue and JavaScript queue policy boundary (Rust scheduler and JS transaction boundary implemented; restart/production acceptance pending).
-6. Node executable bundling, packaging and OS compatibility.
+6. Node executable bundling, packaging and OS compatibility (isolated macOS arm64 bundle verified; production packaging and other hosts pending).
 7. Isolated Chrome, real ChatGPT MVP1/2/3, Design Mode and three-node
    acceptance before selecting a Rust Core in production.
 

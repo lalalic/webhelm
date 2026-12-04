@@ -1,0 +1,14 @@
+#!/bin/sh
+# Explicit isolated launcher, never the default production WebHelm command.
+set -eu
+base=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
+: "${WEBHELM_DEV_RUNTIME:?Set WEBHELM_DEV_RUNTIME to a new absolute directory}"
+: "${WEBHELM_DEV_CHROME:?Set WEBHELM_DEV_CHROME to the Chrome executable}"
+export PATH="$base/bin:$PATH"
+if [ -n "${WEBHELM_DEV_PLATFORM_DIR:-}" ]; then
+    set -- --platforms-root "$WEBHELM_DEV_PLATFORM_DIR"
+else
+    set --
+fi
+exec "$base/bin/webhelm-rust-dev" --isolated --runtime-dir "$WEBHELM_DEV_RUNTIME" \
+    --repo-root "$base" --node "$base/bin/node" --chrome "$WEBHELM_DEV_CHROME" "$@"

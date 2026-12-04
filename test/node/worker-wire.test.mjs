@@ -10,7 +10,14 @@ test('JSON wire preserves ordinary and extended values including reserved keys',
     map:new Map([[undefined,new Set([1,'x'])]]),typed:new Int16Array([-1,256]),
     view:new DataView(Uint8Array.from([7,8]).buffer),regexp:/hello/gi,
     literal:JSON.parse('{"$wh":"undefined","__proto__":{"evil":true}}')};
-  assert.deepEqual(roundtrip(input),input);
+  // Node 22 deepStrictEqual treats two distinct invalid Dates as unequal;
+  // verify the actual wire contract explicitly on every supported Node.
+  const {invalidDate,...decoded}=roundtrip(input);
+  const {invalidDate:originalInvalidDate,...original}=input;
+  assert.ok(invalidDate instanceof Date);
+  assert.ok(Number.isNaN(invalidDate.getTime()));
+  assert.ok(Number.isNaN(originalInvalidDate.getTime()));
+  assert.deepEqual(decoded,original);
   assert.equal(Object.hasOwn(roundtrip(input).literal,'__proto__'),true);
   assert.equal({}.evil,undefined);
   assert.deepEqual(JSON.parse(encodeFrame({type:'ready'})),{v:1,message:{type:'ready'}});
