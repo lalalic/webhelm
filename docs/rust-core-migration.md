@@ -101,10 +101,43 @@ CLI to reject any legacy fallback. The executable E2E test verifies
 these behaviors across actual processes.
 
 R4 remains **partial**. Full CLI/daemon API parity, production Chrome
-lifecycle and lock recovery, automatic Session recovery, trusted Action
-manifest resolution/credits, Keep Alive, local-file serving, demo
-and other control operations are pending. R5/R6/R7 are not implemented
-and no Rust production cutover is authorized by these fixture results.
+lifecycle and lock recovery, automatic Session recovery, Keep Alive,
+local-file serving, demo and other control operations are pending.
+Action execution and Queue/Credits integration are now described below.
+No Rust production cutover is authorized by these fixture results.
+
+## Phase R5: policy compatibility and Rust-owned scheduler
+
+`crates/core/src/services` supervises a private Node policy child using
+bounded, correlated JSON messages. The child reuses the existing manifest
+resolver, config validator, LocalCredits wallet, PlatformQueueRegistry and
+PlatformDeliveryQueue. Browser capabilities, Session lifecycle and actual
+Action execution remain in Rust-owned Session Workers.
+
+The Node scheduler is paused. Rust claims work, dispatches claimed items
+with bounded concurrency, and drains outstanding jobs before shutdown.
+The Node policy child retains the existing SQLite schema and transaction
+boundary, including synchronous enqueue-time merge callbacks, idempotency
+aliases, FIFO partitions, lease heartbeats, recovery/retry policy and
+receipts. This is a deliberate hybrid R5 checkpoint, not a native Rust
+SQLite implementation. An uncertain send is never retried by the Rust
+bridge; the existing JS policy may still retry according to its contract.
+A hung policy child is killed, and its already-dispatched Rust callbacks
+are drained before Session cleanup.
+
+The isolated daemon accepts `--platforms-root` for explicitly selected
+trusted local Actions; the default is an empty disposable platform root.
+All wallet and queue databases are under the newly created private runtime
+directory. No downloaded pack overlay or production database is used.
+
+The real Chrome Queue E2E exercises the unchanged Node CLI, manifest
+resolution, free Actions and insufficient-credit rejection, FIFO,
+idempotency conflicts, enqueue merge/alias, cancellation, actual DOM
+delivery and persistent SENT receipts (one attempt per item). This is
+not proof of exactly-once delivery after crashes. Production wallet
+migration, signed top-up flows, paid settlement through the Rust bridge,
+restart/recovery against an existing queue, and full policy lifecycle
+compatibility remain pending.
 
 ## Ownership and remaining integration work
 
@@ -128,7 +161,7 @@ full lease/cancellation integration. The worker is not a sandbox.
 2. Shared CDP transport, request correlation, event routing and reconnect (implemented, real Chrome tested).
 3. Session/lease ownership, browser helpers, Extension management (initial real Chrome path implemented; full parity pending).
 4. Existing public daemon IPC and CLI adapter (initial real CLI path tested; full parity pending).
-5. Durable queue and JavaScript queue policy boundary, preserving atomicity.
+5. Durable queue and JavaScript queue policy boundary (Rust scheduler and JS transaction boundary implemented; restart/production acceptance pending).
 6. Node executable bundling, packaging and OS compatibility.
 7. Isolated Chrome, real ChatGPT MVP1/2/3, Design Mode and three-node
    acceptance before selecting a Rust Core in production.

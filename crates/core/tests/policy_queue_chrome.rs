@@ -1,0 +1,246 @@
+use serde_json::{Value, json};
+use std::{
+    path::{Path, PathBuf},
+    process::Stdio,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    net::UnixStream,
+    process::Command,
+    time::{sleep, timeout},
+};
+
+struct Scratch(PathBuf);
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+async fn request(socket: &Path, value: Value) -> Result<Value, String> {
+    let mut stream = UnixStream::connect(socket)
+        .await
+        .map_err(|e| e.to_string())?;
+    stream
+        .write_all(format!("{value}\n").as_bytes())
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut line = String::new();
+    BufReader::new(stream)
+        .read_line(&mut line)
+        .await
+        .map_err(|e| e.to_string())?;
+    serde_json::from_str(&line).map_err(|e| e.to_string())
+}
+async fn call(socket: &Path, value: Value) -> Value {
+    request(socket, value).await.unwrap()
+}
+async fn cli(root: &Path, node: &Path, runtime: &Path, platforms: &Path, args: &[&str]) -> Value {
+    let result = Command::new(node)
+        .arg(root.join("bin/webhelm.mjs"))
+        .args(args)
+        .env("WEBHELM_SOURCE_MODE", "1")
+        .env("WEBHELM_RUST_ONLY", "1")
+        .env("WEBHELM_RUNTIME_DIR", runtime)
+        .env("WEBHELM_SOCKET", runtime.join("session-node.sock"))
+        .env("WEBHELM_LOCK", runtime.join("session-node.lock"))
+        .env("WEBHELM_CONFIG_ROOT", runtime.join("config"))
+        .env("WEBHELM_LOCAL_ROOT", runtime.join("local"))
+        .env("WEBHELM_ACTIONS_HOME", runtime.join("local"))
+        .env("WEBHELM_PLATFORM_DIR", platforms)
+        .env_remove("WEBHELM_PACKS_HOME")
+        .stdin(Stdio::null())
+        .output()
+        .await
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "CLI: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    serde_json::from_slice(&result.stdout).unwrap()
+}
+#[tokio::test]
+#[ignore = "requires local Chrome and Node; disposable policy DB, no external sends"]
+async fn rust_scheduler_runs_unchanged_js_policy_and_actual_node_actions() {
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let scratch = Scratch(PathBuf::from(format!(
+        "/tmp/wh-rust-q-{}-{nonce}",
+        std::process::id()
+    )));
+    std::fs::create_dir(&scratch.0).unwrap();
+    let runtime = scratch.0.join("runtime");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap();
+    let platforms = root.join("crates/core/tests/fixtures/policy-platforms");
+    let node =
+        PathBuf::from(std::env::var_os("WEBHELM_TEST_NODE_BIN").unwrap_or_else(|| "node".into()));
+    let chrome =
+        PathBuf::from(std::env::var_os("WEBHELM_TEST_CHROME").unwrap_or_else(|| {
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome".into()
+        }));
+    let mut child = Command::new(env!("CARGO_BIN_EXE_webhelm-rust-dev"))
+        .arg("--isolated")
+        .arg("--runtime-dir")
+        .arg(&runtime)
+        .arg("--repo-root")
+        .arg(&root)
+        .arg("--node")
+        .arg(&node)
+        .arg("--chrome")
+        .arg(chrome)
+        .arg("--platforms-root")
+        .arg(&platforms)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let pid = child.id().unwrap();
+    let socket = runtime.join("session-node.sock");
+    let ping = timeout(Duration::from_secs(25), async {
+        loop {
+            if let Ok(Ok(v)) = timeout(
+                Duration::from_millis(300),
+                request(&socket, json!({"op":"ping"})),
+            )
+            .await
+            {
+                break v;
+            }
+            assert!(
+                child.try_wait().unwrap().is_none(),
+                "Daemon exited before ready"
+            );
+            sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(ping["implementation"], "rust-development");
+    let ready = scratch.0.join("ready");
+    let output = scratch.0.join("deliveries.jsonl");
+    let cfg = |key: &str, message: &str, mergeable: bool| json!({"idempotency_key":key,"message":message,"group":"same-thread","ready_file":ready,"output_file":output,"mergeable":mergeable});
+    let enqueue = |config| json!({"op":"queue-enqueue","platform":"proof","queue":"delivery","config":config});
+    let a = cfg("a", "A", false);
+    let first = call(&socket, enqueue(a.clone())).await;
+    assert_eq!(first["ok"], true, "{first}");
+    let duplicate = call(&socket, enqueue(a.clone())).await;
+    assert_eq!(duplicate["queue_id"], first["queue_id"]);
+    assert!(
+        call(&socket, enqueue(cfg("a", "different", false))).await["error"]
+            .as_str()
+            .unwrap()
+            .contains("idempotency")
+    );
+    let config_file = scratch.0.join("config.json");
+    std::fs::write(&config_file, cfg("b", "B", true).to_string()).unwrap();
+    let second = cli(
+        &root,
+        &node,
+        &runtime,
+        &platforms,
+        &[
+            "platform",
+            "run",
+            "proof",
+            "deliver",
+            "--config",
+            config_file.to_str().unwrap(),
+        ],
+    )
+    .await;
+    assert_eq!(second["result"]["status"], "queued", "{second}");
+    let bid = second["result"]["queue_id"].clone();
+    let merged = call(&socket, enqueue(cfg("c", "C", true))).await;
+    assert_eq!(
+        merged["queue_id"], bid,
+        "merge must preserve pending tail id"
+    );
+    let alias = call(&socket, enqueue(cfg("c", "C", true))).await;
+    assert_eq!(alias["queue_id"], bid);
+    let d = call(&socket, enqueue(cfg("d", "D", false))).await;
+    assert_eq!(
+        call(
+            &socket,
+            json!({"op":"queue-cancel","queue_id":d["queue_id"]})
+        )
+        .await["state"],
+        "CANCELLED"
+    );
+    assert!(!output.exists());
+    assert_eq!(
+        call(&socket, json!({"op":"credits-status"})).await["balance"],
+        0
+    );
+    let paid=call(&socket,json!({"op":"platform-run","platform":"proof","action":"paid","auto_session":true,"config":{}})).await;
+    assert_eq!(paid["result"]["ok"], false);
+    assert!(
+        paid["result"]["error"]
+            .as_str()
+            .unwrap()
+            .contains("Insufficient local credits")
+    );
+    assert_eq!(paid["result"]["cleanup"]["returned_to_idle"], true);
+
+    std::fs::write(&ready, "go").unwrap();
+    timeout(Duration::from_secs(25), async {
+        loop {
+            let list = call(&socket, json!({"op":"queue-list"})).await;
+            if list["items"].as_array().is_some_and(Vec::is_empty) && output.is_file() {
+                break;
+            }
+            sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let deliveries: Vec<Value> = std::fs::read_to_string(&output)
+        .unwrap()
+        .lines()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    assert_eq!(
+        deliveries,
+        json!([{"message":"A","group":"same-thread"},{"message":"B+C","group":"same-thread"}])
+            .as_array()
+            .unwrap()
+            .clone()
+    );
+    assert_eq!(unsafe { libc::kill(pid as i32, libc::SIGTERM) }, 0);
+    let stopped = timeout(Duration::from_secs(30), child.wait_with_output())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        stopped.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&stopped.stdout),
+        String::from_utf8_lossy(&stopped.stderr)
+    );
+    let db = runtime.join("services/queues/proof/delivery.sqlite3");
+    let rows=Command::new(&node).args(["--input-type=module","-e",r#"import {DatabaseSync} from 'node:sqlite';const db=new DatabaseSync(process.argv[1],{readOnly:true});console.log(JSON.stringify(db.prepare('SELECT id,state,attempts,receipt FROM items ORDER BY seq').all()));db.close();"#]).arg(db).output().await.unwrap();
+    assert!(
+        rows.status.success(),
+        "{}",
+        String::from_utf8_lossy(&rows.stderr)
+    );
+    let rows: Value = serde_json::from_slice(&rows.stdout).unwrap();
+    assert_eq!(rows[0]["id"], first["queue_id"]);
+    assert_eq!(rows[1]["id"], bid);
+    assert_eq!(rows[0]["state"], "SENT");
+    assert_eq!(rows[1]["state"], "SENT");
+    assert_eq!(rows[0]["attempts"], 1);
+    assert_eq!(rows[1]["attempts"], 1);
+    assert_eq!(rows[0]["receipt"], "dom-click");
+    assert_eq!(rows[1]["receipt"], "dom-click");
+    assert_eq!(rows[2]["state"], "CANCELLED");
+    println!(
+        "RUST QUEUE CHROME PASS: real Rust scheduler, original SQLite policy, unchanged CLI enqueue, FIFO, idempotent alias/merge, cancellation, credits rejection, DOM sends, durable SENT receipts"
+    );
+}

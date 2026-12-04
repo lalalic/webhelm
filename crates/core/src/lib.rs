@@ -9,3 +9,6 @@ pub mod session;
 
 #[cfg(unix)]
 pub mod ipc;
+
+#[cfg(unix)]
+pub mod services;

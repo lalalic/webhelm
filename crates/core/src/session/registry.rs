@@ -27,6 +27,7 @@ pub struct SessionRegistry {
     entry: PathBuf,
     pub(super) sessions: Mutex<HashMap<String, Arc<Entry>>>,
     pub(super) design_gate: Mutex<()>,
+    pub(super) policy: std::sync::Mutex<Option<std::sync::Weak<crate::services::PolicyService>>>,
 }
 pub(super) fn now() -> u64 {
     SystemTime::now()
@@ -56,7 +57,21 @@ impl SessionRegistry {
             entry,
             sessions: Mutex::new(HashMap::new()),
             design_gate: Mutex::new(()),
+            policy: std::sync::Mutex::new(None),
         }
+    }
+    pub fn attach_policy_service(&self, service: &Arc<crate::services::PolicyService>) {
+        *self.policy.lock().unwrap() = Some(Arc::downgrade(service));
+    }
+    pub fn detach_policy_service(&self) {
+        *self.policy.lock().unwrap() = None;
+    }
+    pub(super) fn policy_service(&self) -> Option<Arc<crate::services::PolicyService>> {
+        self.policy
+            .lock()
+            .unwrap()
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade)
     }
     pub(super) async fn get(&self, id: &str) -> Result<Arc<Entry>, String> {
         self.sessions
@@ -118,6 +133,34 @@ impl SessionRegistry {
             }),
         );
         Ok(receipt)
+    }
+    // Only the private policy child can resolve action paths. This is not
+    // exposed as a public daemon operation.
+    pub(crate) async fn resolved_action(&self, req: Value) -> Result<Value, String> {
+        let id = required(&req, "session_id")?;
+        let entry = self.get(id).await?;
+        let file = PathBuf::from(required(&req, "file")?);
+        if !file.is_absolute() || !file.is_file() {
+            return Err("Invalid resolved Action path".into());
+        }
+        let result = entry
+            .session
+            .action(
+                required(&req, "platform")?,
+                required(&req, "action")?,
+                &file,
+                req["config"].clone(),
+                Duration::from_secs(180),
+            )
+            .await;
+        entry.last_used.store(now(), Ordering::Release);
+        let r = result?;
+        Ok(match r.result {
+            Ok(value) => json!({"ok":true,"logs":r.stdout,"wire_value":value}),
+            Err(error) => {
+                json!({"ok":false,"logs":r.stdout,"error":format!("{}: {}",error.name,error.message)})
+            }
+        })
     }
     pub async fn handle(&self, req: Value) -> Result<Value, String> {
         match required(&req, "op")? {

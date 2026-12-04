@@ -31,11 +31,23 @@ impl SessionRegistry {
         }
         visible.into_values().collect()
     }
+    async fn queue_items(&self) -> Vec<Value> {
+        let Some(service) = self.policy_service() else {
+            return Vec::new();
+        };
+        match service.request("queue-list", json!({})).await {
+            Ok(v) => v["items"].as_array().cloned().unwrap_or_default(),
+            Err(e) => {
+                eprintln!("Rust queue status: {e}");
+                Vec::new()
+            }
+        }
+    }
     pub async fn publish_heartbeat(&self) -> Result<Value, String> {
         self.pool
             .control(
                 "workspace.control.heartbeat",
-                json!({"sessions":self.visible_sessions().await,"queue":[]}),
+                json!({"sessions":self.visible_sessions().await,"queue":self.queue_items().await}),
             )
             .await
     }
@@ -74,6 +86,14 @@ impl SessionRegistry {
                 Some(w) => self.stop_matching(Some(w)).await,
                 None => Err("Missing workspace".into()),
             },
+            Some("queue-cancel") => match self.policy_service() {
+                Some(service) => {
+                    service
+                        .request("queue-cancel", json!({"queue_id":request["queueId"]}))
+                        .await
+                }
+                None => Err("Queue service unavailable".into()),
+            },
             _ => Err("This control action is not migrated to the Rust development runtime".into()),
         };
         let response = result.unwrap_or_else(|error| json!({"ok":false,"error":error}));
@@ -102,7 +122,7 @@ impl SessionRegistry {
                                 pending.spawn(async move{this.stop(&id).await.map(|_|())});
                             }
                         }
-                        match self.pool.control("workspace.control.poll",json!({"sessions":self.visible_sessions().await,"queue":[]})).await{
+                        match self.pool.control("workspace.control.poll",json!({"sessions":self.visible_sessions().await,"queue":self.queue_items().await})).await{
                             Ok(request) if request.is_object()=>{
                                 let this=self.clone();
                                 pending.spawn(async move{this.handle_control(request).await});

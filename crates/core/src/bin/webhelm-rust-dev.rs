@@ -1,5 +1,5 @@
 //! Explicitly isolated development daemon. No production socket, profile,
-//! queue, remote CDP endpoint or implicit fallback is supported.
+//! queue directory, remote CDP endpoint or implicit fallback is supported.
 use serde_json::json;
 use std::os::unix::fs::DirBuilderExt;
 use std::{path::PathBuf, process::Stdio, sync::Arc, time::Duration};
@@ -13,6 +13,7 @@ use tokio::{
 use webhelm_core::{
     browser::BrowserConnection,
     ipc::{IpcEndpoint, serve_connection},
+    services::{self, PolicyService, ServicePaths},
     session::{extension::ExtensionRpc, lease::LeasePool, registry::SessionRegistry},
 };
 
@@ -21,18 +22,19 @@ struct Config {
     repo: PathBuf,
     node: PathBuf,
     chrome: PathBuf,
+    platforms: PathBuf,
 }
 fn config() -> Result<Config, String> {
     let mut args = std::env::args_os().skip(1);
     if args.next().as_deref() != Some(std::ffi::OsStr::new("--isolated")) {
-        return Err("Usage: webhelm-rust-dev --isolated --runtime-dir NEW_ABSOLUTE_DIR --repo-root PATH --node NODE --chrome CHROME".into());
+        return Err("Usage: webhelm-rust-dev --isolated --runtime-dir NEW_ABSOLUTE_DIR --repo-root PATH --node NODE --chrome CHROME [--platforms-root PATH]".into());
     }
     let mut values = std::collections::HashMap::new();
     while let Some(key) = args.next() {
         let name = key.to_str().ok_or("Invalid argument")?;
         if !matches!(
             name,
-            "--runtime-dir" | "--repo-root" | "--node" | "--chrome"
+            "--runtime-dir" | "--repo-root" | "--node" | "--chrome" | "--platforms-root"
         ) {
             return Err(format!("Unknown argument: {name}"));
         }
@@ -80,12 +82,26 @@ fn config() -> Result<Config, String> {
     {
         return Err("Missing development worker, Extension or Chrome executable".into());
     }
+    let explicit = values.remove("--platforms-root");
+    let platforms = if let Some(p) = explicit {
+        let p = p.canonicalize().map_err(|e| e.to_string())?;
+        if !p.is_dir() {
+            return Err("Platform root must be a directory".into());
+        }
+        p
+    } else {
+        runtime.join("platforms")
+    };
     // Never accept an existing directory, profile, socket, or symlink.
     std::fs::DirBuilder::new()
         .mode(0o700)
         .create(&runtime)
         .map_err(|e| format!("Runtime directory must be new: {e}"))?;
+    if platforms == runtime.join("platforms") {
+        std::fs::create_dir(&platforms).map_err(|e| e.to_string())?;
+    }
     Ok(Config {
+        platforms,
         runtime,
         repo,
         node,
@@ -156,12 +172,30 @@ async fn run(config: Config) -> Result<(), String> {
     let registry = Arc::new(SessionRegistry::new(
         browser.clone(),
         pool.clone(),
-        config.node,
+        config.node.clone(),
         config
             .repo
             .join("runtime/action-worker/session-process.mjs"),
     ));
+    let service_root = config.runtime.join("services");
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&service_root)
+        .map_err(|e| e.to_string())?;
+    let service = PolicyService::start(
+        ServicePaths {
+            node: &config.node,
+            entry: &config.repo.join("runtime/service-worker/bridge.mjs"),
+            runtime: &service_root,
+            platforms: &config.platforms,
+        },
+        registry.clone(),
+    )
+    .await?;
+    registry.attach_policy_service(&service);
     let (stop, rx) = watch::channel(false);
+    let mut scheduler = tokio::spawn(services::scheduler(service.clone(), rx.clone()));
+    let mut scheduler_result = None;
     let control = tokio::spawn(registry.clone().run_control(rx));
     println!(
         "{}",
@@ -173,11 +207,16 @@ async fn run(config: Config) -> Result<(), String> {
             _=term.recv()=>break Ok(()),
             _=interrupt.recv()=>break Ok(()),
             _=browser.wait_closed()=>break Err("Isolated Chrome disconnected".to_owned()),
+            result=&mut scheduler=>{
+                scheduler_result=Some(result);
+                break Err("Rust queue scheduler stopped unexpectedly".into());
+            },
             stream=endpoint.accept(),if handlers.len()<64=>match stream{
                 Ok(stream)=>{
                     let registry=registry.clone();
+                    let service=service.clone();
                     handlers.spawn(async move{
-                        let _=serve_connection(stream,move |req|async move{registry.handle(req).await}).await;
+                        let _=serve_connection(stream,move |req|async move{services::handle(&service,&registry,req).await}).await;
                     });
                 },
                 Err(error)=>break Err(error.to_string())
@@ -194,6 +233,14 @@ async fn run(config: Config) -> Result<(), String> {
             eprintln!("Rust IPC handler failed: {e}");
         }
     }
+    let queue_result = match scheduler_result {
+        Some(r) => r,
+        None => scheduler.await,
+    }
+    .map_err(|e| e.to_string())
+    .and_then(|v| v);
+    let service_result = service.shutdown().await;
+    registry.detach_policy_service();
     let cleanup = registry
         .handle(json!({"op":"stop-all"}))
         .await
@@ -211,6 +258,8 @@ async fn run(config: Config) -> Result<(), String> {
     if cleanup["ok"] != true || held != 0 {
         return Err("Isolated daemon shutdown retained unresolved leases".into());
     }
+    queue_result?;
+    service_result?;
     outcome
 }
 
