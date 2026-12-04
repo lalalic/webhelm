@@ -22,7 +22,7 @@ test('free registry packs install, update and rollback without an Actions checko
     const manifestFor = (version, overrides = {}) => {
       const manifest = {slug:'synthetic', version, runtime_min:'1.0.0', runtime_max:'2.0.0',
         sha256:createHash('sha256').update(archive).digest('hex'), size_bytes:archive.length,
-        files:[{path:'action.txt'}], key_id:'test', ...overrides};
+        files:[{path:'action.txt',sha256:createHash('sha256').update('synthetic free action').digest('hex'),size_bytes:Buffer.byteLength('synthetic free action')}], key_id:createHash('sha256').update(Buffer.from(key,'base64')).digest('hex').slice(0,24), ...overrides};
       manifest.signature = sign(null, Buffer.from(JSON.stringify(Object.fromEntries(Object.keys(manifest).sort().map(name => [name,manifest[name]])))), privateKey).toString('hex');
       return manifest;
     };
