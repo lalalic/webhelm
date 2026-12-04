@@ -65,6 +65,10 @@
     .session-info, .queue-info { overflow:hidden; }
     .queue-info .queue-title { margin:0; }
 
+    .product-menu {display:flex;gap:6px;margin:10px 0;padding-bottom:10px;border-bottom:1px solid light-dark(var(--border),#334155)}
+    .product-menu a {flex:1;padding:7px;text-align:center;border-radius:6px;color:inherit;text-decoration:none;border:1px solid light-dark(var(--border),#40516a);font-weight:650}
+    .product-menu a:hover {background:light-dark(#edf2ff,#304465)}
+    .ad-setting {display:flex;gap:5px;align-items:center;margin:8px 0;color:light-dark(var(--muted),#acb8c9)}
     #message { margin-top:8px; font-size:11px; overflow-wrap:anywhere; }
     #message:empty { display:none; }
     [hidden] { display:none !important; }
@@ -76,6 +80,8 @@
     <span id="extension-version" class="extension-version" aria-label="WebHelm version"></span>
     <span id="daemon-status" class="daemon-state" role="status">Connecting…</span>
   </header>
+  <nav class="product-menu" aria-label="WebHelm menu"><a href="actions.html" target="_blank">Actions</a><a href="commerce.html" target="_blank">Top up</a></nav>
+  <label class="ad-setting"><input type="checkbox" id="sponsor-opt-out"> Hide sponsored cards</label>
   <strong>Keep Alive Sites</strong>
   <div id="keepalive-list" aria-label="Keep Alive Sites">Loading…</div>
   <div id="workspace-list" class="session-list" aria-label="Workspaces" aria-live="polite">Connecting…</div>

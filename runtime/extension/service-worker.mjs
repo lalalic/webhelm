@@ -100,10 +100,10 @@ const APPLICATION_ONLY_METHODS = new Set([
 ]);
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if(request?.method?.startsWith("commerce.")){
-    if(sender?.url!==chrome.runtime.getURL("commerce.html")){
-      sendResponse({ok:false,error:{message:"Commerce requests require the local wallet page"}});return false;
+    if(![chrome.runtime.getURL("commerce.html"),chrome.runtime.getURL("actions.html")].includes(sender?.url)){
+      sendResponse({ok:false,error:{message:"Commerce requests require the local Actions or wallet page"}});return false;
     }
-    const task=request.method==="commerce.status"?control.status().then(s=>({connected:s.connected,lastResult:s.lastResult,request:s.request?.action?.startsWith("credits-")?s.request:null})):
+    const task=request.method==="commerce.status"?control.status().then(s=>({connected:s.connected,lastResult:s.lastResult,request:(s.request?.action?.startsWith("credits-")||s.request?.action==="actions-catalog")?s.request:null})):
       request.method==="commerce.request"?control.requestCommerce(request.args?.action,request.args?.cents):Promise.reject(Error("Unknown commerce request"));
     task.then(result=>sendResponse({ok:true,result}),error=>sendResponse({ok:false,error:{message:error.message}}));return true;
   }

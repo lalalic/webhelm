@@ -1,6 +1,8 @@
 import {readKeptSites, setStoredSite, readMenuWorkspaces, formatQueueElapsed} from './popup-data.mjs';
 const el = id => document.getElementById(id);
 el('extension-version').textContent = `v${chrome.runtime.getManifest().version}`;
+const opt=el('sponsor-opt-out');
+try {opt.checked=localStorage.getItem('webhelm.adsOptOut')==='1';opt.onchange=()=>localStorage.setItem('webhelm.adsOptOut',opt.checked?'1':'0');} catch {opt.disabled=true;}
 let confirming = false;
 let chosen = null;
 let lastSignature = '';

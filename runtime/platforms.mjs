@@ -68,6 +68,25 @@ export function actionDefinition(manifest, action) {
     throw Error(`invalid credits for ${manifest.platform}/${name}`);
   return {path:relative,credits};
 }
+export function listActionCatalog() {
+  const items=[],errors=[];
+  const tags=value=>Array.isArray(value)?value.filter(t=>typeof t==="string"&&t.trim()).map(t=>t.trim().slice(0,80)):[];
+  for(const platform of listPlatforms()){
+    try{
+      const m=platformManifest(platform);
+      for(const [name,entry] of Object.entries(m.actions??{})){
+        try{
+          const {credits}=actionDefinition(m,name);
+          const meta=typeof entry==="object"&&entry?entry:{};
+          items.push({platform,platformName:typeof m.display_name==="string"?m.display_name:platform,name,
+            title:typeof meta.title==="string"?meta.title:name,description:typeof meta.description==="string"?meta.description:"",
+            tags:[...new Set([...tags(m.tags),...tags(meta.tags)])].sort(),credits});
+        }catch(e){errors.push({platform,action:name,error:e.message})}
+      }
+    }catch(e){errors.push({platform,error:e.message})}
+  }
+  return {items,errors};
+}
 export function actionCredits(platform,action) {
   return actionDefinition(platformManifest(platform),action).credits;
 }

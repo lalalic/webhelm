@@ -6,7 +6,7 @@ import os from 'node:os';
 import vm from 'node:vm';
 import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { invokePlatformAction, actionCredits } from './platforms.mjs';
+import { invokePlatformAction, actionCredits, listActionCatalog } from './platforms.mjs';
 import {localCredits} from './local-credits.mjs';
 import { validateExtensionCommand, diagnosticEvent, loadUserHelpers } from './user-helpers.mjs';
 import { observeJsonResponse, responseOptions } from './network-response.mjs';
@@ -1042,6 +1042,8 @@ async function pollExtensionControl() {
         response = await stopWorkspaceSessions(pendingAction.workspace);
       } else if (action === 'stop') {
         response = {ok:true,stopped:await stopSession(sessionId)};
+      } else if (action === 'actions-catalog') {
+        response={ok:true,data:listActionCatalog()};
       } else if (action === 'credits-status') {
         response={ok:true,data:localCredits().status()};
       } else if (action === 'credits-topup') {

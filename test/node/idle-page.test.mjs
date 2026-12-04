@@ -24,13 +24,17 @@ function evaluate(query) {
   return {title: document.title, values: Object.fromEntries([...elements].map(([key, value]) => [key, value.textContent]))};
 }
 
-test('idle page contains accessible content and all dynamic destinations', () => {
+test('idle page contains only accessible advertising and placeholder', () => {
   assert.match(html, /<html lang="en">/);
-  assert.match(html, /<main aria-labelledby="page-title">/);
-  assert.match(html, /role="status"/);
-  assert.match(html, /prefers-color-scheme: dark/);
+  assert.match(html, /<main aria-labelledby="sponsor-title">/);
+  assert.match(html, /data-empty="true"/);
   assert.match(html, /viewport/);
-  for (const id of ids) assert.match(html, new RegExp(`id="${id}"`));
+  for (const id of ['sponsor-title','sponsor-body','sponsor-link','sponsor-card','sponsor-label']) assert.match(html,new RegExp(`id="${id}"`));
+  for(const id of ['workspace-name','status-label','description','help-text','credits-entry','sponsor-opt-out']) assert.doesNotMatch(html,new RegExp(`id="${id}"`));
+  const popup=readFileSync(path.join(extensionDir,'popup.html'),'utf8');
+  assert.match(popup,/id="sponsor-opt-out"/);
+  assert.match(popup,/href="actions.html"/);
+  assert.match(popup,/href="commerce.html"/);
   assert.doesNotMatch(page, /innerHTML|document\.write/);
 });
 
@@ -39,7 +43,8 @@ test('v2 idle sponsor requires visibility and opt-out; payment is a first-party 
  const config=readFileSync(path.join(extensionDir,'commerce-config.mjs'),'utf8');
  assert.match(sponsor,/webhelm\.adsOptOut/);
  assert.match(sponsor,/visibilityState!=="visible"/);
- assert.match(sponsor,/BASE\+"\/slot\.html"/);
+ assert.match(sponsor,/chrome\.runtime\.getURL\("advertise\.html"\)/);
+ assert.match(sponsor,/placeholder\(\)/);
  assert.match(config,/credentials:"omit"/);
  assert.doesNotMatch(sponsor,/innerHTML|document\.write/);
 });

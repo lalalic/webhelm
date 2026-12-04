@@ -207,11 +207,15 @@ try {
       local.close();
     }
     fs.writeFileSync(path.join(mockPlatform,'manifest.yaml'),`platform: e2e-platform
+display_name: E2E Platform
+tags: [browser]
 actions:
   free: actions/free.mjs
   three:
     path: actions/paid.mjs
     credits: 3
+    title: Three credits
+    tags: [automation]
   seven:
     path: actions/paid.mjs
     credits: 7
@@ -245,6 +249,25 @@ actions:
     const dir=process.env.WEBHELM_USER_EVIDENCE_DIR;
     if(dir){fs.mkdirSync(dir,{recursive:true});const image=await cdp('Page.captureScreenshot',{format:'png'},sid);fs.writeFileSync(path.join(dir,paidFixture?'stripe-spend-neo-master.png':`local-credits-${process.env.WEBHELM_TEST_NODE||'neo-master'}.png`),Buffer.from(image.data,'base64'));}
     await cdp('Target.closeTarget',{targetId:target.targetId});
+    const menu=await cdp('Target.createTarget',{url:`chrome-extension://${EXTENSION_ID}/popup.html`});
+    const menuSid=await attach(menu.targetId);
+    await waitFor(()=>evaluate(menuSid,"!!document.querySelector('a[href=\"actions.html\"]')"),'Actions menu');
+    await evaluate(menuSid,"document.querySelector('a[href=\"actions.html\"]').click()");
+    const catalog=await waitFor(async()=>(await cdp('Target.getTargets')).targetInfos.find(t=>t.type==='page'&&t.url===`chrome-extension://${EXTENSION_ID}/actions.html`),'catalog opened');
+    const catalogSid=await attach(catalog.targetId);
+    await waitFor(()=>evaluate(catalogSid,"document.getElementById('count').textContent.includes('installed Actions') && document.querySelectorAll('#results article').length>=5"),'real installed catalog',150);
+    const filter=(id,value,event='change')=>evaluate(catalogSid,`(()=>{const e=document.getElementById(${JSON.stringify(id)});e.value=${JSON.stringify(value)};e.dispatchEvent(new Event(${JSON.stringify(event)},{bubbles:true}));return document.querySelectorAll('#results article').length})()`);
+    assert.equal(await filter('platform','e2e-platform'),5);
+    assert.equal(await filter('tag','automation'),1);
+    assert.match(await evaluate(catalogSid,"document.getElementById('results').innerText"),/Three credits/);
+    assert.equal(await filter('tag',''),5);
+    assert.equal(await filter('price','paid'),4);
+    assert.equal(await filter('search','seven','input'),1);
+    assert.match(await evaluate(catalogSid,"document.getElementById('results').innerText"),/7 credits/);
+    await filter('search','','input');await filter('price','');
+    if(dir){const image=await cdp('Page.captureScreenshot',{format:'png'},catalogSid);fs.writeFileSync(path.join(dir,'actions-marketplace-neo-master.png'),Buffer.from(image.data,'base64'));}
+    await cdp('Target.closeTarget',{targetId:catalog.targetId});await cdp('Target.closeTarget',{targetId:menu.targetId});
+    console.log('CATALOG PASS: toolbar Actions entry, real installed manifests, platform/tag/price/search filters.');
     console.log('LOCAL CREDITS PASS: real Chrome and daemon, free/3/7/failed/insufficient, local '+initial+' -> '+(initial-10)+'; '+(paidFixture?'actual signed receipt via UI':'synthetic opening balance')+'; extension readback.');
   }else if(process.env.WEBHELM_PUBLIC_USER_ONLY==='1'){
     const cli=async(...args)=>{const {execFile}=await import('node:child_process');const {promisify}=await import('node:util');return (await promisify(execFile)(process.execPath,[path.join(testedRuntime,'bin/webhelm.mjs'),...args],{env,timeout:30000})).stdout.trim()};
@@ -297,7 +320,7 @@ actions:
     const stopped=await request({op:'stop',session_id:first.session_id});
     assert.equal(stopped.returned_to_idle,true);
     await cdp('Target.activateTarget',{targetId:first.target_id});
-    await waitFor(()=>evaluate(sid,"document.title==='WebHelm · Idle' && !document.getElementById('sponsor-card')?.hidden"),'visible real v2 ad slot',100);
+    await waitFor(()=>evaluate(sid,"document.title==='WebHelm · Idle' && !document.getElementById('sponsor-card')?.hidden && (document.getElementById('sponsor-body').textContent.includes('USD ') || document.getElementById('sponsor-card').dataset.empty==='false')"),'visible real v2 ad slot',100);
     const title=await evaluate(sid,"document.getElementById('sponsor-title').textContent");
     if(expected)assert.equal(title,expected);
     else assert.match(title,/Advertise here|Reserve a future slot/);
@@ -305,22 +328,28 @@ actions:
     const save=async(name,session=sid)=>{if(dir){fs.mkdirSync(dir,{recursive:true});const image=await cdp('Page.captureScreenshot',{format:'png'},session);fs.writeFileSync(path.join(dir,name),Buffer.from(image.data,'base64'))}};
     await save(expected?'slot-paid-neo-master.png':'slot-idle-neo-master.png');
     if(!expected){
-      assert.equal(await evaluate(sid,"document.getElementById('sponsor-link').href"),base+'/slot.html');
+      assert.equal(await evaluate(sid,"document.getElementById('sponsor-link').href"),'chrome-extension://'+EXTENSION_ID+'/advertise.html');
       await evaluate(sid,"document.getElementById('sponsor-link').click()");
-      const target=await waitFor(async()=> (await cdp('Target.getTargets')).targetInfos.find(t=>t.type==='page'&&t.url===base+'/slot.html'),'real purchase page opened',100);
+      const target=await waitFor(async()=> (await cdp('Target.getTargets')).targetInfos.find(t=>t.type==='page'&&t.url==='chrome-extension://'+EXTENSION_ID+'/advertise.html'),'real purchase page opened',100);
       const formSid=await attach(target.targetId);
       await waitFor(()=>evaluate(formSid,"document.querySelector('#week option')?.value"),'available weeks loaded',100);
       await save('slot-clicked-purchase-neo-master.png',formSid);
       await cdp('Target.closeTarget',{targetId:target.targetId});
       await cdp('Target.activateTarget',{targetId:first.target_id});
     }
-    await evaluate(sid,"document.getElementById('sponsor-opt-out').click()");
-    assert.equal(await evaluate(sid,"document.getElementById('sponsor-card').hidden && !document.getElementById('sponsor-link').hasAttribute('href')"),true);
+    const menu=await cdp('Target.createTarget',{url:`chrome-extension://${EXTENSION_ID}/popup.html`});
+    const menuSid=await attach(menu.targetId);
+    await waitFor(()=>evaluate(menuSid,"!!document.getElementById('sponsor-opt-out')"),'toolbar opt-out');
+    await evaluate(menuSid,"document.getElementById('sponsor-opt-out').click()");
+    await cdp('Target.activateTarget',{targetId:first.target_id});
+    await waitFor(()=>evaluate(sid,"document.getElementById('sponsor-card').hidden && !document.getElementById('sponsor-link').hasAttribute('href')"),'opted out');
     const optedHits=hits;
     await cdp('Page.reload',{},sid);
-    await waitFor(()=>evaluate(sid,"document.getElementById('sponsor-opt-out')?.checked"),'persistent opt out',100);
+    await waitFor(()=>evaluate(sid,"document.readyState==='complete' && document.getElementById('sponsor-card').hidden"),'persistent opt out',100);
     await sleep(400);assert.equal(hits,optedHits);
-    await evaluate(sid,"document.getElementById('sponsor-opt-out').click()");
+    await evaluate(menuSid,"document.getElementById('sponsor-opt-out').click()");
+    await cdp('Target.closeTarget',{targetId:menu.targetId});
+    await cdp('Target.activateTarget',{targetId:first.target_id});
     await waitFor(()=>evaluate(sid,"!document.getElementById('sponsor-card')?.hidden"),'slot visible after opt-in',100);
     await cdp('Fetch.disable',{},sid);ws.removeEventListener('message',listener);
     if(interceptionError)throw interceptionError;

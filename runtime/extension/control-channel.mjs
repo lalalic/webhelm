@@ -96,7 +96,7 @@ export class ControlChannel {
 
   async requestCommerce(action,cents) {
     return this.serialize(async()=>{
-      if(!['credits-status','credits-topup','credits-refresh'].includes(action))throw Error('Invalid commerce request');
+      if(!['credits-status','credits-topup','credits-refresh','actions-catalog'].includes(action))throw Error('Invalid commerce request');
       if(action==='credits-topup'&&![500,1000,2000].includes(cents))throw Error('Invalid topup amount');
       const state=this.normalize(await this.read());
       if(state.request)throw Error('Another WebHelm operation is already running');
@@ -141,7 +141,7 @@ export class ControlChannel {
       const errors = response?.errors || [];
       const errorText = response?.error || errors.map(e => e.error || String(e)).join('; ');
       const lastResult = response?.ok
-        ? {id, ok: errors.length === 0, stoppedCount, errors, ...(response.queue_id ? {queue_id:response.queue_id,state:response.state} : {}), ...(errors.length ? {error: errorText} : {}), ...(state.request.action.startsWith("credits-")?{data:response.data}:{})}
+        ? {id, ok: errors.length === 0, stoppedCount, errors, ...(response.queue_id ? {queue_id:response.queue_id,state:response.state} : {}), ...(errors.length ? {error: errorText} : {}), ...((state.request.action.startsWith("credits-")||state.request.action==="actions-catalog")?{data:response.data}:{})}
         : {id, ok: false, stoppedCount, errors, error: String(errorText || 'Unable to stop sessions')};
       await this.save({...state, request: null, lastResult});
       return lastResult;
