@@ -1,6 +1,7 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Actions · WebHelm</title><link rel="stylesheet" href="actions.css"></head>
-<body><header><div class="brand">WebHelm</div><nav><a href="actions.html" aria-current="page">Actions</a><a href="commerce.html">Top up</a></nav><a class="wallet" href="commerce.html">Action credits</a></header>
-<main><div class="intro"><p class="eyebrow">LOCAL ACTION LIBRARY</p><h1>Explore Actions</h1><p>Find installed browser automations, organized by platform and tags.</p></div>
-<div class="filters"><label class="search"><span>Search</span><input id="search" type="search" placeholder="Search Actions" autocomplete="off"></label><label><span>Platform</span><select id="platform"><option value="">All platforms</option></select></label><label><span>Tags</span><select id="tag"><option value="">All tags</option></select></label><label><span>Price</span><select id="price"><option value="">All prices</option><option value="free">Free</option><option value="paid">Paid</option></select></label></div>
-<div class="summary"><span id="count" role="status">Loading installed Actions…</span><button id="reload">Refresh</button></div><section id="results" aria-label="Actions"></section><p id="status" role="status"></p></main>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Marketplace · WebHelm</title><link rel="stylesheet" href="actions.css"></head>
+<body><header><a class="brand" href="actions.html">WebHelm</a><nav><a href="actions.html" aria-current="page">Marketplace</a><a href="commerce.html">Top up</a></nav><a class="wallet" href="commerce.html">Credits</a></header>
+<main><div class="intro"><h1>Marketplace</h1><input id="search" type="search" aria-label="Search platforms and actions" placeholder="Search platforms and actions" autocomplete="off"></div>
+<nav id="tags" class="tag-tabs" aria-label="Filter by tag"><button type="button" data-tag="" aria-pressed="true">All</button></nav>
+<div class="summary"><span id="count" role="status">Loading installed platforms…</span><button id="reload" aria-label="Refresh marketplace">Refresh</button></div>
+<section id="results" aria-label="Platforms"></section><p id="status" role="status"></p></main>
 <script type="module" src="actions.mjs"></script></body></html>

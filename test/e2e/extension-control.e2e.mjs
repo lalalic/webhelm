@@ -255,19 +255,28 @@ actions:
     await evaluate(menuSid,"document.querySelector('a[href=\"actions.html\"]').click()");
     const catalog=await waitFor(async()=>(await cdp('Target.getTargets')).targetInfos.find(t=>t.type==='page'&&t.url===`chrome-extension://${EXTENSION_ID}/actions.html`),'catalog opened');
     const catalogSid=await attach(catalog.targetId);
-    await waitFor(()=>evaluate(catalogSid,"document.getElementById('count').textContent.includes('installed Actions') && document.querySelectorAll('#results article').length>=5"),'real installed catalog',150);
-    const filter=(id,value,event='change')=>evaluate(catalogSid,`(()=>{const e=document.getElementById(${JSON.stringify(id)});e.value=${JSON.stringify(value)};e.dispatchEvent(new Event(${JSON.stringify(event)},{bubbles:true}));return document.querySelectorAll('#results article').length})()`);
-    assert.equal(await filter('platform','e2e-platform'),5);
-    assert.equal(await filter('tag','automation'),1);
+    await waitFor(()=>evaluate(catalogSid,"document.getElementById('count').textContent==='2 of 2 platforms' && document.querySelectorAll('#results .platform-card').length===2"),'grouped installed platforms',150);
+    const state=()=>evaluate(catalogSid,"({cards:document.querySelectorAll('#results .platform-card').length,rows:document.querySelectorAll('#results .action-row').length})");
+    const tag=value=>evaluate(catalogSid,`(()=>{const b=[...document.querySelectorAll('#tags button')].find(b=>b.dataset.tag===${JSON.stringify(value)});if(!b)throw Error('missing tag');b.click();return b.getAttribute('aria-pressed')})()`);
+    const search=value=>evaluate(catalogSid,`(()=>{const e=document.getElementById('search');e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+    assert.deepEqual(await state(),{cards:2,rows:7});
+    assert.equal(await evaluate(catalogSid,"document.querySelector('[data-platform=e2e-platform] .action-row')!==null"),true);
+    assert.equal(await tag('automation'),'true');
+    assert.deepEqual(await state(),{cards:1,rows:1});
+    await evaluate(catalogSid,"document.querySelector('.platform-card summary').click()");
     assert.match(await evaluate(catalogSid,"document.getElementById('results').innerText"),/Three credits/);
-    assert.equal(await filter('tag',''),5);
-    assert.equal(await filter('price','paid'),4);
-    assert.equal(await filter('search','seven','input'),1);
+    assert.equal(await tag('browser'),'true');
+    assert.deepEqual(await state(),{cards:1,rows:5});
+    await search('seven');assert.deepEqual(await state(),{cards:1,rows:1});
+    await evaluate(catalogSid,"document.querySelector('.platform-card details').open=true");
     assert.match(await evaluate(catalogSid,"document.getElementById('results').innerText"),/7 credits/);
-    await filter('search','','input');await filter('price','');
-    if(dir){const image=await cdp('Page.captureScreenshot',{format:'png'},catalogSid);fs.writeFileSync(path.join(dir,'actions-marketplace-neo-master.png'),Buffer.from(image.data,'base64'));}
+    await search('not-a-real-platform');assert.deepEqual(await state(),{cards:0,rows:0});
+    await search('');await tag('');
+    assert.deepEqual(await state(),{cards:2,rows:7});
+    await evaluate(catalogSid,"for(const d of document.querySelectorAll('.platform-card details'))d.open=false");
+    if(dir){const image=await cdp('Page.captureScreenshot',{format:'png'},catalogSid);fs.writeFileSync(path.join(dir,'marketplace-platform-cards.png'),Buffer.from(image.data,'base64'));}
     await cdp('Target.closeTarget',{targetId:catalog.targetId});await cdp('Target.closeTarget',{targetId:menu.targetId});
-    console.log('CATALOG PASS: toolbar Actions entry, real installed manifests, platform/tag/price/search filters.');
+    console.log('MARKETPLACE PASS: toolbar entry, one card per platform, tag tabs, search, expanded Action details and prices.');
     console.log('LOCAL CREDITS PASS: real Chrome and daemon, free/3/7/failed/insufficient, local '+initial+' -> '+(initial-10)+'; '+(paidFixture?'actual signed receipt via UI':'synthetic opening balance')+'; extension readback.');
   }else if(process.env.WEBHELM_PUBLIC_USER_ONLY==='1'){
     const cli=async(...args)=>{const {execFile}=await import('node:child_process');const {promisify}=await import('node:util');return (await promisify(execFile)(process.execPath,[path.join(testedRuntime,'bin/webhelm.mjs'),...args],{env,timeout:30000})).stdout.trim()};
