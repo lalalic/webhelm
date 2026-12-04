@@ -278,3 +278,42 @@ Action imports, sync/async helpers, WebMCP dispatch, UTF-8/undefined,
 backpressure, stale capabilities, crash/timeout isolation, process
 reaping and pending-effect accounting. Rust-owned live Chrome and
 macOS 11 compatibility are not yet verified.
+
+
+## R7: Neo Master real ChatGPT live gate (2026-12-04)
+
+The development daemon can explicitly borrow an existing Chrome using
+`--live-test-port`, `--live-test-pid`, `--live-test-profile` and
+`--live-test-owner-dir`. It validates the local Chrome identity and
+listening PID, acquires the incumbent runtime's exclusive IPC lock, and
+rejects production requests while serving its separate test socket.
+The test does not reload the installed Extension, start Keep Alive,
+handle popup control requests, or terminate the borrowed Chrome.
+The test policy root contains only the selected ChatGPT platform and
+writes separate SQLite files. A competing daemon causes startup failure.
+This is a supervised temporary live test, not a production installation
+or a crash-recovery mechanism.
+
+On Neo Master the real gate passed MVP1 (new thread), MVP2 (direct turn)
+and MVP3 (native Rust scheduler FIFO on private SQLite). Both queued
+items were SENT with send-clicked receipts and one attempt each. The
+Rust daemon (PID 8526) returned all leases; Chrome PID 45286 was retained.
+Evidence: WEBHELM_MVP_MX9LMFL7_2F76BB6A.json, stored in the local
+webhelm-2-refactor/live-rust-mvp-20261204-181220 evidence directory.
+The gate verifies sending, not all model ACK texts.
+
+The initial manual rollback inherited isolated environment overrides
+and started a stray Node daemon and isolated Chrome. Both were
+identified and stopped. The actual Node 2.0 production daemon was
+restored (PID 10762), original Chrome remained healthy, WeChat Session
+was re-established, and production queue was empty. The repeatable
+`scripts/rust-live-mvps.mjs` separates parent production environment
+from child test environment and polls the final Chrome health state.
+The wrapper was syntax/preflight checked but not used to repeat the
+four external messages.
+
+Remaining release blockers: complete production IPC/installation and
+lifecycle parity, actual authenticated Keep Alive, native Design Mode
+success, restart/recovery of existing Chrome Session state, and
+Worknode/home98 verification. Keep the production Node 2.0 selection
+until these are addressed.

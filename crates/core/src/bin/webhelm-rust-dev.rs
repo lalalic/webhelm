@@ -4,6 +4,9 @@ use serde_json::json;
 #[path = "support/runtime.rs"]
 mod runtime;
 use runtime::Runtime;
+#[path = "support/live_test.rs"]
+mod live_test;
+use live_test::LiveTest;
 use std::os::unix::fs::DirBuilderExt;
 use std::{path::PathBuf, process::Stdio, sync::Arc, time::Duration};
 use tokio::{
@@ -26,6 +29,7 @@ struct Config {
     node: PathBuf,
     chrome: PathBuf,
     platforms: PathBuf,
+    live: Option<LiveTest>,
 }
 fn config() -> Result<Config, String> {
     let mut args = std::env::args_os().skip(1);
@@ -45,7 +49,15 @@ fn config() -> Result<Config, String> {
         }
         if !matches!(
             name,
-            "--runtime-dir" | "--repo-root" | "--node" | "--chrome" | "--platforms-root"
+            "--runtime-dir"
+                | "--repo-root"
+                | "--node"
+                | "--chrome"
+                | "--platforms-root"
+                | "--live-test-port"
+                | "--live-test-pid"
+                | "--live-test-profile"
+                | "--live-test-owner-dir"
         ) {
             return Err(format!("Unknown argument: {name}"));
         }
@@ -93,6 +105,43 @@ fn config() -> Result<Config, String> {
     {
         return Err("Missing development worker, Extension or Chrome executable".into());
     }
+    let live = if let Some(port) = values.remove("--live-test-port") {
+        if resume {
+            return Err("Live tests must use fresh isolated state".into());
+        }
+        let port = port
+            .to_str()
+            .and_then(|s| s.parse().ok())
+            .ok_or("Invalid live port")?;
+        let pid = values
+            .remove("--live-test-pid")
+            .and_then(|p| p.to_str()?.parse().ok())
+            .ok_or("Missing live Chrome PID")?;
+        let profile = values
+            .remove("--live-test-profile")
+            .ok_or("Missing live Chrome profile")?
+            .canonicalize()
+            .map_err(|e| e.to_string())?;
+        let owner_dir = values
+            .remove("--live-test-owner-dir")
+            .ok_or("Missing owner directory")?
+            .canonicalize()
+            .map_err(|e| e.to_string())?;
+        if owner_dir == runtime || runtime.starts_with(&owner_dir) {
+            return Err("Test state must not overlap owner runtime".into());
+        }
+        Some(LiveTest {
+            port,
+            pid,
+            profile,
+            owner_dir,
+        })
+    } else {
+        None
+    };
+    if values.keys().any(|key| key.starts_with("--live-test-")) {
+        return Err("Incomplete live-test options".into());
+    }
     let explicit = values.remove("--platforms-root");
     let platforms = if let Some(p) = explicit {
         let p = p.canonicalize().map_err(|e| e.to_string())?;
@@ -106,6 +155,7 @@ fn config() -> Result<Config, String> {
     let runtime = Runtime::prepare(runtime, platforms.clone(), resume)?;
     Ok(Config {
         platforms,
+        live,
         runtime,
         repo,
         node,
@@ -164,15 +214,31 @@ async fn run(config: Config) -> Result<(), String> {
         &config.runtime.dir.join("session-node.lock"),
     )
     .map_err(|e| e.to_string())?;
-    let (mut chrome, port) = start_chrome(&config).await?;
+    let fence = match &config.live {
+        Some(live) => Some(live.fence()?),
+        None => None,
+    };
+    let (mut chrome, port) = match &config.live {
+        Some(live) => (None, live.port),
+        None => {
+            let (chrome, port) = start_chrome(&config).await?;
+            (Some(chrome), port)
+        }
+    };
     let mut connection = BrowserConnection::new(port);
     let browser = connection.get().await.map_err(|e| e.to_string())?;
     let extension = Arc::new(ExtensionRpc::new(browser.clone()));
-    extension
-        .load(&config.repo.join("runtime/extension"))
-        .await?;
+    if config.live.is_none() {
+        extension
+            .load(&config.repo.join("runtime/extension"))
+            .await?;
+    }
     let pool = Arc::new(LeasePool::new(browser.clone(), extension));
-    pool.ensure_default().await?;
+    if config.live.is_some() {
+        pool.capacity("WebHelm").await?;
+    } else {
+        pool.ensure_default().await?;
+    }
     let registry = Arc::new(SessionRegistry::new(
         browser.clone(),
         pool.clone(),
@@ -196,11 +262,22 @@ async fn run(config: Config) -> Result<(), String> {
     let (stop, rx) = watch::channel(false);
     let mut scheduler = tokio::spawn(services::scheduler(service.clone(), rx.clone()));
     let mut scheduler_result = None;
-    let keepalive = tokio::spawn(services::keepalive(service.clone(), rx.clone()));
-    let control = tokio::spawn(registry.clone().run_control(rx));
+    let keepalive = if config.live.is_none() {
+        Some(tokio::spawn(services::keepalive(
+            service.clone(),
+            rx.clone(),
+        )))
+    } else {
+        None
+    };
+    let control = if config.live.is_some() {
+        tokio::spawn(live_test::heartbeat(registry.clone(), rx))
+    } else {
+        tokio::spawn(registry.clone().run_control(rx))
+    };
     println!(
         "{}",
-        json!({"ready":true,"implementation":"rust-development","socket":config.runtime.dir.join("session-node.sock"),"chrome_pid":chrome.id(),"cdp_port":port,"generation":config.runtime.generation})
+        json!({"ready":true,"implementation":"rust-development","socket":config.runtime.dir.join("session-node.sock"),"chrome_pid":chrome.as_ref().and_then(|c|c.id()).or_else(||config.live.as_ref().map(|l|l.pid)),"borrowed_chrome":config.live.is_some(),"cdp_port":port,"generation":config.runtime.generation})
     );
     let mut handlers = JoinSet::new();
     let outcome = loop {
@@ -211,6 +288,13 @@ async fn run(config: Config) -> Result<(), String> {
             result=&mut scheduler=>{
                 scheduler_result=Some(result);
                 break Err("Rust queue scheduler stopped unexpectedly".into());
+            },
+            stream=async{match &fence{Some(f)=>f.accept().await,None=>std::future::pending().await}},if handlers.len()<64=>{
+                if let Ok(stream)=stream{
+                    handlers.spawn(async move{
+                        let _=serve_connection(stream,|_|async{Ok(json!({"error":"WebHelm temporarily fenced for an exclusive Rust live test"}))}).await;
+                    });
+                }
             },
             stream=endpoint.accept(),if handlers.len()<64=>match stream{
                 Ok(stream)=>{
@@ -240,7 +324,9 @@ async fn run(config: Config) -> Result<(), String> {
     }
     .map_err(|e| e.to_string())
     .and_then(|v| v);
-    let _ = keepalive.await;
+    if let Some(task) = keepalive {
+        let _ = task.await;
+    }
     // A failed policy actor can still have issued browser callbacks.
     // Drain them before enumerating/releasing Sessions.
     let service_failed = queue_result.is_err() || service.is_closed();
@@ -261,9 +347,12 @@ async fn run(config: Config) -> Result<(), String> {
     registry.detach_policy_service();
     let _ = registry.publish_heartbeat().await;
     connection.close().await;
-    if chrome.try_wait().map_err(|e| e.to_string())?.is_none() {
+    if let Some(chrome) = &mut chrome
+        && chrome.try_wait().map_err(|e| e.to_string())?.is_none()
+    {
         chrome.kill().await.map_err(|e| e.to_string())?;
     }
+    drop(fence);
     println!(
         "{}",
         json!({"stopped":true,"cleanup":cleanup,"held_leases":held})
@@ -275,7 +364,9 @@ async fn run(config: Config) -> Result<(), String> {
     service_result?;
     outcome?;
     drop(endpoint);
-    config.runtime.mark_clean()?;
+    if config.live.is_none() {
+        config.runtime.mark_clean()?;
+    }
     Ok(())
 }
 

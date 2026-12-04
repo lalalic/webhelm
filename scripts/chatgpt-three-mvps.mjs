@@ -129,7 +129,7 @@ try {
   }
   record('MVP3_QUEUED',{queue_ids:enqueued.map(x=>x.queue_id),group:one.thread_id});
   const dbPath=isolatedManual?temporaryQueue.dbPath:join(
-    process.env.WEBHELM_RUNTIME_DIR||RUNTIME_DIR,'queues/chatgpt/new-turn.sqlite3');
+    process.env.WEBHELM_MVP_QUEUE_ROOT||process.env.WEBHELM_RUNTIME_DIR||RUNTIME_DIR,'queues/chatgpt/new-turn.sqlite3');
   const deadline=Date.now()+180000;
   const states=new Map();
   const claimed=[];

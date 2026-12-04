@@ -1,0 +1,105 @@
+#!/usr/bin/env node
+// Explicit live release gate. Production and test child environments must
+// never be mixed. Does not install Rust or open the production queue DB.
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {mkdtemp, mkdir, cp, readFile, realpath} from 'node:fs/promises';
+import {homedir} from 'node:os';
+import {resolve,join} from 'node:path';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {setTimeout as sleep} from 'node:timers/promises';
+
+const root=fileURLToPath(new URL('../',import.meta.url));
+const {WEBHELM_MVP_ALLOW_SEND,WEBHELM_LIVE_NODE_ROOT,WEBHELM_LIVE_RUST_BIN,WEBHELM_LIVE_BUNDLED_NODE}=process.env;
+assert.equal(WEBHELM_MVP_ALLOW_SEND,'1','Four actual ChatGPT sends require explicit opt-in');
+assert.ok(WEBHELM_LIVE_NODE_ROOT&&WEBHELM_LIVE_RUST_BIN&&WEBHELM_LIVE_BUNDLED_NODE,
+ 'Set WEBHELM_LIVE_NODE_ROOT, WEBHELM_LIVE_RUST_BIN, WEBHELM_LIVE_BUNDLED_NODE');
+const prod=await realpath(WEBHELM_LIVE_NODE_ROOT);
+const binary=await realpath(WEBHELM_LIVE_RUST_BIN);
+const node=await realpath(WEBHELM_LIVE_BUNDLED_NODE);
+const owner=join(homedir(),'.config/webhelm/runtime');
+const profile=await realpath(join(homedir(),'.local/webhelm/chrome'));
+for(const k of ['WEBHELM_RUNTIME_DIR','WEBHELM_SOCKET','WEBHELM_LOCK','WEBHELM_CDP_URL','WEBHELM_CONFIG_ROOT','WEBHELM_LOCAL_ROOT','WEBHELM_RUST_ONLY','WEBHELM_PLATFORM_DIR','WEBHELM_ACTIONS_HOME','WEBHELM_PACKS_HOME']){
+ assert.equal(process.env[k],undefined,`Unset ${k} before the live gate`);
+}
+const {request,ensureDaemon}=await import(pathToFileURL(join(prod,'runtime/node-daemon.mjs')));
+const {forceStopDaemon}=await import(pathToFileURL(join(prod,'runtime/auto-update.mjs')));
+const p=await request({op:'ping'},false);
+const s=await request({op:'list'},false);
+const q=await request({op:'queue-list'},false);
+assert.equal(p.chrome_guard?.status,'healthy');
+assert.equal(p.managed_chrome?.profile_dir,profile);
+assert.equal(q.items.length,0,'Active production queue; refusing live gate');
+assert.ok(s.sessions.every(x=>process.argv.includes('--allow-wechat')&&x.workspace==='WeChat'),
+ 'Active production Sessions; refusing live gate');
+assert.equal(p.version,JSON.parse(await readFile(join(root,'package.json'),'utf8')).version);
+const scratch=await mkdtemp(join('/tmp','wh-rust-live-'));
+const runtime=join(scratch,'runtime'),platforms=join(scratch,'platforms');
+await mkdir(platforms,{mode:0o700});
+await cp(join(homedir(),'.local/webhelm/platforms/chatgpt'),join(platforms,'chatgpt'),{recursive:true});
+const evidence=resolve(process.env.WEBHELM_MVP_EVIDENCE_DIR||join(scratch,'evidence'));
+await mkdir(evidence,{recursive:true});
+const env={...process.env,WEBHELM_RUST_ONLY:'1',WEBHELM_SOURCE_MODE:'1',
+ WEBHELM_RUNTIME_DIR:runtime,WEBHELM_SOCKET:join(runtime,'session-node.sock'),WEBHELM_LOCK:join(runtime,'session-node.lock'),
+ WEBHELM_CONFIG_ROOT:join(runtime,'config'),WEBHELM_LOCAL_ROOT:join(runtime,'local'),WEBHELM_ACTIONS_HOME:join(runtime,'local'),
+ WEBHELM_PLATFORM_DIR:platforms,WEBHELM_MVP_QUEUE_ROOT:join(runtime,'services'),WEBHELM_MVP_EVIDENCE_DIR:evidence};
+let daemon,daemonDone,test,cutover=false,cancelled=false,ready=false;
+const signals=['SIGINT','SIGTERM','SIGHUP'];
+const interrupt=()=>{cancelled=true;if(test)test.kill('SIGTERM');};
+for(const signal of signals)process.on(signal,interrupt);
+try{
+ // Stop the incumbent only after every path and preflight check succeeds.
+ const stopped=await forceStopDaemon(p,{ipc:req=>request(req,false)});
+ assert.equal(stopped.stopped,true);
+ cutover=true;
+ if(cancelled)throw Error('Live test cancelled');
+ daemon=spawn(binary,['--isolated','--runtime-dir',runtime,'--repo-root',root,'--node',node,
+  '--chrome',p.managed_chrome.chrome_path,'--platforms-root',platforms,'--live-test-port',String(p.managed_chrome.port),
+  '--live-test-pid',String(p.managed_chrome.pid),'--live-test-profile',profile,'--live-test-owner-dir',owner],
+  {env,stdio:['ignore','pipe','inherit']});
+ daemonDone=once(daemon,'exit');
+ let output='';
+ daemon.stdout.on('data',b=>{
+  process.stdout.write(b);
+  output+=b.toString();
+  for(const line of output.split('\n').slice(0,-1)){
+   try{const v=JSON.parse(line);if(v.ready&&v.borrowed_chrome&&v.chrome_pid===p.managed_chrome.pid)ready=true;}catch{}
+  }
+  output=output.slice(output.lastIndexOf('\n')+1);
+ });
+ for(let i=0;i<80&&!ready&&!cancelled&&daemon.exitCode===null&&daemon.signalCode===null;i++)await sleep(250);
+ assert.ok(ready&&!cancelled,'Rust daemon failed to borrow production Chrome');
+ // Only this child receives the isolated test environment.
+ test=spawn(node,[join(root,'scripts/chatgpt-three-mvps.mjs')],{cwd:root,env,stdio:'inherit'});
+ const [code]=await once(test,'exit');test=null;
+ assert.equal(code,0,'Real ChatGPT MVP gate failed');
+}finally{
+ try{
+  if(daemon){
+   if(daemon.exitCode===null&&daemon.signalCode===null)daemon.kill('SIGTERM');
+   const [code]=await daemonDone;
+   if(code!==0)process.exitCode=1;
+  }
+ }finally{
+  if(cutover){
+   // The parent process environment has never been modified, so the
+   // original Node runtime can only reopen its real production socket.
+   let restored;
+   for(let i=0;i<60;i++){
+    try{
+     await ensureDaemon();
+     restored=await request({op:'ping'},false);
+     if(restored.chrome_guard?.status==='healthy')break;
+    }catch{}
+    await sleep(500);
+   }
+   assert.equal(restored?.version,p.version,'Failed to restore production daemon');
+   assert.equal(restored?.managed_chrome?.pid,p.managed_chrome.pid,'Production Chrome identity changed');
+   assert.equal(restored?.chrome_guard?.status,'healthy');
+   const queue=await request({op:'queue-list'},false);
+   console.log(JSON.stringify({production_restored:true,daemon_pid:restored.pid,chrome_pid:restored.managed_chrome.pid,queue:queue.items.length,evidence,test_state:scratch}));
+  }
+  for(const signal of signals)process.off(signal,interrupt);
+ }
+}
