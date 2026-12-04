@@ -93,7 +93,7 @@ async fn rust_scheduler_runs_unchanged_js_policy_and_actual_node_actions() {
         .arg("--node")
         .arg(&node)
         .arg("--chrome")
-        .arg(chrome)
+        .arg(&chrome)
         .arg("--platforms-root")
         .arg(&platforms)
         .stdout(Stdio::piped())
@@ -212,6 +212,26 @@ async fn rust_scheduler_runs_unchanged_js_policy_and_actual_node_actions() {
             .unwrap()
             .clone()
     );
+    // Leave a real durable, not-ready item queued across the daemon restart.
+    std::fs::remove_file(&ready).unwrap();
+    let pending = call(&socket, enqueue(cfg("e", "E", false))).await;
+    timeout(Duration::from_secs(10), async {
+        loop {
+            let list = call(&socket, json!({"op":"queue-list"})).await;
+            if list["items"].as_array().is_some_and(|rows| {
+                rows.iter().any(|row| {
+                    row["id"] == pending["queue_id"]
+                        && row["state"] == "QUEUED"
+                        && row["receipt"] == "not_ready"
+                })
+            }) {
+                break;
+            }
+            sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap();
     assert_eq!(unsafe { libc::kill(pid as i32, libc::SIGTERM) }, 0);
     let stopped = timeout(Duration::from_secs(30), child.wait_with_output())
         .await
@@ -240,6 +260,118 @@ async fn rust_scheduler_runs_unchanged_js_policy_and_actual_node_actions() {
     assert_eq!(rows[0]["receipt"], "dom-click");
     assert_eq!(rows[1]["receipt"], "dom-click");
     assert_eq!(rows[2]["state"], "CANCELLED");
+    assert_eq!(rows[3]["id"], pending["queue_id"]);
+    assert_eq!(rows[3]["state"], "QUEUED");
+    let marker: Value =
+        serde_json::from_slice(&std::fs::read(runtime.join("clean-shutdown.json")).unwrap())
+            .unwrap();
+    assert_eq!(marker["generation"], 1);
+    // Resume the same durable queue and wallet with a fresh isolated Chrome.
+    let launch = || {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_webhelm-rust-dev"));
+        cmd.arg("--isolated")
+            .arg("--runtime-dir")
+            .arg(&runtime)
+            .arg("--repo-root")
+            .arg(&root)
+            .arg("--node")
+            .arg(&node)
+            .arg("--chrome")
+            .arg(&chrome)
+            .arg("--platforms-root")
+            .arg(&platforms)
+            .arg("--resume")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        cmd
+    };
+    let mut resumed = launch().spawn().unwrap();
+    let resumed_pid = resumed.id().unwrap();
+    let reply = timeout(Duration::from_secs(25), async {
+        loop {
+            if let Ok(Ok(v)) = timeout(
+                Duration::from_millis(300),
+                request(&socket, json!({"op":"ping"})),
+            )
+            .await
+            {
+                break v;
+            }
+            assert!(
+                resumed.try_wait().unwrap().is_none(),
+                "resumed daemon exited"
+            );
+            sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(reply["pid"], resumed_pid);
+    assert!(!runtime.join("clean-shutdown.json").exists());
+    assert!(runtime.join("chrome-2").is_dir());
+    assert!(
+        !launch().output().await.unwrap().status.success(),
+        "second resume must be rejected"
+    );
+    assert_eq!(
+        call(&socket, enqueue(a)).await["queue_id"],
+        first["queue_id"]
+    );
+    assert_eq!(
+        call(&socket, enqueue(cfg("c", "C", true))).await["queue_id"],
+        bid
+    );
+    let queued = call(&socket, json!({"op":"queue-list"})).await;
+    assert_eq!(queued["items"].as_array().unwrap().len(), 1);
+    assert_eq!(queued["items"][0]["id"], pending["queue_id"]);
+    let e = call(&socket, enqueue(cfg("e", "E", false))).await;
+    assert_eq!(e["queue_id"], pending["queue_id"]);
+    std::fs::write(&ready, "go").unwrap();
+    timeout(Duration::from_secs(25), async {
+        loop {
+            if call(&socket, json!({"op":"queue-list"})).await["items"]
+                .as_array()
+                .is_some_and(Vec::is_empty)
+                && std::fs::read_to_string(&output).unwrap().lines().count() == 3
+            {
+                break;
+            }
+            sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(unsafe { libc::kill(resumed_pid as i32, libc::SIGTERM) }, 0);
+    let stopped = timeout(Duration::from_secs(30), resumed.wait_with_output())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        stopped.status.success(),
+        "{}",
+        String::from_utf8_lossy(&stopped.stderr)
+    );
+    let delivered: Vec<Value> = std::fs::read_to_string(&output)
+        .unwrap()
+        .lines()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    assert_eq!(
+        delivered
+            .iter()
+            .map(|v| v["message"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["A", "B+C", "E"]
+    );
+    let marker: Value =
+        serde_json::from_slice(&std::fs::read(runtime.join("clean-shutdown.json")).unwrap())
+            .unwrap();
+    assert_eq!(marker["generation"], 2);
+    assert_ne!(e["queue_id"], first["queue_id"]);
+    println!(
+        "RUST RESUME CHROME PASS: two daemon generations, durable idempotency, no replay of SENT records, new delivery, exclusive runtime owner"
+    );
     println!(
         "RUST QUEUE CHROME PASS: real Rust scheduler, original SQLite policy, unchanged CLI enqueue, FIFO, idempotent alias/merge, cancellation, credits rejection, DOM sends, durable SENT receipts"
     );

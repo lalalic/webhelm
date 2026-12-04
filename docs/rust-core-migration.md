@@ -163,9 +163,25 @@ durable CHECKING claims. It opens the same private fixture database in
 the restarted service and advances expired lease deadlines in the test
 only. The original IDs, aliases, partition ordering and retry budget
 survive; exhausted checks become FAILED and release the next FIFO item.
-It does not prove recovery of an interrupted SENDING operation or
-exactly-once external delivery. The Rust daemon still requires a new
-runtime directory; full daemon restart/production migration is pending.
+A second subprocess test interrupts actual policy processes in SENDING
+after dispatch of the Action callback but before its response. The
+original retry budget and FIFO fence survive, with send_interrupted
+receipts. The callback is a fixture, not an external message delivery.
+The legacy policy may retry an uncertain send once: neither recovery
+test proves exactly-once external delivery.
+
+The development daemon supports explicit `--resume` following a clean
+shutdown (bundle launcher: `WEBHELM_DEV_RESUME=1`). A stable advisory
+runtime ownership lock and single-use clean shutdown receipt prevent
+concurrent resume. The platform root must match, and stale socket/lock
+files are never removed automatically. Each generation uses a fresh
+isolated Chrome profile; SQLite queue and wallet paths are reused.
+Real Chrome tests leave a pending queue item across two daemon
+generations, preserve original idempotency aliases, deliver the
+pending item, and verify SENT items are not replayed. There is no
+persistent Session VM or signed-in profile recovery. Abrupt daemon
+termination leaves no clean receipt and resume is refused. Automatic
+crash recovery and production migration are pending.
 On policy failure the daemon drains already-dispatched callbacks before
 enumerating Sessions and releasing their leases.
 
@@ -178,8 +194,8 @@ locked production JavaScript dependencies. It includes Node's license
 and copies the worker, policy service, CLI and Chrome Extension unchanged.
 
 The two bundle launchers explicitly require a private runtime directory.
-`webhelm-dev-daemon` starts only a fresh isolated Chrome profile with
-the bundled Node executable. The bundled `webhelm` CLI disallows
+`webhelm-dev-daemon` starts a fresh isolated Chrome profile with
+the bundled Node executable, including on explicit clean resume. The bundled `webhelm` CLI disallows
 production install/update/pack/payment commands and cannot fall back
 to a legacy Node daemon.
 

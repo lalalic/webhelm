@@ -1,0 +1,194 @@
+//! Development-only restart contract. Resume is permitted only after the
+//! previous daemon drained all callbacks, stopped Sessions and reaped Chrome.
+//! An abrupt exit deliberately leaves no resume token.
+use serde_json::{Value, json};
+use std::{
+    fs::{self, DirBuilder, File, OpenOptions},
+    io::Write,
+    os::fd::AsRawFd,
+    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
+    path::{Path, PathBuf},
+};
+
+const MARKER: &str = "clean-shutdown.json";
+
+pub fn private_dir(path: &Path) -> Result<(), String> {
+    let m = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+    if !m.is_dir() || m.uid() != unsafe { libc::geteuid() } || m.mode() & 0o077 != 0 {
+        return Err(format!(
+            "Expected private owned directory: {}",
+            path.display()
+        ));
+    }
+    Ok(())
+}
+pub fn create_private(path: &Path) -> Result<(), String> {
+    DirBuilder::new()
+        .mode(0o700)
+        .create(path)
+        .map_err(|e| e.to_string())
+}
+
+fn lifetime_lock(dir: &Path) -> Result<File, String> {
+    // Keep one stable inode across clean restarts. Never unlink this file.
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(dir.join("runtime-owner.lock"))
+        .map_err(|e| e.to_string())?;
+    let m = file.metadata().map_err(|e| e.to_string())?;
+    if !m.is_file()
+        || m.uid() != unsafe { libc::geteuid() }
+        || m.mode() & 0o077 != 0
+        || m.nlink() != 1
+    {
+        return Err("Invalid runtime ownership lock".into());
+    }
+    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        return Err("Runtime is owned by another daemon".into());
+    }
+    Ok(file)
+}
+pub struct Runtime {
+    pub dir: PathBuf,
+    pub generation: u64,
+    pub platforms: PathBuf,
+    _owner: File,
+}
+impl Runtime {
+    pub fn prepare(dir: PathBuf, platforms: PathBuf, resume: bool) -> Result<Self, String> {
+        if !resume {
+            create_private(&dir).map_err(|e| format!("Runtime directory must be new: {e}"))?;
+            if platforms == dir.join("platforms") {
+                create_private(&platforms)?;
+            }
+            create_private(&dir.join("services"))?;
+            let owner = lifetime_lock(&dir)?;
+            return Ok(Self {
+                _owner: owner,
+                dir,
+                platforms,
+                generation: 1,
+            });
+        }
+        private_dir(&dir)?;
+        private_dir(&dir.join("services"))?;
+        let owner = lifetime_lock(&dir)?;
+        // The existing daemon's lock/socket are never removed by resume.
+        for name in ["session-node.sock", "session-node.lock"] {
+            match fs::symlink_metadata(dir.join(name)) {
+                Ok(_) => return Err("Runtime still has a socket or lock; refusing resume".into()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.to_string()),
+            }
+        }
+        let marker = dir.join(MARKER);
+        let meta = fs::symlink_metadata(&marker)
+            .map_err(|_| "No clean shutdown receipt; refusing resume")?;
+        if !meta.is_file()
+            || meta.uid() != unsafe { libc::geteuid() }
+            || meta.mode() & 0o077 != 0
+            || meta.len() > 16384
+        {
+            return Err("Invalid clean shutdown receipt".into());
+        }
+        let v: Value = serde_json::from_slice(&fs::read(&marker).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+        if v["schema"] != 1 || v["clean"] != true || v["platforms"] != json!(platforms) {
+            return Err("Runtime receipt does not match requested platform root".into());
+        }
+        let generation = v["generation"]
+            .as_u64()
+            .and_then(|g| g.checked_add(1))
+            .filter(|g| *g > 1)
+            .ok_or("Invalid runtime generation")?;
+        // Atomic single-use claim: only one concurrent resume can remove
+        // the receipt. Never create a replacement until clean shutdown.
+        fs::remove_file(&marker)
+            .map_err(|e| format!("Unable to claim clean shutdown receipt: {e}"))?;
+        Ok(Self {
+            _owner: owner,
+            dir,
+            platforms,
+            generation,
+        })
+    }
+    pub fn profile(&self) -> PathBuf {
+        if self.generation == 1 {
+            self.dir.join("chrome")
+        } else {
+            self.dir.join(format!("chrome-{}", self.generation))
+        }
+    }
+    pub fn mark_clean(&self) -> Result<(), String> {
+        let mut file = OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(self.dir.join(MARKER))
+            .map_err(|e| e.to_string())?;
+        let receipt = json!({"schema":1,"clean":true,"generation":self.generation,"platforms":self.platforms});
+        writeln!(file, "{receipt}").map_err(|e| e.to_string())?;
+        file.sync_all().map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    struct Scratch(PathBuf);
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    #[test]
+    fn clean_receipt_is_required_and_exclusive() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let scratch = Scratch(
+            std::env::temp_dir().join(format!("wh-runtime-restart-{}-{nonce}", std::process::id())),
+        );
+        create_private(&scratch.0).unwrap();
+        let dir = scratch.0.join("runtime");
+        let platforms = dir.join("platforms");
+        let owner = Runtime::prepare(dir.clone(), platforms.clone(), false).unwrap();
+        assert!(Runtime::prepare(dir.clone(), platforms.clone(), true).is_err());
+        drop(owner);
+        assert!(
+            Runtime::prepare(dir.clone(), platforms.clone(), true).is_err(),
+            "abrupt exit without receipt cannot resume"
+        );
+        // Use a separate fresh directory for clean resume tests.
+        let dir = scratch.0.join("clean");
+        let platforms = dir.join("platforms");
+        let owner = Runtime::prepare(dir.clone(), platforms.clone(), false).unwrap();
+        owner.mark_clean().unwrap();
+        assert!(
+            Runtime::prepare(dir.clone(), platforms.clone(), true).is_err(),
+            "lock held even after receipt written"
+        );
+        drop(owner);
+        assert!(
+            Runtime::prepare(dir.clone(), scratch.0.clone(), true).is_err(),
+            "different platform root"
+        );
+        let resumed = Runtime::prepare(dir.clone(), platforms.clone(), true).unwrap();
+        assert_eq!(resumed.generation, 2);
+        assert_eq!(resumed.profile(), dir.join("chrome-2"));
+        assert!(!dir.join(MARKER).exists());
+        drop(resumed);
+        assert!(
+            Runtime::prepare(dir, platforms, true).is_err(),
+            "receipt is single use"
+        );
+    }
+}

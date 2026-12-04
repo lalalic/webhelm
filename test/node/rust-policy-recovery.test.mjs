@@ -136,3 +136,66 @@ test('policy keepalive uses registered free Actions, real page title contract, c
  assert.equal(wallet.balance,0);assert.deepEqual(wallet.history,[]);
  await service.request('shutdown');
 });
+
+test('interrupted SENDING keeps attempt budget and blocks next same-group item until terminal', {timeout:15000},async t=>{
+ const root=mkdtempSync(join(tmpdir(),'wh-policy-sending-'));
+ const children=[];
+ t.after(async()=>{for(const c of children)await c.kill();rmSync(root,{recursive:true,force:true})});
+ const config=key=>({idempotency_key:key,message:key,group:'same',mergeable:false});
+ const enqueue=(s,key)=>s.request('queue-enqueue',{platform:'proof',queue:'delivery',config:config(key)});
+ function interruptedService(){
+  let notify;
+  const sending=new Promise(resolve=>{notify=resolve});
+  const service=launch(root,(m,send)=>{
+   if(m.op==='action'&&m.args.action==='deliver'){
+    // The action callback was dispatched, but its external outcome is
+    // unknown. Leave it unanswered, then crash the actual policy process.
+    notify(m.args);return;
+   }
+   let value;
+   switch(m.op){
+    case 'start':value={session_id:'fixture-send',workspace_supported:true};break;
+    case 'action':assert.equal(m.args.action,'validate');value={ok:true,wire_value:{ready:true},logs:[]};break;
+    case 'stop':value={returned_to_idle:true};break;
+    default:assert.fail('unexpected callback '+m.op);
+   }
+   send({type:'callback-result',id:m.id,value});
+  });
+  children.push(service);return {service,sending};
+ }
+ const dbPath=join(root,'queues/proof/delivery.sqlite3');
+ const inspect=()=>{
+  const db=new DatabaseSync(dbPath,{readOnly:true});
+  try{return db.prepare('SELECT id,state,attempts,receipt FROM items ORDER BY seq').all()}
+  finally{db.close()}
+ };
+ const expire=()=>{
+  const db=new DatabaseSync(dbPath);
+  try{db.prepare("UPDATE items SET lease_until=0 WHERE state='SENDING'").run()}
+  finally{db.close()}
+ };
+ const first=interruptedService();await first.service.ready;
+ const a=await enqueue(first.service,'A'),b=await enqueue(first.service,'B');
+ assert.deepEqual(await first.service.request('queue-claim'),[a.queue_id]);
+ const p1=first.service.request('queue-process',{id:a.queue_id}).catch(e=>e);
+ assert.equal((await first.sending).config.message,'A');
+ assert.deepEqual(inspect().map(r=>[r.state,r.attempts]),[['SENDING',1],['QUEUED',0]]);
+ await first.service.kill();await p1;
+ expire();
+ const second=interruptedService();await second.service.ready;
+ assert.deepEqual(await second.service.request('queue-claim'),[]);
+ assert.equal(inspect()[0].receipt,'send_interrupted');
+ assert.equal((await enqueue(second.service,'A')).queue_id,a.queue_id);
+ await sleep(150);
+ assert.deepEqual(await second.service.request('queue-claim'),[a.queue_id]);
+ const p2=second.service.request('queue-process',{id:a.queue_id}).catch(e=>e);
+ assert.equal((await second.sending).config.message,'A');
+ assert.deepEqual(inspect().map(r=>[r.state,r.attempts]),[['SENDING',2],['QUEUED',0]]);
+ await second.service.kill();await p2;
+ expire();
+ const third=launch(root);children.push(third);await third.ready;
+ assert.deepEqual(await third.request('queue-claim'),[b.queue_id]);
+ assert.deepEqual(inspect().map(r=>[r.state,r.attempts,r.receipt]),[['FAILED',2,'send_interrupted'],['CHECKING',0,null]]);
+ // The legacy policy allows one retry on an uncertain SENDING outcome.
+ // This verifies bounded retry, not exactly-once external delivery.
+});

@@ -1,6 +1,9 @@
 //! Explicitly isolated development daemon. No production socket, profile,
 //! queue directory, remote CDP endpoint or implicit fallback is supported.
 use serde_json::json;
+#[path = "support/runtime.rs"]
+mod runtime;
+use runtime::Runtime;
 use std::os::unix::fs::DirBuilderExt;
 use std::{path::PathBuf, process::Stdio, sync::Arc, time::Duration};
 use tokio::{
@@ -18,7 +21,7 @@ use webhelm_core::{
 };
 
 struct Config {
-    runtime: PathBuf,
+    runtime: Runtime,
     repo: PathBuf,
     node: PathBuf,
     chrome: PathBuf,
@@ -27,11 +30,19 @@ struct Config {
 fn config() -> Result<Config, String> {
     let mut args = std::env::args_os().skip(1);
     if args.next().as_deref() != Some(std::ffi::OsStr::new("--isolated")) {
-        return Err("Usage: webhelm-rust-dev --isolated --runtime-dir NEW_ABSOLUTE_DIR --repo-root PATH --node NODE --chrome CHROME [--platforms-root PATH]".into());
+        return Err("Usage: webhelm-rust-dev --isolated --runtime-dir ABSOLUTE_DIR --repo-root PATH --node NODE --chrome CHROME [--platforms-root PATH] [--resume]".into());
     }
     let mut values = std::collections::HashMap::new();
+    let mut resume = false;
     while let Some(key) = args.next() {
         let name = key.to_str().ok_or("Invalid argument")?;
+        if name == "--resume" {
+            if resume {
+                return Err("Duplicate --resume".into());
+            }
+            resume = true;
+            continue;
+        }
         if !matches!(
             name,
             "--runtime-dir" | "--repo-root" | "--node" | "--chrome" | "--platforms-root"
@@ -49,7 +60,7 @@ fn config() -> Result<Config, String> {
     let mut take = |name: &str| values.remove(name).ok_or_else(|| format!("Missing {name}"));
     let runtime = take("--runtime-dir")?;
     if !runtime.is_absolute() {
-        return Err("Runtime must be an absolute new directory".into());
+        return Err("Runtime must be an absolute directory".into());
     }
     let parent = runtime
         .parent()
@@ -92,14 +103,7 @@ fn config() -> Result<Config, String> {
     } else {
         runtime.join("platforms")
     };
-    // Never accept an existing directory, profile, socket, or symlink.
-    std::fs::DirBuilder::new()
-        .mode(0o700)
-        .create(&runtime)
-        .map_err(|e| format!("Runtime directory must be new: {e}"))?;
-    if platforms == runtime.join("platforms") {
-        std::fs::create_dir(&platforms).map_err(|e| e.to_string())?;
-    }
+    let runtime = Runtime::prepare(runtime, platforms.clone(), resume)?;
     Ok(Config {
         platforms,
         runtime,
@@ -110,13 +114,13 @@ fn config() -> Result<Config, String> {
 }
 
 async fn start_chrome(config: &Config) -> Result<(Child, u16), String> {
-    let profile = config.runtime.join("chrome");
+    let profile = config.runtime.profile();
     std::fs::DirBuilder::new()
         .mode(0o700)
         .create(&profile)
         .map_err(|e| e.to_string())?;
     let log =
-        std::fs::File::create(config.runtime.join("chrome.log")).map_err(|e| e.to_string())?;
+        std::fs::File::create(config.runtime.dir.join("chrome.log")).map_err(|e| e.to_string())?;
     let mut child = Command::new(&config.chrome)
         .arg(format!("--user-data-dir={}", profile.display()))
         .args([
@@ -156,8 +160,8 @@ async fn run(config: Config) -> Result<(), String> {
     let mut term = signal(SignalKind::terminate()).map_err(|e| e.to_string())?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(|e| e.to_string())?;
     let endpoint = IpcEndpoint::bind(
-        &config.runtime.join("session-node.sock"),
-        &config.runtime.join("session-node.lock"),
+        &config.runtime.dir.join("session-node.sock"),
+        &config.runtime.dir.join("session-node.lock"),
     )
     .map_err(|e| e.to_string())?;
     let (mut chrome, port) = start_chrome(&config).await?;
@@ -177,11 +181,7 @@ async fn run(config: Config) -> Result<(), String> {
             .repo
             .join("runtime/action-worker/session-process.mjs"),
     ));
-    let service_root = config.runtime.join("services");
-    std::fs::DirBuilder::new()
-        .mode(0o700)
-        .create(&service_root)
-        .map_err(|e| e.to_string())?;
+    let service_root = config.runtime.dir.join("services");
     let service = PolicyService::start(
         ServicePaths {
             node: &config.node,
@@ -200,7 +200,7 @@ async fn run(config: Config) -> Result<(), String> {
     let control = tokio::spawn(registry.clone().run_control(rx));
     println!(
         "{}",
-        json!({"ready":true,"implementation":"rust-development","socket":config.runtime.join("session-node.sock"),"chrome_pid":chrome.id(),"cdp_port":port})
+        json!({"ready":true,"implementation":"rust-development","socket":config.runtime.dir.join("session-node.sock"),"chrome_pid":chrome.id(),"cdp_port":port,"generation":config.runtime.generation})
     );
     let mut handlers = JoinSet::new();
     let outcome = loop {
@@ -273,7 +273,10 @@ async fn run(config: Config) -> Result<(), String> {
     }
     queue_result?;
     service_result?;
-    outcome
+    outcome?;
+    drop(endpoint);
+    config.runtime.mark_clean()?;
+    Ok(())
 }
 
 #[tokio::main]
