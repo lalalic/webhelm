@@ -100,7 +100,7 @@ impl PolicyService {
             return Err("Policy service request IDs exhausted".into());
         }
         let (reply, rx) = oneshot::channel();
-        let duration = if matches!(op, "platform-run" | "queue-process") {
+        let duration = if matches!(op, "platform-run" | "queue-process" | "keepalive-tick") {
             Duration::from_secs(660)
         } else {
             Duration::from_secs(15)
@@ -135,8 +135,10 @@ impl PolicyService {
         }
         Ok(())
     }
-    pub async fn shutdown(&self) -> Result<(), String> {
-        let result = self.request("shutdown", json!({})).await;
+    pub fn is_closed(&self) -> bool {
+        *self.closed.borrow()
+    }
+    pub async fn abort_and_drain(&self) -> Result<(), String> {
         self.kill().await?;
         // The service may disappear while a callback is in flight. Do
         // not destroy the Session registry until those callbacks settle.
@@ -147,6 +149,11 @@ impl PolicyService {
                 .await
                 .map_err(|_| "Policy callback drain failed")?;
         }
+        Ok(())
+    }
+    pub async fn shutdown(&self) -> Result<(), String> {
+        let result = self.request("shutdown", json!({})).await;
+        self.abort_and_drain().await?;
         result.map(|_| ())
     }
 }

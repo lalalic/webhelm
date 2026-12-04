@@ -196,6 +196,7 @@ async fn run(config: Config) -> Result<(), String> {
     let (stop, rx) = watch::channel(false);
     let mut scheduler = tokio::spawn(services::scheduler(service.clone(), rx.clone()));
     let mut scheduler_result = None;
+    let keepalive = tokio::spawn(services::keepalive(service.clone(), rx.clone()));
     let control = tokio::spawn(registry.clone().run_control(rx));
     println!(
         "{}",
@@ -239,13 +240,25 @@ async fn run(config: Config) -> Result<(), String> {
     }
     .map_err(|e| e.to_string())
     .and_then(|v| v);
-    let service_result = service.shutdown().await;
-    registry.detach_policy_service();
+    let _ = keepalive.await;
+    // A failed policy actor can still have issued browser callbacks.
+    // Drain them before enumerating/releasing Sessions.
+    let service_failed = queue_result.is_err() || service.is_closed();
+    let failed_drain = if service_failed {
+        Some(service.abort_and_drain().await)
+    } else {
+        None
+    };
     let cleanup = registry
         .handle(json!({"op":"stop-all"}))
         .await
         .unwrap_or_else(|error| json!({"ok":false,"error":error}));
     let held = pool.held_count().await;
+    let service_result = match failed_drain {
+        Some(r) => r.and(Err("Policy service failed".into())),
+        None => service.shutdown().await,
+    };
+    registry.detach_policy_service();
     let _ = registry.publish_heartbeat().await;
     connection.close().await;
     if chrome.try_wait().map_err(|e| e.to_string())?.is_none() {

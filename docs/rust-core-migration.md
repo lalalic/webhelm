@@ -101,8 +101,7 @@ CLI to reject any legacy fallback. The executable E2E test verifies
 these behaviors across actual processes.
 
 R4 remains **partial**. Full CLI/daemon API parity, production Chrome
-lifecycle and lock recovery, automatic Session recovery, Keep Alive,
-local-file serving, demo and other control operations are pending.
+lifecycle and lock recovery, automatic Session recovery, demo and other control operations are pending.
 Action execution and Queue/Credits integration are now described below.
 No Rust production cutover is authorized by these fixture results.
 
@@ -136,8 +135,39 @@ idempotency conflicts, enqueue merge/alias, cancellation, actual DOM
 delivery and persistent SENT receipts (one attempt per item). This is
 not proof of exactly-once delivery after crashes. Production wallet
 migration, signed top-up flows, paid settlement through the Rust bridge,
-restart/recovery against an existing queue, and full policy lifecycle
+restart/recovery against a production queue, and full policy lifecycle
 compatibility remain pending.
+
+### R7 readiness: service lifecycle and recovery
+
+The Rust daemon now starts a separate low-priority Keep Alive tick
+using the existing manifest-based Node scheduler. Its Core callbacks
+list/report the Extension site registry, check workspace capacity,
+execute only trusted zero-credit heartbeat Actions, read the actual
+page title before releasing the Session, and retry failed cleanup.
+The policy subprocess fixture covers capacity deferral, positive login
+status and title propagation, revision changes, pause on login failure,
+and rejection of paid/unsupported heartbeats. These are simulated Core
+callbacks, not signed-in site acceptance.
+
+Local HTML serving reuses the existing path-validated loopback Node
+file server inside the policy process. Rust binds the server resource
+to the Session before publishing its ID, closes it after lease release,
+and rolls back creation failures. Real Chrome verifies `session start
+--file`, loading a relative script and closing the listening port after
+stop. Design local-file startup uses the same resource path, but native
+Split View success still requires validation.
+
+A subprocess test kills the actual isolated policy service twice after
+durable CHECKING claims. It opens the same private fixture database in
+the restarted service and advances expired lease deadlines in the test
+only. The original IDs, aliases, partition ordering and retry budget
+survive; exhausted checks become FAILED and release the next FIFO item.
+It does not prove recovery of an interrupted SENDING operation or
+exactly-once external delivery. The Rust daemon still requires a new
+runtime directory; full daemon restart/production migration is pending.
+On policy failure the daemon drains already-dispatched callbacks before
+enumerating Sessions and releasing their leases.
 
 ## Phase R6: standalone development bundle
 

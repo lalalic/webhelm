@@ -159,6 +159,67 @@ async fn isolated_executable_legacy_cli_and_graceful_cleanup() {
         json_cli(&root, &node, &runtime, &["session", "list"]).await["session_count"],
         1
     );
+    // A real local HTML file and relative script are served on an isolated
+    // loopback port, and that port closes when its Session is stopped.
+    let dir = scratch.0.join("site");
+    std::fs::create_dir(&dir).unwrap();
+    let html = dir.join("index.html");
+    std::fs::write(
+        &html,
+        r#"<title>Loading</title><script src="app.js"></script>"#,
+    )
+    .unwrap();
+    std::fs::write(dir.join("app.js"), "document.title='Local HTML proof';").unwrap();
+    let local = json_cli(
+        &root,
+        &node,
+        &runtime,
+        &["session", "start", "--file", html.to_str().unwrap()],
+    )
+    .await;
+    let local_id = local["session_id"].as_str().unwrap();
+    let url = local["url"].as_str().unwrap();
+    assert!(url.starts_with("http://127.0.0.1:"));
+    assert_eq!(
+        json_cli(
+            &root,
+            &node,
+            &runtime,
+            &[
+                "session",
+                "exec",
+                local_id,
+                "--code-file",
+                code.to_str().unwrap()
+            ]
+        )
+        .await["value"],
+        "Local HTML proof"
+    );
+    let port = url
+        .split('/')
+        .nth(2)
+        .unwrap()
+        .split(':')
+        .next_back()
+        .unwrap()
+        .parse::<u16>()
+        .unwrap();
+    assert!(
+        tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .is_ok()
+    );
+    assert_eq!(
+        json_cli(&root, &node, &runtime, &["session", "stop", local_id]).await["returned_to_idle"],
+        true
+    );
+    assert!(
+        tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .is_err()
+    );
+    println!("RUST LOCAL FILE PASS: relative script executed, per-session HTTP server closed");
     // Leave the Session active. SIGTERM must drain/release it and reap Chrome.
     assert_eq!(unsafe { libc::kill(pid as i32, libc::SIGTERM) }, 0);
     let output = timeout(Duration::from_secs(30), child.wait_with_output())

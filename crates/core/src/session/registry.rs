@@ -19,6 +19,8 @@ pub(super) struct Entry {
     pub(super) last_used: AtomicU64,
     pub(super) design: Mutex<super::design::DesignState>,
     stop_gate: Mutex<()>,
+    local_file: Mutex<Option<String>>,
+    returned_tabs: Mutex<Option<usize>>,
 }
 pub struct SessionRegistry {
     browser: CdpClient,
@@ -66,7 +68,7 @@ impl SessionRegistry {
     pub fn detach_policy_service(&self) {
         *self.policy.lock().unwrap() = None;
     }
-    pub(super) fn policy_service(&self) -> Option<Arc<crate::services::PolicyService>> {
+    pub(crate) fn policy_service(&self) -> Option<Arc<crate::services::PolicyService>> {
         self.policy
             .lock()
             .unwrap()
@@ -95,7 +97,23 @@ impl SessionRegistry {
         }
         e.session.begin_close();
         self.close_design_record(id).await?;
-        let returned = e.session.stop(Duration::from_secs(60)).await?;
+        let mut released = e.returned_tabs.lock().await;
+        let returned = match *released {
+            Some(n) => n,
+            None => {
+                let n = e.session.stop(Duration::from_secs(60)).await?;
+                *released = Some(n);
+                n
+            }
+        };
+        drop(released);
+        // Once the physical tab has returned, close the private loopback
+        // server. Keep the Session entry for cleanup retry on failure.
+        let local_file = e.local_file.lock().await.clone();
+        if let Some(file) = local_file {
+            self.close_local_file(&file).await?;
+            *e.local_file.lock().await = None;
+        }
         self.sessions.lock().await.remove(id);
         Ok(
             json!({"session_id":id,"workspace":e.session.lease.workspace,
@@ -104,6 +122,13 @@ impl SessionRegistry {
         )
     }
     pub(super) async fn start(&self, req: Value) -> Result<Value, String> {
+        self.start_with_resource(req, None).await
+    }
+    async fn start_with_resource(
+        &self,
+        req: Value,
+        local_file: Option<String>,
+    ) -> Result<Value, String> {
         let workspace = req["workspace"].as_str().unwrap_or("WebHelm");
         let url = req["url"].as_str().unwrap_or("about:blank");
         let id = id()?;
@@ -130,9 +155,85 @@ impl SessionRegistry {
                 last_used: AtomicU64::new(now()),
                 design: Mutex::new(super::design::DesignState::default()),
                 stop_gate: Mutex::new(()),
+                local_file: Mutex::new(local_file),
+                returned_tabs: Mutex::new(None),
             }),
         );
         Ok(receipt)
+    }
+    pub(super) async fn close_local_file(&self, id: &str) -> Result<(), String> {
+        let service = self
+            .policy_service()
+            .ok_or("Local file service unavailable")?;
+        service
+            .request("local-file-close", json!({"id":id}))
+            .await?;
+        Ok(())
+    }
+    pub(super) async fn start_local_file(&self, req: Value) -> Result<Value, String> {
+        let file = required(&req, "file")?;
+        let service = self
+            .policy_service()
+            .ok_or("Local file service unavailable")?;
+        let resource = service
+            .request("local-file-start", json!({"file":file}))
+            .await?;
+        let id = required(&resource, "id")?.to_owned();
+        let url = required(&resource, "url")?;
+        let started = self
+            .start_with_resource(
+                json!({"url":url,"workspace":req["workspace"]}),
+                Some(id.clone()),
+            )
+            .await;
+        match started {
+            Ok(mut receipt) => {
+                receipt["file"] = json!(file);
+                Ok(receipt)
+            }
+            Err(error) => {
+                self.close_local_file(&id)
+                    .await
+                    .map_err(|e| format!("{error}; local file cleanup: {e}"))?;
+                Err(error)
+            }
+        }
+    }
+    pub(crate) async fn site_control(&self, op: &str, args: Value) -> Result<Value, String> {
+        match op {
+            "site-list" => {
+                self.pool
+                    .control("workspace.control.site.list", json!({}))
+                    .await
+            }
+            "site-report" => {
+                self.pool
+                    .control("workspace.control.site.report", args)
+                    .await
+            }
+            "keepalive-capacity" => {
+                let r = self.pool.capacity("WebHelm").await?;
+                let max = r["maxCapacity"]
+                    .as_u64()
+                    .or(r["poolSize"].as_u64())
+                    .unwrap_or(0);
+                let leased = r["leasedTabIds"]
+                    .as_array()
+                    .map(|a| a.len() as u64)
+                    .unwrap_or(max);
+                Ok(json!({"available":max.saturating_sub(leased)}))
+            }
+            "page-info" => {
+                let entry = self.get(required(&args, "session_id")?).await?;
+                let r = entry
+                    .session
+                    .exec("await page_info()", Duration::from_secs(10))
+                    .await?;
+                let value = r.result.map_err(|e| e.message)?;
+                Ok(value["value"].clone())
+            }
+            _ => Err("Unsupported site callback".into()),
+        }
     }
     // Only the private policy child can resolve action paths. This is not
     // exposed as a public daemon operation.
@@ -171,6 +272,8 @@ impl SessionRegistry {
                 Ok(json!({"session_count":sessions.len(),"sessions":sessions}))
             }
             "start" => self.start(req).await,
+            "start-local-file" => self.start_local_file(req).await,
+            "design-start-local-file" => self.design_start(req).await,
             "heartbeat" => {
                 let id = required(&req, "session_id")?;
                 let e = self.get(id).await?;

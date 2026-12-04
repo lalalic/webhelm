@@ -5,6 +5,8 @@ import {PlatformQueueRegistry} from '../queue-registry.mjs';
 import {resolveAction,resolveAutomaticAction,validateConfig} from '../platforms.mjs';
 import {LocalCredits,actionSucceeded} from '../local-credits.mjs';
 import {join} from 'node:path';
+import {startLocalFileServer} from '../local-file-server.mjs';
+import {createSiteKeepaliveScheduler,heartbeatPageTitle} from '../site-keepalive.mjs';
 
 const out=process.stdout.write.bind(process.stdout);
 for(const method of ['log','info','debug','warn','error'])console[method]=(...args)=>process.stderr.write(args.map(String).join(' ')+'\n');
@@ -26,6 +28,7 @@ const root=process.env.WEBHELM_SERVICE_ROOT,platforms=process.env.WEBHELM_PLATFO
 if(!root||!platforms||process.env.WEBHELM_SERVICE_ISOLATED!=='1')throw Error('Isolated service paths required');
 const wallet=new LocalCredits(join(root,'credits.sqlite3'));
 const gates=new Map();
+const localFiles=new Map();
 async function serialSession(id,fn){
  const previous=gates.get(id)||Promise.resolve();
  let release;
@@ -39,7 +42,7 @@ function actionOutput(logs,value){
  const receipt=value===undefined?null:JSON.stringify(value);
  return (receipt!==null&&entries.at(-1)!==receipt?[...entries,receipt]:entries).join('\n').slice(-40000);
 }
-async function runAction(req,automatic=false){
+async function runAction(req,automatic=false,heartbeatSite=null){
  const {platform,action,config={}}=req;
  const auto=Boolean(req.auto_session);
  if(auto&&req.session_id)throw Error('Cannot combine caller and automatic Session');
@@ -53,7 +56,7 @@ async function runAction(req,automatic=false){
    try{
     const resolved=automatic?resolveAutomaticAction(platform,action,{root:platforms}):resolveAction(platform,action,{root:platforms});
     validateConfig(platform,action,config,resolved.manifest);
-    const credits=resolved.credits,heartbeat=resolved.name.toLowerCase()==='heartbeat';
+    const credits=resolved.credits,heartbeat=heartbeatSite!==null||resolved.name.toLowerCase()==='heartbeat';
     if(heartbeat&&credits!==0)throw Error('Heartbeat Actions must be free');
     if(!heartbeat)reservation=wallet.reserve(platform,resolved.name,credits);
     const r=await core('action',{session_id:sid,platform,action,file:resolved.file,config});
@@ -62,10 +65,11 @@ async function runAction(req,automatic=false){
     const value=decodeValue(r.wire_value);
     // Serialize before charging: incompatible receipts are failures.
     const stdout=actionOutput(logs,value);
+    const title=heartbeatSite&&value?.status==='alive'?heartbeatPageTitle(await core('page-info',{session_id:sid}),heartbeatSite):'';
     const success=actionSucceeded(value,req.success,credits);
     const payment=heartbeat?{charged:0,balance:wallet.status().balance}:wallet.settle(reservation,success);
     reservation=null;
-    return {ok:true,stdout,stderr:'',value,credits:payment};
+    return {ok:true,stdout,stderr:'',value,credits:payment,...(heartbeatSite?{heartbeat_title:title}:{})};
    }catch(error){
     if(reservation)try{wallet.settle(reservation,false)}catch(e){console.error('Settlement requires review:',e.message)}
     return {ok:false,stdout:logs.join('\n').slice(-40000),stderr:'',error:error.name+': '+error.message};
@@ -89,6 +93,36 @@ const registry=new PlatformQueueRegistry({platformsRoot:platforms,persistenceRoo
  runAction:req=>runAction(req,true),logger:entry=>console.error(JSON.stringify(entry))});
 await registry.start();
 let closing=false;
+const keepalive=createSiteKeepaliveScheduler({
+ listSites:()=>core('site-list'),
+ report:result=>core('site-report',result),
+ canRun:async()=>!closing&&Boolean((await core('keepalive-capacity')).available>0),
+ recover:async session_id=>{
+  const result=await core('stop',{session_id}).catch(error=>{
+   if(error.message.startsWith('unknown session_id:'))return {already_closed:true};
+   throw error;
+  });
+  return result.returned_to_idle===true||result.already_closed===true;
+ },
+ run:async plan=>{
+  if(resolveAutomaticAction(plan.platform,plan.action,{root:platforms}).credits>0)throw Error('Paid Action cannot be used as an automatic heartbeat');
+  const outcome=await runAction({platform:plan.platform,action:plan.action,url:plan.url,auto_session:true,config:{}},true,plan.site.id);
+  if(outcome.result.cleanup?.release_error)return {status:'release_error',releaseSessionId:outcome.result.cleanup.session_id};
+  if(!outcome.result.ok)throw Error('Platform heartbeat action failed');
+  return {...outcome.result.value,title:outcome.result.heartbeat_title};
+ }
+});
+async function startLocal(file){
+ const server=await startLocalFileServer(file);
+ const id=randomUUID();
+ localFiles.set(id,server);
+ return {id,url:server.url};
+}
+async function closeLocal(id){
+ const server=localFiles.get(id);
+ if(server){await server.close();localFiles.delete(id);}
+ return {ok:true};
+}
 const reservations=new Map();
 function claim(){
  if(closing)return [];
@@ -117,6 +151,9 @@ async function processClaim(id){
 async function handle(op,args){
  if(closing&&op!=='shutdown'&&op!=='queue-process')throw Error('Service shutting down');
  switch(op){
+  case 'local-file-start':return startLocal(args.file);
+  case 'local-file-close':return closeLocal(args.id);
+  case 'keepalive-tick':return keepalive.tick();
   case 'ping':return {ok:true,implementation:'node-policy-service',pid:process.pid};
   case 'platform-run':return runAction(args);
   case 'credits-status':return wallet.status();
@@ -128,7 +165,7 @@ async function handle(op,args){
   case 'shutdown':
    closing=true;
    if(reservations.size)throw Error('Queue claims not drained');
-   await registry.shutdown();wallet.close();return {ok:true};
+   await registry.shutdown();await Promise.all([...localFiles.keys()].map(closeLocal));wallet.close();return {ok:true};
   default:throw Error('Unknown service operation: '+op);
  }
 }

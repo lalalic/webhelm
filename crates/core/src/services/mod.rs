@@ -18,6 +18,9 @@ pub(super) async fn callback(
             registry.handle(req).await
         }
         "action" => registry.resolved_action(args).await,
+        "site-list" | "site-report" | "keepalive-capacity" | "page-info" => {
+            registry.site_control(op, args).await
+        }
         _ => Err("Unknown private policy callback".into()),
     }
 }
@@ -88,4 +91,23 @@ pub struct ServicePaths<'a> {
     pub entry: &'a Path,
     pub runtime: &'a Path,
     pub platforms: &'a Path,
+}
+
+pub async fn keepalive(
+    service: Arc<PolicyService>,
+    mut shutdown: watch::Receiver<bool>,
+) -> Result<(), String> {
+    let mut tick = interval(Duration::from_secs(30));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    while !*shutdown.borrow() {
+        tokio::select! {
+            changed=shutdown.changed()=>{if changed.is_err()||*shutdown.borrow(){break;}},
+            _=tick.tick()=>{
+                if let Err(e)=service.request("keepalive-tick",json!({})).await{
+                    eprintln!("Rust site keep-alive: {e}");
+                }
+            }
+        }
+    }
+    Ok(())
 }

@@ -60,10 +60,15 @@ impl SessionRegistry {
         Ok(())
     }
     pub(super) async fn design_start(&self, req: Value) -> Result<Value, String> {
-        let url = url(required(&req, "url")?)?;
-        let mut started = self
-            .start(json!({"op":"start","workspace":"WebHelm","url":url}))
-            .await?;
+        let mut started = if req["file"].is_string() {
+            self.start_local_file(json!({"file":req["file"],"workspace":"WebHelm"}))
+                .await?
+        } else {
+            let url = url(required(&req, "url")?)?;
+            self.start(json!({"op":"start","workspace":"WebHelm","url":url}))
+                .await?
+        };
+        let url = required(&started, "url")?.to_owned();
         let id = started["session_id"]
             .as_str()
             .ok_or("Missing Session id")?
