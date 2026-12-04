@@ -38,6 +38,6 @@ test('Official card status distinguishes local coverage from removable downloade
 test('Official logos are bundled raster assets; unknown platforms do not use a placeholder or remote image',()=>{
  assert.equal(PLATFORM_LOGOS.length,17);
  assert.equal(new Set(PLATFORM_LOGOS).size,17);
- assert.equal(platformLogo('youtube'),'icons/platforms/youtube.png');
+ assert.equal(platformLogo('youtube'),'icons/platform-logos/youtube.png');
  for(const slug of ['unknown','../../secret','https://example.test/logo.png'])assert.equal(platformLogo(slug),null);
 });

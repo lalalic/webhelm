@@ -22,5 +22,5 @@ export const PLATFORM_LOGOS=Object.freeze([
  "wechat-channels","x","xhs","youtube","z",
 ]);
 export function platformLogo(platform){
- return PLATFORM_LOGOS.includes(platform)?`icons/platforms/${platform}.png`:null;
+ return PLATFORM_LOGOS.includes(platform)?`icons/platform-logos/${platform}.png`:null;
 }
