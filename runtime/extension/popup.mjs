@@ -1,4 +1,5 @@
-import {readKeptSites, setStoredSite, readMenuWorkspaces, formatQueueElapsed} from './popup-data.mjs';
+import {readKeptSites, keptSitesWithTitles, keepAliveAddCandidate, setStoredSite, readMenuWorkspaces, formatQueueElapsed} from './popup-data.mjs';
+import {siteIsOffline} from './site-registry.mjs';
 const el = id => document.getElementById(id);
 el('extension-version').textContent = `v${chrome.runtime.getManifest().version}`;
 let confirming = false;
@@ -9,6 +10,8 @@ let lastSiteSignature = '';
 let currentSites = [];
 let refreshRunning = false;
 let canControlSites = false;
+let addCandidate = null;
+let addingSite = false;
 let canEnableDesign = false;
 let currentQueue = [];
 let queueBusy = false;
@@ -85,6 +88,26 @@ function siteLabel(url) {
   return page.hostname + (page.pathname === '/' ? '' : page.pathname);
 }
 
+function renderAddCandidate(candidate) {
+  addCandidate = candidate;
+  const add = el('keepalive-add');
+  add.hidden = !candidate;
+  add.disabled = addingSite;
+}
+
+el('keepalive-add').addEventListener('click',async()=>{
+  if (!addCandidate || addingSite) return;
+  addingSite = true;
+  el('keepalive-add').disabled = true;
+  try {
+    const {id:tabId,origin,url} = addCandidate;
+    await rpc('workspace.control.site.addActive',{tabId,origin,url});
+    renderAddCandidate(null);
+    lastSiteSignature=''; lastSignature='';
+  } catch(error) { el('message').textContent=error.message; }
+  finally { addingSite=false; el('keepalive-add').disabled=false; refresh(); }
+});
+
 function renderKeptSites(sites, busy, connected) {
   const signature = JSON.stringify(sites) + `:${busy}:${connected}`;
   if (signature === lastSiteSignature) return;
@@ -92,7 +115,7 @@ function renderKeptSites(sites, busy, connected) {
   const target = el('keepalive-list');
   target.replaceChildren();
   if (!sites.length) {
-    target.textContent='Enable Keep Alive from a WebHelm Session.';
+    target.textContent='Add an active HTTPS tab or enable Keep Alive from a WebHelm Session.';
     return;
   }
   const labels={alive:'Logged in',failed:'Heartbeat failed',login_required:'Login required',unknown:'Login not confirmed',
@@ -102,17 +125,18 @@ function renderKeptSites(sites, busy, connected) {
     const loggedIn=site.status==='alive';
     const statusText=(labels[site.status] || labels.pending)+(site.paused?' · Paused':'')+(site.reason&&site.reason!==site.status?' · '+(labels[site.reason]||site.reason):'');
     const status=document.createElement('span'); status.className='keepalive-status';
-    status.dataset.status=loggedIn?'alive':'inactive';
+    status.dataset.status=loggedIn?'alive':siteIsOffline(site)?'offline':'inactive';
     status.title=statusText;
     status.setAttribute('aria-hidden','true');
-    const name=actionButton(siteLabel(site.url),false,async()=>{
+    const label=site.title || siteLabel(site.url);
+    const name=actionButton(label,false,async()=>{
       try {
         if (canControlSites) await rpc('workspace.control.site.open',{siteId:site.id});
         else await chrome.tabs.create({url:site.url,active:true});
       } catch(error){el('message').textContent=error.message;}
     },`tab-title keepalive-name ${loggedIn?'is-logged-in':''}`);
-    name.title=`${siteLabel(site.url)} · ${statusText} · Click to open site`;
-    name.setAttribute('aria-label',`${siteLabel(site.url)}: ${statusText}. Open site`);
+    name.title=`${label} · ${siteLabel(site.url)} · ${statusText} · Click to open site`;
+    name.setAttribute('aria-label',`${label}: ${statusText}. Open site`);
     const remove=actionButton('×',false,async()=>{
       try {
         if (canControlSites) await rpc('workspace.control.site.remove',{siteId:site.id});
@@ -140,7 +164,7 @@ function renderKeptSites(sites, busy, connected) {
 function renderWorkspaces(workspaces, busy, connected) {
   const signature = JSON.stringify(workspaces.map(w => [
     w.name,w.initialized,w.available,w.poolSize,w.idleTabs,w.leasedTabs,w.sessions.map(s => [s.session_id,s.tab_title,s.tabId,s.tab_url,s.designActive]),
-  ])) + ':' + JSON.stringify(currentSites.map(site=>site.id)) + ':' + canControlSites + ':' + canEnableDesign + ':' + busy + ':' + connected;
+  ])) + ':' + JSON.stringify(currentSites.map(site=>[site.id,site.status])) + ':' + canControlSites + ':' + canEnableDesign + ':' + busy + ':' + connected;
   if (signature === lastSignature) return;
   lastSignature = signature;
   const target = el('workspace-list');
@@ -178,7 +202,8 @@ function renderWorkspaces(workspaces, busy, connected) {
       const siteId=originForTab(session.tab_url);
       sessionRow.append(details);
       if (workspace.name === 'WebHelm' && siteId) {
-        const enabled=currentSites.some(site=>site.id===siteId);
+        const registered=currentSites.find(site=>site.id===siteId);
+        const enabled=Boolean(registered);
         const toggle=iconButton('keepalive',busy||!connected||!canControlSites,async()=>{
           try {
             await rpc('workspace.control.site.toggle',{sessionId:session.session_id,enabled:!enabled});
@@ -187,6 +212,7 @@ function renderWorkspaces(workspaces, busy, connected) {
         },!canControlSites
           ? 'Update the running WebHelm daemon to manage Keep Alive sites'
           : enabled ? 'Disable Keep Alive for this site' : 'Enable Keep Alive for this site',enabled);
+        if (siteIsOffline(registered)) toggle.classList.add('site-offline');
         sessionRow.append(toggle);
       }
       if (session.tabId && (session.designActive || canEnableDesign)) {
@@ -320,7 +346,8 @@ async function refresh() {
     const busy = Boolean(state.request);
     canControlSites=Array.isArray(state.keptSites);
     canEnableDesign=Boolean(state.canEnableDesign);
-    currentSites=await readKeptSites(chrome,state.keptSites);
+    currentSites=await keptSitesWithTitles(chrome,await readKeptSites(chrome,state.keptSites));
+    renderAddCandidate(canControlSites ? await keepAliveAddCandidate(chrome,currentSites) : null);
     renderKeptSites(currentSites,busy,state.connected);
     renderWorkspaces(await readMenuWorkspaces(chrome,state.workspaces || []),busy,state.connected);
     currentQueue=state.queue||[];
@@ -335,6 +362,7 @@ async function refresh() {
         : `Last action failed: ${state.lastResult.error}`;
     }
   } catch (error) {
+    renderAddCandidate(null);
     el('confirm').disabled = true;
     el('daemon-status').textContent = 'Offline';
     el('daemon-status').className = 'daemon-state offline';

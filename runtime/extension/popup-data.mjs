@@ -1,5 +1,6 @@
 // Pure display shaping. Keep pending work intact: folding never acknowledges,
 // cancels, retries or removes an entry from the durable queue.
+import {documentTitle, sitePage, activeKeepAliveTab} from "./site-registry.mjs";
 export const SITE_STORAGE_KEY = 'webhelm.keepalive.sites.v1';
 export const SITE_STATUS_KEY = 'webhelm.keepalive.status.v1';
 
@@ -39,6 +40,26 @@ export async function readKeptSites(chromeApi, reported) {
     statuses={...(latest[SITE_STATUS_KEY] || {}),...((await chromeApi.storage.local.get(SITE_STATUS_KEY))[SITE_STATUS_KEY] || {})};
   } catch { /* Keep any site entries returned by the current service worker. */ }
   return mergeKeptSites(persisted,statuses,reported);
+}
+
+export async function keptSitesWithTitles(chromeApi, sites) {
+  // Legacy registrations have no stored title; use an already-open matching page
+  // if available. Never open a tab just to obtain its title.
+  let tabs = [];
+  try { tabs = await chromeApi.tabs.query({}); } catch {}
+  const titles = new Map();
+  for (const tab of tabs) {
+    try {
+      const page = sitePage(tab.url), title = documentTitle(tab.title);
+      if (title) titles.set(page,title);
+    } catch {}
+  }
+  return sites.map(site => ({...site,title:titles.get(site.url) || documentTitle(site.title)}));
+}
+
+export async function keepAliveAddCandidate(chromeApi, sites) {
+  const tab = await activeKeepAliveTab(chromeApi).catch(()=>null);
+  return tab && !sites.some(site => site.id === tab.origin) ? tab : null;
 }
 
 export async function setStoredSite(chromeApi, url, enabled) {

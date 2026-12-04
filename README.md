@@ -134,14 +134,11 @@ Actions from downloaded and local platforms are merged by action name, not by di
 
 ## Optional site Keep Alive (Extension)
 
-Only a Session in the **WebHelm** Workspace can use the Extension's **Keep Alive** toggle on an HTTPS page to
-register that website's **origin and current path** (without query or fragment).
+Use the **+** next to **Keep Alive Sites** to register the active HTTPS tab when its origin is not already registered. A Session in the **WebHelm** Workspace can also use its existing Keep Alive toggle. Registrations retain the **origin, current path and document title** (without URL query or fragment).
 There is one site entry per origin, so enabling Keep Alive on another path
 updates its saved destination. The website stays in the popup's Keep Alive
 Sites list even after the original Session ends. Custom/other Workspace
-Sessions have no Keep Alive toggle. A green dot and website name mean that
-the Platform last confirmed login; gray means not confirmed or not logged in
-(hover to see the exact status). Click a website to open/focus it in the
+Sessions have no per-Session Keep Alive toggle. The list shows the document title where available, falling back to the saved URL for legacy registrations without a known title. Green means the Platform last confirmed login, red means a failed heartbeat, and gray means pending or unsupported. If any site has a failed heartbeat, the toolbar icon and badge turn red (hover to see the exact status). Click a website to open/focus it in the
 existing managed Chrome profile and sign in again. The × control
 clears the registration. Credentials, cookies, URL query strings, and browser
 Session IDs are never copied into the registry. Site registration does **not**

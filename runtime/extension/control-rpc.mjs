@@ -1,6 +1,6 @@
 import {showSessionTab} from './workspace-summary.mjs';
 import {activeChatThread} from './design-mode.mjs';
-import {siteOrigin, sitePage, setKeptSite, listKeptSites, sitesWithStatus, reportKeptSite} from "./site-registry.mjs";
+import {sitePage, activeKeepAliveTab, setKeptSite, listKeptSites, sitesWithStatus, reportKeptSite} from "./site-registry.mjs";
 function validTabId(tabId) { return Number.isSafeInteger(tabId) && tabId > 0; }
 function validateQueueUrl(url) {
   const parsed = new URL(url);
@@ -92,12 +92,27 @@ export function createControlRpc({control, manager, design=null, summarizeWorksp
         if (session.workspace !== 'WebHelm')
           throw Error('Keep Alive can be enabled only from a WebHelm Session');
         const tab = await chromeApi.tabs.get(session.tabId);
-        return setKeptSite(chromeApi,tab.url || '',Boolean(args.enabled));
+        const result = await setKeptSite(chromeApi,tab.url || '',Boolean(args.enabled),tab.title);
+        scheduleBadge();
+        return result;
+      }
+      case "workspace.control.site.addActive": {
+        // Resolve the real foreground tab in the worker, not a caller-supplied URL.
+        const tab = await activeKeepAliveTab(chromeApi);
+        if (!tab || tab.id !== args.tabId || tab.origin !== args.origin || tab.url !== args.url)
+          throw Error('Active HTTPS tab changed; reopen the Keep Alive menu');
+        const sites = await listKeptSites(chromeApi);
+        if (sites.some(site => site.id === tab.origin)) return {id:tab.origin,enabled:true,sites};
+        const result = await setKeptSite(chromeApi,tab.url,true,tab.title);
+        scheduleBadge();
+        return result;
       }
       case "workspace.control.site.remove": {
         const site = (await listKeptSites(chromeApi)).find(s => s.id === args.siteId);
         if (!site) throw Error('Keep Alive site is no longer registered');
-        return setKeptSite(chromeApi,site.url,false);
+        const result = await setKeptSite(chromeApi,site.url,false);
+        scheduleBadge();
+        return result;
       }
       case "workspace.control.site.open": {
         const site = (await listKeptSites(chromeApi)).find(s => s.id === args.siteId);
@@ -122,13 +137,18 @@ export function createControlRpc({control, manager, design=null, summarizeWorksp
       case "workspace.control.site.resume": {
         const site = (await listKeptSites(chromeApi)).find(s => s.id === args.siteId);
         if (!site) throw Error('Keep Alive site is no longer registered');
-        return setKeptSite(chromeApi,site.url,true);
+        const result = await setKeptSite(chromeApi,site.url,true,site.title);
+        scheduleBadge();
+        return result;
       }
       // Daemon-only control RPCs, unavailable to extension pages.
       case "workspace.control.site.list":
         return sitesWithStatus(chromeApi);
-      case "workspace.control.site.report":
-        return reportKeptSite(chromeApi,args);
+      case "workspace.control.site.report": {
+        const result = await reportKeptSite(chromeApi,args);
+        if (result.ok) scheduleBadge();
+        return result;
+      }
       case "workspace.control.requestStop":
         return control.requestStop(args.action, args.sessionId, args.workspace);
       case "workspace.control.queueCancel":

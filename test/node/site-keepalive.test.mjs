@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {resolveSiteHeartbeat,createSiteKeepaliveScheduler} from '../../runtime/site-keepalive.mjs';
-import {siteOrigin,sitePage,listKeptSites,setKeptSite,reportKeptSite,sitesWithStatus} from '../../runtime/extension/site-registry.mjs';
+import {siteOrigin,sitePage,documentTitle,siteIsOffline,listKeptSites,setKeptSite,reportKeptSite,sitesWithStatus} from '../../runtime/extension/site-registry.mjs';
 import {ControlChannel} from '../../runtime/extension/control-channel.mjs';
 import {createControlRpc} from '../../runtime/extension/control-rpc.mjs';
 import {summarizeWorkspaces} from '../../runtime/extension/workspace-summary.mjs';
@@ -93,6 +93,7 @@ test('extension popup can toggle only a live leased tab; site opens saved path w
   const enabled=await rpc('workspace.control.site.toggle',{sessionId:'abc',enabled:true});
   assert.equal(enabled.id,site.id);
   assert.equal(enabled.sites[0].url,site.id+'/publish');
+  assert.equal(enabled.sites[0].title,'Creator');
   const state=await rpc('workspace.control.status');
   assert.equal(state.keptSites[0].id,site.id);
   assert.equal(state.workspaces[0].sessions[0].tab_url,'https://creator.xiaohongshu.com/publish?private=secret');
@@ -173,4 +174,40 @@ test('paused state survives daemon restart and explicit resume invalidates stale
   assert.deepEqual(await reportKeptSite(chrome,{id:site.id,revision,status:'login_required',paused:true}),{ignored:true});
   assert.equal((await scheduler.tick()).status,'alive');
   assert.equal(runs,1);
+});
+
+test('active-tab add works without a leased session, deduplicates and verifies the current page',async()=>{
+  const {chrome}=mockChrome();
+  const channel=new ControlChannel(chrome,()=>5000,()=> 'request-1');
+  let tab={id:11,url:site.id+'/publish?token=secret',title:'Creator Studio'};
+  chrome.tabs.query=async options=>{
+    assert.deepEqual(options,{active:true,lastFocusedWindow:true});
+    return [tab];
+  };
+  let badgeUpdates=0;
+  const rpc=createControlRpc({control:channel,chromeApi:chrome,manager:{},summarizeWorkspaces,
+    scheduleBadge(){badgeUpdates++;}});
+  const args={tabId:11,origin:site.id,url:site.id+'/publish'};
+  const added=await rpc('workspace.control.site.addActive',args);
+  assert.equal(added.sites[0].title,'Creator Studio');
+  assert.equal(added.sites[0].url,args.url);
+  assert.equal(JSON.stringify(added).includes('secret'),false);
+  const revision=added.sites[0].revision;
+  assert.equal((await rpc('workspace.control.site.addActive',args)).sites[0].revision,revision);
+  tab={...tab,url:site.id+'/other'};
+  await assert.rejects(rpc('workspace.control.site.addActive',args),/Active HTTPS tab changed/);
+  assert.equal((await listKeptSites(chrome)).length,1);
+  await rpc('workspace.control.site.resume',{siteId:site.id});
+  assert.equal((await listKeptSites(chrome))[0].title,'Creator Studio');
+  assert.equal(badgeUpdates,2);
+  tab={id:11,url:'chrome://settings/',title:'Settings'};
+  await assert.rejects(rpc('workspace.control.site.addActive',args),/Active HTTPS tab changed/);
+});
+test('offline means heartbeat failure, not pending or unsupported',()=>{
+  for(const status of ['failed','login_required','unknown','error','release_error'])
+    assert.equal(siteIsOffline({status}),true,status);
+  for(const status of ['alive','pending','unsupported'])
+    assert.equal(siteIsOffline({status}),false,status);
+  assert.equal(documentTitle('https://example.com/?token=private'),'');
+  assert.equal(documentTitle('  Example document  '),'Example document');
 });

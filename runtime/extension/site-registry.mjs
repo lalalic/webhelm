@@ -27,10 +27,30 @@ export async function listKeptSites(chromeApi) {
   }) : [];
 }
 
-export async function setKeptSite(chromeApi, url, enabled) {
+export function documentTitle(title) {
+  // Chrome may report the URL as a temporary title; do not persist URL tokens.
+  return typeof title === 'string' && !/^https?:\/\//i.test(title.trim()) ? title.trim().slice(0, 300) : '';
+}
+
+export function siteIsOffline(site) {
+  return ['failed','login_required','unknown','error','release_error'].includes(site?.status);
+}
+
+export async function activeKeepAliveTab(chromeApi) {
+  const [tab] = await chromeApi.tabs.query({active:true,lastFocusedWindow:true});
+  try {
+    return {id:tab.id, origin:siteOrigin(tab.url), url:sitePage(tab.url), title:documentTitle(tab.title)};
+  } catch { return null; }
+}
+
+export async function setKeptSite(chromeApi, url, enabled, title = '') {
   const id = siteOrigin(url);
-  const sites = (await listKeptSites(chromeApi)).filter(site => site.id !== id);
-  if (enabled) sites.push({id, url:sitePage(url), enabled:true, addedAt:Date.now(), revision:crypto.randomUUID()});
+  const current = await listKeptSites(chromeApi);
+  const page = sitePage(url);
+  const prior = current.find(site => site.id === id && site.url === page);
+  const sites = current.filter(site => site.id !== id);
+  const name = documentTitle(title) || documentTitle(prior?.title);
+  if (enabled) sites.push({id, url:page, ...(name ? {title:name} : {}), enabled:true, addedAt:Date.now(), revision:crypto.randomUUID()});
   sites.sort((a,b) => a.id.localeCompare(b.id));
   await chromeApi.storage.local.set({[SITE_STORAGE_KEY]: sites});
   if (!enabled) {

@@ -4,6 +4,7 @@ import { summarizeWorkspaces } from "./workspace-summary.mjs";
 import { sessionBadge } from "./session-badge.mjs";
 import { createControlRpc } from "./control-rpc.mjs";
 import { DesignMode } from "./design-mode.mjs";
+import { sitesWithStatus, siteIsOffline } from "./site-registry.mjs";
 
 const manager = new WorkspaceManager(chrome);
 const control = new ControlChannel(chrome);
@@ -14,10 +15,21 @@ manager.setOwnershipProvider(async () => {
 });
 const closingWindowIds = new Set();
 let badgeTimer = null;
+let lastOfflineIcon = null;
 
 async function refreshBadge() {
   const {connected, sessionCount} = await control.status();
-  const badge = sessionBadge({connected, sessionCount});
+  const offlineSites = (await sitesWithStatus(chrome)).filter(siteIsOffline).length;
+  const badge = sessionBadge({connected, sessionCount, offlineSites});
+  const offlineIcon=offlineSites>0;
+  if (lastOfflineIcon !== offlineIcon) {
+    try {
+      await chrome.action.setIcon({path:offlineIcon
+        ? {16:"icons/webhelm-offline-16.png",32:"icons/webhelm-offline-32.png"}
+        : {16:"icons/webhelm-16.png",32:"icons/webhelm-32.png"}});
+      lastOfflineIcon=offlineIcon;
+    } catch(error) { console.warn("WebHelm icon update failed",error); }
+  }
   await chrome.action.setBadgeText({text: badge.text});
   await chrome.action.setBadgeBackgroundColor({color: badge.color});
   await chrome.action.setTitle({title: badge.title});
@@ -115,7 +127,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       (sender?.url !== chrome.runtime.getURL("popup.html") ||
         !["workspace.control.requestStop", "workspace.control.queueCancel", "workspace.control.status",
          "workspace.control.activateTab", "workspace.control.openQueue",
-         "workspace.control.site.toggle", "workspace.control.site.open",
+         "workspace.control.site.toggle", "workspace.control.site.addActive", "workspace.control.site.open",
          "workspace.control.site.remove", "workspace.control.site.resume", "workspace.control.design.toggle"].includes(request.method))) {
     sendResponse({ok:false,error:{message:"WebHelm control actions require the toolbar popup"}});
     return false;

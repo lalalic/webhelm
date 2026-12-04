@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {compactQueue,queueStatusText,formatQueueElapsed,mergeKeptSites,readKeptSites,setStoredSite,menuWorkspaces,readMenuWorkspaces,WORKSPACE_STORAGE_KEY,SITE_STORAGE_KEY,SITE_STATUS_KEY} from '../../runtime/extension/popup-data.mjs';
+import {compactQueue,queueStatusText,formatQueueElapsed,mergeKeptSites,readKeptSites,keptSitesWithTitles,keepAliveAddCandidate,setStoredSite,menuWorkspaces,readMenuWorkspaces,WORKSPACE_STORAGE_KEY,SITE_STORAGE_KEY,SITE_STATUS_KEY} from '../../runtime/extension/popup-data.mjs';
 
 test('elapsed queue metadata uses frozen compact s/m/h/d units and handles unknown timestamps',()=>{
   const now=1_800_000;
@@ -123,4 +123,24 @@ test('terminal outcomes do not appear in the active queue',()=>{
   const queue=compactQueue(items,{expanded:true});
   assert.deepEqual(queue.visible.map(item=>item.id),['next']);
   assert.equal(queue.total,1);
+});
+
+test('popup uses matching document title, stored title, then URL fallback; add is origin-scoped',async()=>{
+  const registered={id:'https://example.com',url:'https://example.com/account',title:'Saved title',enabled:true};
+  const legacy={id:'https://legacy.example',url:'https://legacy.example',enabled:true};
+  let active={id:12,url:'https://example.com/another',title:'Another page'};
+  const chrome={tabs:{query:async opts=>opts.active?[active]:[
+    active,{id:13,url:registered.url+'?query=value',title:'Account document'}
+  ]}};
+  const titles=await keptSitesWithTitles(chrome,[registered,legacy]);
+  assert.equal(titles[0].title,'Account document');
+  assert.equal(titles[1].title,'');
+  assert.equal(await keepAliveAddCandidate(chrome,[registered]),null);
+  active={id:12,url:'https://new.example/path?token=private',title:'New document'};
+  assert.deepEqual(await keepAliveAddCandidate(chrome,[registered]),
+    {id:12,origin:'https://new.example',url:'https://new.example/path',title:'New document'});
+  active={id:12,url:'chrome://settings/',title:'Settings'};
+  assert.equal(await keepAliveAddCandidate(chrome,[registered]),null);
+  chrome.tabs.query=async()=>[];
+  assert.equal((await keptSitesWithTitles(chrome,[registered]))[0].title,'Saved title');
 });

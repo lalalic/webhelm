@@ -582,27 +582,37 @@ actions:
     'Custom workspace has no Keep Alive toggle');
   await waitFor(async()=>evaluate(popupSid,`[...document.querySelectorAll('.session-row button')].some(button=>button.getAttribute('aria-label')==='Enable Keep Alive for this site')`),
     'site Keep Alive button on leased tab');
-  await evaluate(popupSid,`[...document.querySelectorAll('.session-row button')].find(button=>button.getAttribute('aria-label')==='Enable Keep Alive for this site').click()`);
+  const siteSid=await attach(main.target_id);
+  await waitFor(async()=>evaluate(siteSid,"document.readyState==='complete'"),'account document loaded');
+  await evaluate(siteSid,"document.title='Keep Alive Test Account'");
+  await cdp('Target.activateTarget',{targetId:main.target_id});
+  await waitFor(async()=>evaluate(popupSid,"!document.getElementById('keepalive-add').hidden"),'active unregistered HTTPS tab shows plus');
+  await evaluate(popupSid,"document.getElementById('keepalive-add').click()");
   const siteAdded=await waitFor(async()=>{
     const state=await rpc(workerSid,'workspace.control.status');
     return state.keptSites.find(site=>site.id===registeredOrigin);
   },'site registered');
   assert.equal(siteAdded.url,registeredOrigin+'/account');
   assert.equal(JSON.stringify(siteAdded).includes('not-saved'),false);
-  assert.equal(await waitFor(async()=>evaluate(popupSid,"document.querySelector('.keepalive-row .tab-title')?.textContent==='example.invalid/account'"),'site shown in Extension popup'),true);
+  assert.equal(siteAdded.title,'Keep Alive Test Account');
+  assert.equal(await waitFor(async()=>evaluate(popupSid,"document.querySelector('.keepalive-row .tab-title')?.textContent==='Keep Alive Test Account'"),'document title shown in Extension popup'),true);
+  assert.equal(await waitFor(async()=>evaluate(popupSid,"document.getElementById('keepalive-add').hidden"),'registered domain hides plus'),true);
   const loginRequired=await waitFor(async()=>{
     const state=await rpc(workerSid,'workspace.control.status');
     return state.keptSites.find(entry=>entry.id===registeredOrigin && entry.status==='failed' && entry.reason==='login_required') || null;
   },'platform heartbeat reports login required');
   assert.equal(loginRequired.platform,'e2e-platform');
-  const compact=await waitFor(async()=>evaluate(popupSid,`(()=>{const row=document.querySelector('.keepalive-row'),dot=row?.querySelector('.keepalive-status'),label=row?.querySelector('.keepalive-name'),remove=row?.querySelector('.keepalive-remove[aria-label^="Remove "]');return dot?.dataset.status==='inactive'&&label&&remove&&row.children.length===4?{rowHeight:row.getBoundingClientRect().height,dotColor:getComputedStyle(dot).backgroundColor,greenLabel:label.classList.contains('is-logged-in'),removeLabel:remove.getAttribute('aria-label'),text:row.innerText,children:row.children.length}:null})()`),
-    'compact gray login-required site row');
+  const compact=await waitFor(async()=>evaluate(popupSid,`(()=>{const row=document.querySelector('.keepalive-row'),dot=row?.querySelector('.keepalive-status'),label=row?.querySelector('.keepalive-name'),remove=row?.querySelector('.keepalive-remove[aria-label^="Remove "]');return dot?.dataset.status==='offline'&&label&&remove&&row.children.length===4?{rowHeight:row.getBoundingClientRect().height,dotColor:getComputedStyle(dot).backgroundColor,greenLabel:label.classList.contains('is-logged-in'),removeLabel:remove.getAttribute('aria-label'),text:row.innerText,children:row.children.length}:null})()`),
+    'compact red login-required site row');
   assert.ok(compact.rowHeight <= 32,'one-line site row stays compact');
   assert.equal(compact.children,4,'paused row includes explicit resume control');
   assert.equal(loginRequired.paused,true);
   const resumeLabel=await evaluate(popupSid,"document.querySelector('.keepalive-row button[aria-label^=\"Resume heartbeat\"]')?.getAttribute('aria-label')");
   assert.match(resumeLabel,/Resume heartbeat/);
   assert.equal(compact.greenLabel,false);
+  assert.equal(compact.dotColor,'rgb(174, 56, 73)');
+  await waitFor(async()=>evaluate(workerSid,"chrome.action.getTitle({}).then(t=>t.includes('1 Keep Alive site offline'))"),'red toolbar offline indicator');
+  assert.deepEqual(await evaluate(workerSid,'chrome.action.getBadgeBackgroundColor({})'),[174,56,73,255]);
   assert.match(compact.removeLabel,/Remove example.invalid/);
   assert.ok(!compact.text.includes('Login required'),'status is shown by color, not a second line');
   const markedAlive=await rpc(workerSid,'workspace.control.site.report',{
@@ -612,7 +622,8 @@ actions:
     'green logged-in site row');
   assert.notEqual(green.color,compact.dotColor);
   assert.match(green.title,/Logged in/);
-  console.log('COMPACT KEEP ALIVE UI PASS: one-line gray/green status and accessible remove');
+  await waitFor(async()=>evaluate(workerSid,"chrome.action.getTitle({}).then(t=>!t.includes('Keep Alive site offline'))"),'toolbar recovers after heartbeat');
+  console.log('COMPACT KEEP ALIVE UI PASS: one-line red/green status and accessible remove');
   await waitFor(async()=>(await request({op:'list'})).session_count===2,
     'temporary heartbeat Session released');
   console.log('PLATFORM HEARTBEAT PASS: optional Action returned login_required, temporary Session released');

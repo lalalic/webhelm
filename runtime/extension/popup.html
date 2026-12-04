@@ -38,10 +38,14 @@
     .keepalive-row { display:flex; align-items:center; gap:7px; min-height:25px; padding:2px 0; }
     .keepalive-status { flex:0 0 7px; width:7px; height:7px; border-radius:50%; background:light-dark(#8893a1,#8995a5); }
     .keepalive-status[data-status="alive"] { background:#23915c; }
+    .keepalive-status[data-status="offline"] { background:#ae3849; }
+    .keepalive-heading { display:flex; align-items:center; justify-content:space-between; min-height:24px; }
+    #keepalive-add { width:24px; height:24px; padding:0; font-size:18px; line-height:20px; border-radius:5px; }
     .keepalive-row .keepalive-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:light-dark(var(--muted),#acb8c9); font-size:11px; font-weight:500; }
     .keepalive-row .keepalive-name.is-logged-in { color:#23915c; }
     .keepalive-row .keepalive-remove { flex:0 0 19px; width:19px; padding:1px; border:0; background:transparent; color:light-dark(var(--muted),#acb8c9); font-size:16px; font-weight:400; line-height:18px; }
     .session-row button.site-enabled { color:#23915c; }
+    .session-row button.site-offline { color:light-dark(#ae3849,#f7a4ad); }
     .session-row button.icon-button { display:inline-flex; flex:0 0 27px; align-items:center; justify-content:center; padding:5px; height:27px; width:27px; }
     .session-row button.icon-button svg { display:block; }
     .session-row button.icon-button:hover { background:light-dark(#edf2ff,#304465); }
@@ -80,7 +84,7 @@
     <span id="daemon-status" class="daemon-state" role="status">Connecting…</span>
   </header>
   <nav class="product-menu" aria-label="WebHelm menu"><a href="actions.html" target="_blank">Advance</a></nav>
-  <strong>Keep Alive Sites</strong>
+  <div class="keepalive-heading"><strong>Keep Alive Sites</strong><button id="keepalive-add" aria-label="Add active tab to Keep Alive" title="Add active tab to Keep Alive" hidden>+</button></div>
   <div id="keepalive-list" aria-label="Keep Alive Sites">Loading…</div>
   <div id="workspace-list" class="session-list" aria-label="Workspaces" aria-live="polite">Connecting…</div>
   <div id="queue-list" class="session-list" aria-label="Queued submissions" aria-live="polite" hidden></div>

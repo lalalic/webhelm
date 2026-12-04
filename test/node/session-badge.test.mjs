@@ -15,3 +15,11 @@ test('missing or stale daemon never incorrectly shows zero sessions',()=>{
   assert.equal(sessionBadge({connected:true,sessionCount:null}).text,'?');
   assert.equal(sessionBadge({connected:true,sessionCount:-1}).text,'?');
 });
+
+test('any failed site overrides toolbar color without losing session count',()=>{
+  const offline=sessionBadge({connected:true,sessionCount:2,offlineSites:1});
+  assert.equal(offline.text,'2');
+  assert.equal(offline.color,'#ae3849');
+  assert.match(offline.title,/1 Keep Alive site offline/);
+  assert.equal(sessionBadge({connected:true,sessionCount:2,offlineSites:0}).color,'#345FD5');
+});

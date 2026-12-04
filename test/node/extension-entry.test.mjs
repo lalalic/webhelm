@@ -27,6 +27,7 @@ test('daemon stages extension at stable path, idempotent, replaces stale valid c
   const first=stageExtension(destination);
   assert.equal(first.updated,true);
   assert.deepEqual(readdirSync(destination).sort(),readdirSync(source).sort());
+  assert.deepEqual(readdirSync(path.join(destination,"icons")).sort(),readdirSync(path.join(source,"icons")).sort());
   assert.equal(stageExtension(destination).updated,false);
   writeFileSync(path.join(destination,'helm.html'),'outdated but same identity');
   assert.equal(stageExtension(destination).updated,true);
