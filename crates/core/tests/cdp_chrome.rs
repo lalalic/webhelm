@@ -28,12 +28,16 @@ async fn chrome() -> (Chrome, u16) {
     let chrome = std::env::var_os("WEBHELM_TEST_CHROME")
         .unwrap_or_else(|| "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome".into());
     assert!(Path::new(&chrome).is_file(), "Set WEBHELM_TEST_CHROME");
+    static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let serial = SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let profile =
-        std::env::temp_dir().join(format!("webhelm-rust-cdp-{}-{nonce}", std::process::id()));
+    let profile = std::env::temp_dir().join(format!(
+        "webhelm-rust-cdp-{}-{nonce}-{serial}",
+        std::process::id()
+    ));
     std::fs::create_dir(&profile).unwrap();
     let child = Command::new(chrome)
         .arg(format!("--user-data-dir={}", profile.display()))
@@ -165,5 +169,135 @@ async fn real_chrome_shared_socket_events_concurrency_and_reconnect() {
     connection.close().await;
     println!(
         "RUST CDP CHROME PASS: real browser, parallel targets, event routing, PNG screenshot, reconnect and reattach"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires a local Chrome executable; uses a disposable profile"]
+async fn real_extension_lease_rust_session_node_action_and_release() {
+    use std::sync::Arc;
+    use webhelm_core::session::{ManagedSession, extension::ExtensionRpc, lease::LeasePool};
+    let (_chrome, port) = chrome().await;
+    let mut connection = BrowserConnection::new(port);
+    let c = connection.get().await.unwrap();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let extension = Arc::new(ExtensionRpc::new(c.clone()));
+    extension
+        .load(&root.join("runtime/extension"))
+        .await
+        .unwrap();
+    let pool = Arc::new(LeasePool::new(c.clone(), extension));
+    let workspace = pool.ensure_default().await.unwrap();
+    assert_eq!(workspace, "WebHelm");
+    let node = std::env::var_os("WEBHELM_TEST_NODE_BIN").unwrap_or_else(|| "node".into());
+    let entry = root.join("runtime/action-worker/session-process.mjs");
+    let url = "data:text/html,%3Ctitle%3ERust%20Action%3C/title%3E%3Cinput%20id=message%3E%3Cbutton%20id=submit%20onclick=%22document.getElementById('result').textContent=document.getElementById('message').value%22%3ESend%3C/button%3E%3Coutput%20id=result%3E%3C/output%3E";
+    let a = ManagedSession::start(
+        c.clone(),
+        pool.clone(),
+        "rust-a".into(),
+        &workspace,
+        url,
+        Path::new(&node),
+        &entry,
+    )
+    .await
+    .unwrap();
+    let b = ManagedSession::start(
+        c.clone(),
+        pool.clone(),
+        "rust-b".into(),
+        &workspace,
+        url,
+        Path::new(&node),
+        &entry,
+    )
+    .await
+    .unwrap();
+    assert_ne!(a.lease.tab_id, b.lease.tab_id);
+    assert_ne!(a.lease.target_id, b.lease.target_id);
+    assert_eq!(pool.held_count().await, 2);
+    let dur = Duration::from_secs(10);
+    for session in [&a, &b] {
+        assert_eq!(
+            session
+                .exec("await wait_for_load()", dur)
+                .await
+                .unwrap()
+                .result
+                .unwrap()["value"],
+            true
+        );
+    }
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/browser-action.mjs");
+    let (ra, rb) = tokio::join!(
+        a.action("fixture", "probe", &fixture, json!({"text":"中文 A"}), dur),
+        b.action("fixture", "probe", &fixture, json!({"text":"B"}), dur)
+    );
+    let ra = ra.unwrap().result.unwrap();
+    let rb = rb.unwrap().result.unwrap();
+    assert_eq!(ra["text"], "中文 A");
+    assert_eq!(rb["text"], "B");
+    assert_eq!(ra["target"], a.lease.target_id);
+    assert_eq!(rb["target"], b.lease.target_id);
+    assert_ne!(ra["pid"], rb["pid"]);
+    let blocked = a
+        .exec(
+            &format!("await js('document.title',{})", json!(b.lease.target_id)),
+            dur,
+        )
+        .await
+        .unwrap()
+        .result
+        .unwrap_err();
+    assert!(blocked.message.contains("outside active Session"));
+    let snapshot = a
+        .exec("await snapshot()", dur)
+        .await
+        .unwrap()
+        .result
+        .unwrap();
+    assert!(
+        snapshot["value"]
+            .as_str()
+            .unwrap()
+            .contains("[ref=drust-a-")
+    );
+    let result = a
+        .exec(
+            "await js(\"new Promise(resolve=>setTimeout(()=>resolve(true),350))\")",
+            Duration::from_millis(100),
+        )
+        .await;
+    assert!(result.is_err(), "Rust worker deadline must revoke Session");
+    a.stop(dur).await.unwrap();
+    assert_eq!(pool.held_count().await, 1);
+    let idle = c
+        .send(
+            "Target.getTargetInfo",
+            json!({"targetId":a.lease.target_id}),
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(idle["targetInfo"]["url"], a.lease.idle_url);
+    assert_eq!(
+        b.exec(
+            r##"await js('document.querySelector("#result").textContent')"##,
+            dur
+        )
+        .await
+        .unwrap()
+        .result
+        .unwrap()["value"],
+        "B"
+    );
+    b.stop(dur).await.unwrap();
+    assert_eq!(pool.held_count().await, 0);
+    let state = pool.capacity(&workspace).await.unwrap();
+    assert_eq!(state["leasedTabIds"].as_array().unwrap().len(), 0);
+    connection.close().await;
+    println!(
+        "RUST SESSION CHROME PASS: real Extension leases, independent Node Actions, DOM fill/click, cross-target rejection, original tabs returned to idle"
     );
 }

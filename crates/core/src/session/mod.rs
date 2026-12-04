@@ -1,0 +1,149 @@
+//! R3 initial managed single-tab Session path. The complete production
+//! Session/Action helper contract will be migrated incrementally.
+mod diagnostics;
+pub mod extension;
+mod helpers;
+pub mod lease;
+use crate::{
+    browser::CdpClient,
+    worker::{Invocation, RunReceipt, SessionWorker},
+};
+pub use helpers::BrowserBroker;
+use lease::{Lease, LeasePool};
+use serde_json::{Value, json};
+use std::{
+    path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+use tokio::{
+    sync::Mutex,
+    time::{sleep, timeout},
+};
+
+pub struct ManagedSession {
+    pub id: String,
+    pub lease: Lease,
+    broker: Arc<BrowserBroker>,
+    worker: Mutex<SessionWorker>,
+    closing: AtomicBool,
+    pool: Arc<LeasePool>,
+}
+impl ManagedSession {
+    pub async fn start(
+        browser: CdpClient,
+        pool: Arc<LeasePool>,
+        id: String,
+        workspace: &str,
+        url: &str,
+        node: &Path,
+        entry: &Path,
+    ) -> Result<Self, String> {
+        let lease = pool.acquire(workspace).await?;
+        let result = async {
+            let nav = browser
+                .send("Page.navigate", json!({"url":url}), Some(&lease.attachment))
+                .await
+                .map_err(|e| e.to_string())?;
+            if let Some(error) = nav["errorText"].as_str() {
+                return Err(error.to_owned());
+            }
+            SessionWorker::spawn(node, entry, Duration::from_secs(5))
+                .await
+                .map_err(|e| e.to_string())
+        }
+        .await;
+        match result {
+            Ok(worker) => Ok(Self {
+                broker: Arc::new(BrowserBroker::new(browser, lease.clone(), id.clone())),
+                id,
+                lease,
+                worker: Mutex::new(worker),
+                closing: AtomicBool::new(false),
+                pool,
+            }),
+            Err(error) => {
+                pool.release(&lease)
+                    .await
+                    .map_err(|e| format!("{error}; lease cleanup failed: {e}"))?;
+                Err(error)
+            }
+        }
+    }
+    pub async fn exec(&self, code: &str, deadline: Duration) -> Result<RunReceipt, String> {
+        self.run(
+            Invocation::Exec {
+                session_id: self.id.clone(),
+                code: code.into(),
+            },
+            deadline,
+        )
+        .await
+    }
+    pub async fn action(
+        &self,
+        platform: &str,
+        action: &str,
+        file: &Path,
+        config: Value,
+        deadline: Duration,
+    ) -> Result<RunReceipt, String> {
+        self.run(
+            Invocation::Action {
+                platform: platform.into(),
+                action: action.into(),
+                file: file.to_str().ok_or("Invalid Action path")?.into(),
+                config,
+            },
+            deadline,
+        )
+        .await
+    }
+    async fn run(&self, invocation: Invocation, deadline: Duration) -> Result<RunReceipt, String> {
+        if self.closing.load(Ordering::Acquire) {
+            return Err("Session closing".into());
+        }
+        let mut worker = self.worker.lock().await;
+        if self.closing.load(Ordering::Acquire) {
+            return Err("Session closing".into());
+        }
+        let result = worker
+            .run(
+                invocation,
+                &BrowserBroker::names(),
+                self.broker.clone(),
+                deadline,
+            )
+            .await
+            .map_err(|e| e.to_string());
+        if worker.poisoned() {
+            self.broker.revoke();
+        }
+        result
+    }
+    pub async fn stop(&self, deadline: Duration) -> Result<(), String> {
+        self.closing.store(true, Ordering::Release);
+        self.broker.revoke();
+        let mut worker = timeout(deadline, self.worker.lock())
+            .await
+            .map_err(|_| "Session drain timed out")?;
+        worker.stop().await.map_err(|e| e.to_string())?;
+        timeout(deadline, async {
+            while worker.pending_effects() > 0 {
+                sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await
+        .map_err(|_| "Session effects still pending; lease retained")?;
+        self.pool.release(&self.lease).await
+    }
+}
+
+impl Drop for ManagedSession {
+    fn drop(&mut self) {
+        self.broker.revoke();
+    }
+}

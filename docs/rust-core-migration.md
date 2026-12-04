@@ -35,6 +35,23 @@ socket, load events, concurrent evaluation, PNG capture and reattachment
 after reconnect. No production profile is accessed. This does not yet
 provide Session leases or the full semantic browser helper API.
 
+## Phase R3: initial managed Session integration
+
+The new `crates/core/src/session` implementation loads the existing
+Extension in an isolated Chrome profile, acquires identity leases through
+its privileged service-worker RPC, binds a Rust-owned attachment to a
+Node Worker, dispatches an initial semantic helper set, and returns the
+same physical tab to idle after worker shutdown and pending-effect drain.
+A quarantined lease is not handed out twice. The real Chrome test verifies
+two simultaneous managed sessions, Node Action DOM fill/click, Unicode
+receipts, cross-target rejection and idle release.
+
+R3 is **partial**. It is single-tab only; production Session registry,
+continuous Extension heartbeat/control polling, reconnect reconciliation,
+popup adoption, WebMCP, response monitoring, uploads, custom user helpers,
+Design Mode, and other helper parity remain outstanding. This is not
+selectable as the production runtime.
+
 ## Ownership and remaining integration work
 
 The future Rust Session manager must serialize runs per Session, retain
@@ -55,7 +72,7 @@ full lease/cancellation integration. The worker is not a sandbox.
 
 1. Worker process and wire protocol (implemented, fixture-tested).
 2. Shared CDP transport, request correlation, event routing and reconnect (implemented, real Chrome tested).
-3. Session/lease ownership, browser helpers, Extension management.
+3. Session/lease ownership, browser helpers, Extension management (initial real Chrome path implemented; full parity pending).
 4. Existing public daemon IPC and CLI adapter.
 5. Durable queue and JavaScript queue policy boundary, preserving atomicity.
 6. Node executable bundling, packaging and OS compatibility.

@@ -3,3 +3,6 @@
 pub mod worker;
 
 pub mod browser;
+
+#[cfg(unix)]
+pub mod session;
