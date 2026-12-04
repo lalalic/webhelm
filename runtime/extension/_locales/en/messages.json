@@ -762,5 +762,55 @@
   },
   "close": {
     "message": "Close"
+  },
+  "image_source": {
+    "message": "Ad image"
+  },
+  "upload_image": {
+    "message": "Upload image"
+  },
+  "image_file": {
+    "message": "PNG, JPEG or WebP · up to 500 KB"
+  },
+  "preview_image": {
+    "message": "Preview image"
+  },
+  "ad_preview": {
+    "message": "Advertisement preview"
+  },
+  "preparing_checkout": {
+    "message": "Preparing image and checkout…"
+  },
+  "error_upload_file": {
+    "message": "Select a PNG, JPEG or WebP image up to 500 KB"
+  },
+  "ads_stats_consent": {
+    "message": "Share anonymous advertisement views"
+  },
+  "ads_stats_description": {
+    "message": "Use the same anonymous installation ID to allocate one ad per UTC day. Report visible ad displays with the 15-minute statistics upload. No account or browsing content."
+  },
+  "ad_start": {
+    "message": "Start date (UTC)"
+  },
+  "ad_end": {
+    "message": "End date (UTC, inclusive)"
+  },
+  "ad_budget": {
+    "message": "Total budget (USD)"
+  },
+  "ad_daily_budget": {
+    "message": "Daily budget cap (USD)"
+  },
+  "ad_unit_price": {
+    "message": "USD $PRICE$ / installation-day · Sandbox",
+    "placeholders": {
+      "price": {
+        "content": "$1"
+      }
+    }
+  },
+  "ad_nonrefundable": {
+    "message": "Prepaid campaign budget is non-refundable, including unused budget when the campaign ends, subject to applicable law."
   }
 }

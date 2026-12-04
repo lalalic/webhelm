@@ -3,7 +3,7 @@ import {api} from "./commerce-config.mjs";
 import {usageSeries} from "./usage.mjs";
 localizePage();
 const $=id=>document.getElementById(id);
-let items=[],packs=[],selectedTag="",busy=false,billingEnabled=false,balanceLoaded=false,pendingTopups=false,lastReceiptCheck=0,statsLoaded=false,statsEnabled=false;
+let items=[],packs=[],selectedTag="",busy=false,billingEnabled=false,balanceLoaded=false,pendingTopups=false,lastReceiptCheck=0,statsLoaded=false,statsEnabled=false,adsStatsEnabled=false;
 let openedPlatform=null;
 const CACHE_KEY="advance.cache.v1";
 let catalogLoaded=false,catalogFresh=false,cacheShown=false,operation="";
@@ -154,7 +154,7 @@ function render(){
 }
 function syncButtons(){
  syncLoading();
- $("stats-consent").disabled=busy||!statsLoaded;
+ $("stats-consent").disabled=busy||!statsLoaded;$("ads-stats-consent").disabled=busy||!statsLoaded;
  $("reload").disabled=busy;$("usage-refresh").disabled=busy;$("topup").disabled=busy||!billingEnabled||!balanceLoaded;
 }
 function renderWallet(data,fresh=true){
@@ -188,11 +188,15 @@ async function refreshWallet(claim=false){
  await saveCache({wallet:{balance:data.balance,usage:data.usage||[],history:(data.history||[]).map(({platform,action,finished_at,created_at,state,credits})=>({platform,action,finished_at,created_at,state,credits}))}});
 }
 async function refreshStats(){
- const data=await request("stats-status");statsEnabled=data.enabled===true;statsLoaded=true;$("stats-consent").checked=statsEnabled;
+ const data=await request("stats-status");statsEnabled=data.enabled===true;statsLoaded=true;$("stats-consent").checked=statsEnabled;adsStatsEnabled=data.adsEnabled===true;$("ads-stats-consent").checked=adsStatsEnabled;
 }
 $("stats-consent").onchange=()=>{
  const enabled=$("stats-consent").checked;
  work(async()=>{try{const data=await request(enabled?"stats-enable":"stats-disable");statsEnabled=data.enabled===true}finally{$("stats-consent").checked=statsEnabled}});
+};
+$("ads-stats-consent").onchange=()=>{
+ const enabled=$("ads-stats-consent").checked;
+ work(async()=>{try{const data=await request(enabled?"stats-ads-enable":"stats-ads-disable");adsStatsEnabled=data.adsEnabled===true}finally{$("ads-stats-consent").checked=adsStatsEnabled}});
 };
 function selectTab(usage){
  $("actions-panel").hidden=usage;$("usage-panel").hidden=!usage;

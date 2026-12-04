@@ -1015,6 +1015,7 @@ async function workspaceCapacity(req={}) {
 // The popup never runs commands. The daemon is the only actor that consumes
 // Extension control requests, over the already-authenticated CDP channel.
 let controlPollActive = false;
+let adViewAck=[];
 function visibleSessions() {
   return [...sessions.values()].map(s => ({
     session_id:s.session_id,workspace:s.workspace,last_used_at:s.last_used_at,
@@ -1042,6 +1043,11 @@ async function pollExtensionControl() {
       }
     }
     const pendingAction = await extensionCall(null,'workspace.control.poll',{sessions:visibleSessions(),queue:(await getQueueRegistry()).list().items});
+    try{
+      const stats=installationStats();
+      const events=await extensionCall(null,'ads.collect',{installationId:stats.adIdentity(),ack:adViewAck});
+      adViewAck=stats.recordAdViews(Array.isArray(events)?events:[]);
+    }catch{/* Local ad analytics cannot interfere with control. */}
     if (!pendingAction) return;
     const {id,action,sessionId} = pendingAction;
     // Keep the status panel fresh while a lengthy Session stop waits for
@@ -1097,6 +1103,9 @@ async function pollExtensionControl() {
         }finally{actionsActivating=false;if(!shuttingDown&&!upgradePending&&process.env.WEBHELM_QUEUE_PAUSED!=='1')queueRegistry?.setPaused(false)}
       } else if (action === 'stats-status') {
         response={ok:true,data:installationStats().status()};
+      } else if (action === 'stats-ads-enable' || action === 'stats-ads-disable') {
+        response={ok:true,data:installationStats().setAdsEnabled(action==='stats-ads-enable')};
+        if(action==='stats-ads-disable'){adViewAck=[];await extensionCall(null,'ads.collect',{installationId:null,ack:[]}).catch(()=>{})}
       } else if (action === 'stats-enable' || action === 'stats-disable') {
         response={ok:true,data:installationStats().setEnabled(action==='stats-enable')};
         if(action==='stats-enable')syncInstallationStats();

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {randomUUID} from 'node:crypto';
 import {InstallationStats,STATS_INTERVAL_MS} from '../../runtime/installation-stats.mjs';
 test('opt-in, persisted counters and id, per-app payload, 15 minute interval, offline retry',async t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'wh-stats-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
@@ -32,4 +33,29 @@ test('opt-in, persisted counters and id, per-app payload, 15 minute interval, of
  fail=false;assert.equal((await store.tick()).status,'synced');assert.deepEqual(requests[2],requests[1]);
  store.setEnabled(false);assert.equal(store.record(action,'chatgpt'),false);now+=STATS_INTERVAL_MS;await store.tick();assert.equal(requests.length,3);
  store.close();
+});
+
+test('Action counters and anonymous ad receipts share one persistent 15-minute upload',async t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'wh-ad-stats-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const file=path.join(root,'stats.sqlite3'),reports=[];let now=1000000,offline=false;
+ const opts={now:()=>now,fetcher:async(url,opt)=>{
+  assert.match(url,/\/api\/v3\/apps\/webhelm\/stats$/);reports.push(JSON.parse(opt.body));
+  if(offline)throw Error('offline');return Response.json({totalUsers:1,totalCalls:1});
+ }};
+ let s=new InstallationStats(file,opts);
+ const event={token:randomUUID(),eventId:randomUUID()};
+ assert.equal(s.adIdentity(),null);assert.deepEqual(s.recordAdViews([event]),[]);
+ s.setEnabled(true);s.setAdsEnabled(true);
+ const id=s.adIdentity();assert.equal(id,s.snapshot().installationId);
+ s.record({source:'Official',name:'inspect'},'chatgpt');s.recordAdViews([event,event]);
+ assert.equal((await s.tick()).status,'synced');
+ assert.deepEqual(reports,[{installationId:id,calls:{'chatgpt.inspect':1},adViews:[event]}]);
+ const another={token:event.token,eventId:randomUUID()};s.recordAdViews([another]);
+ now+=STATS_INTERVAL_MS-1;assert.equal((await s.tick()).status,'skipped');
+ now++;offline=true;await assert.rejects(s.tick(),/offline/);s.close();
+ s=new InstallationStats(file,opts);assert.equal(s.adIdentity(),id);
+ offline=false;await s.tick();assert.deepEqual(reports[2],reports[1]);
+ s.setEnabled(false);await s.tick();assert.deepEqual(reports.at(-1),{installationId:id,adViews:[]});
+ s.setAdsEnabled(false);assert.equal(s.adIdentity(),null);assert.deepEqual(s.recordAdViews([event]),[]);
+ now+=STATS_INTERVAL_MS;assert.equal((await s.tick()).status,'skipped');s.close();
 });

@@ -45,6 +45,7 @@ const errorKeys = new Map([
   ["Active ChatGPT tab is already owned, split or pinned", "error_design_chat_owned"],
   ["Chrome could not place ChatGPT adjacent to the Session tab", "error_design_adjacent"],
   ["Invalid HTTPS URL", "error_image_url"],
+  ["Select a PNG, JPEG or WebP image up to 500 KB", "error_upload_file"],
   ["Invalid advertisement image", "error_ad_image"],
   ["Advertisement image too large", "error_ad_large"],
   ["Empty advertisement image", "error_ad_empty"],

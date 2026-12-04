@@ -96,7 +96,7 @@ export class ControlChannel {
 
   async requestCommerce(action,cents,slug,version,registry,platform) {
     return this.serialize(async()=>{
-      if(!['credits-status','credits-topup','credits-refresh','actions-catalog','pack-install','pack-remove','stats-status','stats-enable','stats-disable'].includes(action))throw Error('Invalid commerce request');
+      if(!['credits-status','credits-topup','credits-refresh','actions-catalog','pack-install','pack-remove','stats-status','stats-enable','stats-disable','stats-ads-enable','stats-ads-disable'].includes(action))throw Error('Invalid commerce request');
       if(['pack-install','pack-remove'].includes(action)&&(!['Official','Public'].includes(registry)||typeof slug!=='string'||!(registry==='Official'?/^[a-z0-9][a-z0-9-]*$/:/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/).test(slug)||(action==='pack-install'&&(typeof version!=='string'||!(registry==="Official"?/^[a-f0-9]{40}$/:/^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/).test(version)))))throw Error('Invalid pack identifier');
       if(platform!==undefined&&(registry!=='Official'||typeof platform!=='string'||!/^[a-z0-9][a-z0-9-]*$/.test(platform)))throw Error('Invalid official platform');
       if(action==='credits-topup'&&![500,1000,2000].includes(cents))throw Error('Invalid topup amount');
@@ -143,7 +143,7 @@ export class ControlChannel {
       const errors = response?.errors || [];
       const errorText = response?.error || errors.map(e => e.error || String(e)).join('; ');
       const lastResult = response?.ok
-        ? {id, ok: errors.length === 0, stoppedCount, errors, ...(response.queue_id ? {queue_id:response.queue_id,state:response.state} : {}), ...(errors.length ? {error: errorText} : {}), ...((state.request.action.startsWith("credits-")||["actions-catalog","pack-install","pack-remove","stats-status","stats-enable","stats-disable"].includes(state.request.action))?{data:response.data}:{})}
+        ? {id, ok: errors.length === 0, stoppedCount, errors, ...(response.queue_id ? {queue_id:response.queue_id,state:response.state} : {}), ...(errors.length ? {error: errorText} : {}), ...((state.request.action.startsWith("credits-")||["actions-catalog","pack-install","pack-remove","stats-status","stats-enable","stats-disable","stats-ads-enable","stats-ads-disable"].includes(state.request.action))?{data:response.data}:{})}
         : {id, ok: false, stoppedCount, errors, error: String(errorText || 'Unable to stop sessions')};
       await this.save({...state, request: null, lastResult});
       return lastResult;

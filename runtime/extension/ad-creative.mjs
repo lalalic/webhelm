@@ -15,3 +15,17 @@ export async function loadAdImage(url,{fetcher=fetch,signal=AbortSignal.timeout(
  if(!size)throw Error("Empty advertisement image");
  return new Blob(parts,{type});
 }
+
+export const MAX_UPLOAD=500*1024;
+const UPLOAD_TYPES=new Set(["image/png","image/jpeg","image/webp"]);
+export async function encodeAdUpload(file){
+ if(!file||!UPLOAD_TYPES.has(file.type)||!file.size||file.size>MAX_UPLOAD)throw Error("Select a PNG, JPEG or WebP image up to 500 KB");
+ const bytes=new Uint8Array(await file.arrayBuffer());
+ let binary="";for(let i=0;i<bytes.length;i+=16384)binary+=String.fromCharCode(...bytes.subarray(i,i+16384));
+ return {mime:file.type,data:btoa(binary)};
+}
+export async function decodeAdPreview(blob){
+ const url=URL.createObjectURL(blob),probe=new Image();probe.src=url;
+ try{await probe.decode();if(!probe.naturalWidth||!probe.naturalHeight||probe.naturalWidth*probe.naturalHeight>16000000)throw Error("Invalid advertisement image");return url}
+ catch(e){URL.revokeObjectURL(url);throw e}
+}

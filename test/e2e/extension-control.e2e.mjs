@@ -449,6 +449,9 @@ actions:
           assert.equal(r.method,'GET');assert.ok(!Object.keys(r.headers).some(k=>['cookie','authorization','referer'].includes(k.toLowerCase())));
           respond('application/json',Buffer.from(JSON.stringify({totalCalls:12345,totalUsers:87})).toString('base64')).catch(e=>{interceptionError=e});return
         }
+        if(r.url===slotUrl.replace('/api/v2/slot','/api/v3/apps/webhelm/ads/catalog')){
+          respond('application/json',Buffer.from(JSON.stringify({unitCents:2,minBudgetCents:500,maxBudgetCents:100000,billingEnabled:true,today:new Date().toISOString().slice(0,10)})).toString('base64')).catch(e=>{interceptionError=e});return
+        }
         if(r.url===slotUrl){hits++;assert.ok(!Object.keys(r.headers).some(k=>['cookie','authorization','referer'].includes(k.toLowerCase())),'anonymous sponsor request');
           if(fixture){respond('application/json',Buffer.from(JSON.stringify({endsAt:new Date(Date.now()+3600000).toISOString(),sponsor:{imageUrl,destination}})).toString('base64')).catch(e=>{interceptionError=e});return}
         }
@@ -457,7 +460,7 @@ actions:
       cdp('Fetch.continueRequest',{requestId},sid).catch(e=>{interceptionError=e});
     };
     ws.addEventListener('message',listener);
-    await cdp('Fetch.enable',{patterns:[{urlPattern:slotUrl},{urlPattern:imageUrl},{urlPattern:statsUrl}]},sid);
+    await cdp('Fetch.enable',{patterns:[{urlPattern:slotUrl},{urlPattern:imageUrl},{urlPattern:statsUrl},{urlPattern:slotUrl.replace('/api/v2/slot','/api/v3/apps/webhelm/ads/catalog')}]},sid);
     const stopped=await request({op:'stop',session_id:first.session_id});assert.equal(stopped.returned_to_idle,true);
     await cdp('Target.activateTarget',{targetId:first.target_id});
     await waitFor(()=>evaluate(sid,"document.title==='WebHelm · Idle' && !document.getElementById('sponsor-link')?.hidden && document.getElementById('sponsor-image').complete"),'visible placeholder image',150);
@@ -471,9 +474,15 @@ actions:
       await save('idle-placeholder-image.png');
       const before=(await cdp('Target.getTargets')).targetInfos.filter(t=>t.type==='page').length;
       await evaluate(sid,"document.getElementById('sponsor-link').click()");
-      await waitFor(()=>evaluate(sid,"document.getElementById('reserve-dialog').open && document.querySelector('#week option')?.value"),'inline reservation and actual available weeks',120);
+      await waitFor(()=>evaluate(sid,"document.getElementById('reserve-dialog').open && document.getElementById('start-day')?.value"),'inline campaign reservation and fixture pricing',120);
       assert.equal((await cdp('Target.getTargets')).targetInfos.filter(t=>t.type==='page').length,before);
+      assert.equal(await evaluate(sid,"document.getElementById('image-source').value"),'upload');
+      await evaluate(sid,`(()=>{const file=new File([Uint8Array.from(atob(${JSON.stringify(png)}),c=>c.charCodeAt(0))],"test.png",{type:"image/png"});const dt=new DataTransfer();dt.items.add(file);const el=document.getElementById("image-file");el.files=dt.files;el.dispatchEvent(new Event("change"));})()`);
+      await waitFor(()=>evaluate(sid,"!document.getElementById('ad-preview').hidden && document.getElementById('ad-preview').naturalWidth>0"),'local upload preview',100);
+      await evaluate(sid,`(()=>{const src=document.getElementById("image-source");src.value="url";src.dispatchEvent(new Event("change"));document.getElementById("image-url").value=${JSON.stringify(imageUrl)};document.getElementById("preview-url").click()})()`);
+      await waitFor(()=>evaluate(sid,"!document.getElementById('ad-preview').hidden && document.getElementById('ad-preview').naturalWidth>0"),'HTTPS image URL preview',100);
       await save('inline-ad-reservation.png');await evaluate(sid,"document.getElementById('close-reserve').click()");
+      console.log('AD CREATIVE PASS: upload and HTTPS URL preview, campaign budget form, no checkout sent.');
     }
     fixture=true;await cdp('Page.reload',{},sid);
     await waitFor(()=>evaluate(sid,"document.getElementById('sponsor-link')?.dataset.empty==='false' && document.getElementById('sponsor-image').complete && document.getElementById('sponsor-image').naturalWidth>0"),'approved image creative fixture',150);

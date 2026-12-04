@@ -8,6 +8,7 @@ export const STATS_INTERVAL_MS=15*60*1000;
 const BASE='https://webhelm-commerce-v2-staging.lalalic-48f.workers.dev/api/v3/apps/webhelm/stats';
 const KEY=/^[a-z0-9][a-z0-9-]{0,63}\.[a-z0-9][a-z0-9-]{0,79}$/;
 const MAX_KEYS=512,MAX_CALLS=1_000_000_000;
+const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 export class InstallationStats {
  constructor(file=path.join(CONFIG_ROOT,'installation-stats.sqlite3'),{fetcher=fetch,now=Date.now}={}){
   this.fetcher=fetcher;this.now=now;this.running=false;this.controller=null;
@@ -16,13 +17,34 @@ export class InstallationStats {
   this.db=new DatabaseSync(file);fs.chmodSync(file,0o600);
   this.db.exec(`PRAGMA busy_timeout=5000;PRAGMA journal_mode=WAL;
    CREATE TABLE IF NOT EXISTS installation(id TEXT PRIMARY KEY,enabled INTEGER NOT NULL DEFAULT 0,last_sync INTEGER NOT NULL DEFAULT 0);
-   CREATE TABLE IF NOT EXISTS counters(action TEXT PRIMARY KEY,calls INTEGER NOT NULL CHECK(calls>=0));`);
+   CREATE TABLE IF NOT EXISTS counters(action TEXT PRIMARY KEY,calls INTEGER NOT NULL CHECK(calls>=0));
+   CREATE TABLE IF NOT EXISTS ad_consent(enabled INTEGER NOT NULL DEFAULT 0);
+   CREATE TABLE IF NOT EXISTS ad_views(event_id TEXT PRIMARY KEY,token TEXT NOT NULL,created_at INTEGER NOT NULL);
+   INSERT INTO ad_consent(enabled) SELECT 0 WHERE NOT EXISTS(SELECT 1 FROM ad_consent);`);
   this.db.exec('BEGIN IMMEDIATE');
   try{if(!this.db.prepare('SELECT id FROM installation').get())this.db.prepare('INSERT INTO installation(id) VALUES(?)').run(randomUUID());this.db.exec('COMMIT')}
   catch(e){this.db.exec('ROLLBACK');throw e}
  }
- status(){const row=this.db.prepare('SELECT enabled,last_sync FROM installation').get();return {enabled:row.enabled===1,lastSync:row.last_sync||null}}
+ status(){const row=this.db.prepare('SELECT enabled,last_sync FROM installation').get();return {enabled:row.enabled===1,adsEnabled:this.db.prepare("SELECT enabled FROM ad_consent").get().enabled===1,lastSync:row.last_sync||null}}
  setEnabled(enabled){if(typeof enabled!=='boolean')throw Error('Expected boolean statistics consent');this.db.prepare('UPDATE installation SET enabled=?,last_sync=CASE WHEN enabled<>? THEN 0 ELSE last_sync END').run(Number(enabled),Number(enabled));if(!enabled)this.controller?.abort();return this.status()}
+ setAdsEnabled(enabled){
+  if(typeof enabled!=='boolean')throw Error('Expected boolean advertisement statistics consent');
+  this.db.prepare('UPDATE ad_consent SET enabled=?').run(Number(enabled));
+  if(!enabled){this.controller?.abort();this.db.exec('DELETE FROM ad_views')}
+  this.db.exec('UPDATE installation SET last_sync=0');
+  return this.status();
+ }
+ adIdentity(){return this.status().adsEnabled?this.snapshot().installationId:null}
+ recordAdViews(events){
+  if(!this.status().adsEnabled)return [];
+  const accepted=[];
+  for(const e of events.slice(0,500)){
+   if(!e||!UUID.test(e.token)||!UUID.test(e.eventId))continue;
+   if(this.db.prepare('SELECT COUNT(*) AS n FROM ad_views').get().n>=2000)break;
+   this.db.prepare('INSERT OR IGNORE INTO ad_views(event_id,token,created_at) VALUES(?,?,?)').run(e.eventId,e.token,this.now());accepted.push(e.eventId);
+  }
+  return accepted;
+ }
  record(resolved,platform){
   // Never report private/local action names, configuration, account IDs or
   // payment information. Count an attempted invocation, not a credit charge.
@@ -36,15 +58,19 @@ export class InstallationStats {
  }
  snapshot(){return {installationId:this.db.prepare('SELECT id FROM installation').get().id,calls:Object.fromEntries(this.db.prepare('SELECT action,calls FROM counters ORDER BY action').all().map(r=>[r.action,r.calls]))}}
  async tick(){
-  const state=this.status();if(!state.enabled||this.running||state.lastSync!==null&&this.now()-state.lastSync<STATS_INTERVAL_MS)return {status:'skipped'};
+  const state=this.status();if((!state.enabled&&!state.adsEnabled)||this.running||state.lastSync!==null&&this.now()-state.lastSync<STATS_INTERVAL_MS)return {status:'skipped'};
   this.running=true;this.controller=new AbortController();
   try{
-   const payload=this.snapshot();
+   const {installationId,calls}=this.snapshot();
+   this.db.prepare('DELETE FROM ad_views WHERE created_at<?').run(this.now()-172800000);
+   const adViews=state.adsEnabled?this.db.prepare('SELECT token,event_id AS eventId FROM ad_views ORDER BY created_at LIMIT 40').all():[];
+   const payload={installationId,...(state.enabled?{calls}:{}),...(state.adsEnabled?{adViews}:{})};
    const response=await this.fetcher(BASE,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload),redirect:'error',credentials:'omit',signal:AbortSignal.any([this.controller.signal,AbortSignal.timeout(10000)])});
    if(!response.ok)throw Error('Statistics service unavailable');
    const totals=await response.json();
    if(!Number.isSafeInteger(totals.totalCalls)||totals.totalCalls<0||!Number.isSafeInteger(totals.totalUsers)||totals.totalUsers<0)throw Error('Invalid statistics response');
-   if(this.status().enabled)this.db.prepare('UPDATE installation SET last_sync=? WHERE enabled=1').run(this.now());
+   for(const view of adViews)this.db.prepare('DELETE FROM ad_views WHERE event_id=?').run(view.eventId);
+   if(this.status().enabled||this.status().adsEnabled)this.db.prepare('UPDATE installation SET last_sync=?').run(this.now());
    return {status:'synced',...totals};
   }finally{this.running=false;this.controller=null}
  }

@@ -762,5 +762,55 @@
   },
   "close": {
     "message": "关闭"
+  },
+  "image_source": {
+    "message": "广告图片"
+  },
+  "upload_image": {
+    "message": "上传图片"
+  },
+  "image_file": {
+    "message": "PNG、JPEG 或 WebP · 最大 500 KB"
+  },
+  "preview_image": {
+    "message": "预览图片"
+  },
+  "ad_preview": {
+    "message": "广告预览"
+  },
+  "preparing_checkout": {
+    "message": "正在准备图片和付款…"
+  },
+  "error_upload_file": {
+    "message": "请选择不超过 500 KB 的 PNG、JPEG 或 WebP 图片"
+  },
+  "ads_stats_consent": {
+    "message": "分享匿名广告展示统计"
+  },
+  "ads_stats_description": {
+    "message": "使用同一个匿名安装 ID，每个 UTC 日分配一条广告。实际可见的广告展示随每 15 分钟统计请求一起上传。不包含账号或浏览内容。"
+  },
+  "ad_start": {
+    "message": "开始日期（UTC）"
+  },
+  "ad_end": {
+    "message": "结束日期（UTC，含当日）"
+  },
+  "ad_budget": {
+    "message": "总预算（美元）"
+  },
+  "ad_daily_budget": {
+    "message": "每日预算上限（美元）"
+  },
+  "ad_unit_price": {
+    "message": "USD $PRICE$ / 安装人天 · 沙盒",
+    "placeholders": {
+      "price": {
+        "content": "$1"
+      }
+    }
+  },
+  "ad_nonrefundable": {
+    "message": "广告预算为预付且不退款，投放结束后未使用的预算也不退回，但适用法律另有规定的除外。"
   }
 }
