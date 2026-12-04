@@ -4,6 +4,7 @@ mod diagnostics;
 pub mod extension;
 mod helpers;
 pub mod lease;
+pub mod registry;
 use crate::{
     browser::CdpClient,
     worker::{Invocation, RunReceipt, SessionWorker},

@@ -52,6 +52,23 @@ popup adoption, WebMCP, response monitoring, uploads, custom user helpers,
 Design Mode, and other helper parity remain outstanding. This is not
 selectable as the production runtime.
 
+## Phase R4: initial legacy daemon IPC integration
+
+`crates/core/src/ipc.rs` implements the existing unversioned JSON-line
+Unix socket protocol, with private directory/owner validation, exclusive
+lock, bounded request/response, and inode-checked socket cleanup.
+`session/registry.rs` provides a development-only Session registry and
+the initial ping/list/start/exec/heartbeat/stop/capacity handlers.
+
+The real Chrome fixture launches the **unchanged existing Node CLI**
+against this Rust endpoint and verifies start, list, exec, heartbeat,
+snapshot, stop and physical lease cleanup. Unsupported operations fail
+explicitly; there is no fallback to another daemon or production profile.
+
+R4 is **partial**. Full CLI/daemon API parity, daemon lifecycle, lock recovery,
+graceful shutdown of active handlers, automatic Session recovery,
+Action manifest resolution/credits and production selection are pending.
+
 ## Ownership and remaining integration work
 
 The future Rust Session manager must serialize runs per Session, retain
@@ -73,7 +90,7 @@ full lease/cancellation integration. The worker is not a sandbox.
 1. Worker process and wire protocol (implemented, fixture-tested).
 2. Shared CDP transport, request correlation, event routing and reconnect (implemented, real Chrome tested).
 3. Session/lease ownership, browser helpers, Extension management (initial real Chrome path implemented; full parity pending).
-4. Existing public daemon IPC and CLI adapter.
+4. Existing public daemon IPC and CLI adapter (initial real CLI path tested; full parity pending).
 5. Durable queue and JavaScript queue policy boundary, preserving atomicity.
 6. Node executable bundling, packaging and OS compatibility.
 7. Isolated Chrome, real ChatGPT MVP1/2/3, Design Mode and three-node

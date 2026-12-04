@@ -301,3 +301,142 @@ async fn real_extension_lease_rust_session_node_action_and_release() {
         "RUST SESSION CHROME PASS: real Extension leases, independent Node Actions, DOM fill/click, cross-target rejection, original tabs returned to idle"
     );
 }
+
+#[tokio::test]
+#[ignore = "requires local Chrome and Node.js; uses disposable profile and socket"]
+async fn existing_node_cli_talks_to_rust_session_registry() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::Arc;
+    use webhelm_core::{
+        ipc::{IpcEndpoint, serve_connection},
+        session::{extension::ExtensionRpc, lease::LeasePool, registry::SessionRegistry},
+    };
+    let (_chrome, port) = chrome().await;
+    let mut connection = BrowserConnection::new(port);
+    let c = connection.get().await.unwrap();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let extension = Arc::new(ExtensionRpc::new(c.clone()));
+    extension
+        .load(&root.join("runtime/extension"))
+        .await
+        .unwrap();
+    let pool = Arc::new(LeasePool::new(c.clone(), extension));
+    pool.ensure_default().await.unwrap();
+    let node =
+        PathBuf::from(std::env::var_os("WEBHELM_TEST_NODE_BIN").unwrap_or_else(|| "node".into()));
+    let registry = Arc::new(SessionRegistry::new(
+        c.clone(),
+        pool.clone(),
+        node.clone(),
+        root.join("runtime/action-worker/session-process.mjs"),
+    ));
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let runtime = PathBuf::from(format!("/tmp/wh-rust-ipc-{}-{nonce}", std::process::id()));
+    std::fs::create_dir(&runtime).unwrap();
+    struct Scratch(PathBuf);
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let _scratch = Scratch(runtime.clone());
+    std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let socket = runtime.join("session-node.sock");
+    let lock = runtime.join("session-node.lock");
+    let endpoint = IpcEndpoint::bind(&socket, &lock).unwrap();
+    assert!(
+        IpcEndpoint::bind(&socket, &lock).is_err(),
+        "must not replace existing daemon"
+    );
+    let server = tokio::spawn(async move {
+        loop {
+            let stream = endpoint.accept().await.unwrap();
+            let registry = registry.clone();
+            tokio::spawn(async move {
+                let _ =
+                    serve_connection(stream, move |req| async move { registry.handle(req).await })
+                        .await;
+            });
+        }
+    });
+    async fn cli(node: &Path, root: &Path, runtime: &Path, args: &[&str]) -> Value {
+        let output = tokio::process::Command::new(node)
+            .arg(root.join("bin/webhelm.mjs"))
+            .args(args)
+            .env("WEBHELM_SOURCE_MODE", "1")
+            .env("WEBHELM_RUNTIME_DIR", runtime)
+            .env("WEBHELM_SOCKET", runtime.join("session-node.sock"))
+            .env("WEBHELM_LOCK", runtime.join("session-node.lock"))
+            .stdin(Stdio::null())
+            .output()
+            .await
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "CLI failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice(&output.stdout).unwrap()
+    }
+    let start = cli(
+        &node,
+        &root,
+        &runtime,
+        &[
+            "session",
+            "start",
+            "--url",
+            "data:text/html,<title>Rust CLI</title><button>OK</button>",
+        ],
+    )
+    .await;
+    let id = start["session_id"].as_str().unwrap();
+    assert_eq!(
+        cli(&node, &root, &runtime, &["session", "list"]).await["session_count"],
+        1
+    );
+    let code = runtime.join("code.mjs");
+    std::fs::write(
+        &code,
+        "await wait_for_load();\nlet x=40;\nconsole.log('Rust IPC');\nx+2",
+    )
+    .unwrap();
+    let result = cli(
+        &node,
+        &root,
+        &runtime,
+        &["session", "exec", id, "--code-file", code.to_str().unwrap()],
+    )
+    .await;
+    assert_eq!(result["value"], 42);
+    assert_eq!(result["stdout"], "Rust IPC");
+    assert_eq!(
+        cli(&node, &root, &runtime, &["session", "heartbeat", id]).await["alive"],
+        true
+    );
+    let snapshot = cli(&node, &root, &runtime, &["session", "snapshot", id]).await;
+    assert!(
+        snapshot["snapshot"]
+            .as_str()
+            .unwrap()
+            .contains("button \"OK\"")
+    );
+    let stop = cli(&node, &root, &runtime, &["session", "stop", id]).await;
+    assert_eq!(stop["returned_to_idle"], true);
+    assert_eq!(
+        cli(&node, &root, &runtime, &["session", "list"]).await["session_count"],
+        0
+    );
+    assert_eq!(pool.held_count().await, 0);
+    server.abort();
+    let _ = server.await;
+    assert!(!socket.exists());
+    assert!(!lock.exists());
+    connection.close().await;
+    println!(
+        "RUST CLI IPC PASS: unmodified Node CLI start/list/exec/heartbeat/snapshot/stop via Rust-owned Extension, CDP and Node Worker"
+    );
+}

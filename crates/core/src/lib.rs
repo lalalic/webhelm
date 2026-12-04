@@ -6,3 +6,6 @@ pub mod browser;
 
 #[cfg(unix)]
 pub mod session;
+
+#[cfg(unix)]
+pub mod ipc;

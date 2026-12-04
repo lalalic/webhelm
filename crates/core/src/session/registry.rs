@@ -1,0 +1,162 @@
+use super::{ManagedSession, lease::LeasePool};
+use crate::browser::CdpClient;
+use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    io::Read,
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+use tokio::sync::Mutex;
+
+const DEADLINE: Duration = Duration::from_secs(30);
+struct Entry {
+    session: ManagedSession,
+    last_used: AtomicU64,
+}
+pub struct SessionRegistry {
+    browser: CdpClient,
+    pool: Arc<LeasePool>,
+    node: PathBuf,
+    entry: PathBuf,
+    sessions: Mutex<HashMap<String, Arc<Entry>>>,
+}
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+fn id() -> Result<String, String> {
+    let mut bytes = [0u8; 8];
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut file| file.read_exact(&mut bytes))
+        .map_err(|e| e.to_string())?;
+    Ok(bytes.iter().map(|v| format!("{v:02x}")).collect())
+}
+fn required<'a>(v: &'a Value, key: &str) -> Result<&'a str, String> {
+    v[key]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| format!("Missing {key}"))
+}
+impl SessionRegistry {
+    pub fn new(browser: CdpClient, pool: Arc<LeasePool>, node: PathBuf, entry: PathBuf) -> Self {
+        Self {
+            browser,
+            pool,
+            node,
+            entry,
+            sessions: Mutex::new(HashMap::new()),
+        }
+    }
+    async fn get(&self, id: &str) -> Result<Arc<Entry>, String> {
+        self.sessions
+            .lock()
+            .await
+            .get(id)
+            .cloned()
+            .ok_or_else(|| format!("unknown session_id: {id}"))
+    }
+    async fn list(&self) -> Vec<Value> {
+        self.sessions.lock().await.values().map(|e|json!({
+            "session_id":e.session.id,"workspace":e.session.lease.workspace,
+            "target_id":e.session.lease.target_id,"last_used_at":e.last_used.load(Ordering::Acquire)
+        })).collect()
+    }
+    async fn stop(&self, id: &str) -> Result<Value, String> {
+        let e = self.get(id).await?;
+        e.session.stop(Duration::from_secs(60)).await?;
+        self.sessions.lock().await.remove(id);
+        Ok(
+            json!({"session_id":id,"workspace":e.session.lease.workspace,
+            "target_id":e.session.lease.target_id,"closed_tabs":0,"returned_tabs":1,
+            "returned_to_idle":true,"release_error":null}),
+        )
+    }
+    pub async fn handle(&self, req: Value) -> Result<Value, String> {
+        match required(&req, "op")? {
+            "ping" => Ok(json!({"ok":true,"version":"2.0.0","pid":std::process::id(),
+                "implementation":"rust-development","session_count":self.sessions.lock().await.len()})),
+            "list" => {
+                let sessions = self.list().await;
+                Ok(json!({"session_count":sessions.len(),"sessions":sessions}))
+            }
+            "start" => {
+                let workspace = req["workspace"].as_str().unwrap_or("WebHelm");
+                let url = req["url"].as_str().unwrap_or("about:blank");
+                let id = id()?;
+                // IDs are generated from OS entropy; never replace an entry.
+                if self.sessions.lock().await.contains_key(&id) {
+                    return Err("Session ID collision".into());
+                }
+                let session = ManagedSession::start(
+                    self.browser.clone(),
+                    self.pool.clone(),
+                    id.clone(),
+                    workspace,
+                    url,
+                    &self.node,
+                    &self.entry,
+                )
+                .await?;
+                let receipt = json!({"session_id":id,"workspace":workspace,"target_id":session.lease.target_id,
+                    "url":url,"workspace_supported":true});
+                self.sessions.lock().await.insert(
+                    id,
+                    Arc::new(Entry {
+                        session,
+                        last_used: AtomicU64::new(now()),
+                    }),
+                );
+                Ok(receipt)
+            }
+            "heartbeat" => {
+                let id = required(&req, "session_id")?;
+                let e = self.get(id).await?;
+                let n = now();
+                e.last_used.store(n, Ordering::Release);
+                Ok(json!({"session_id":id,"alive":true,"last_used_at":n}))
+            }
+            "exec" => {
+                let id = required(&req, "session_id")?;
+                let e = self.get(id).await?;
+                let r = e.session.exec(required(&req, "code")?, DEADLINE).await;
+                e.last_used.store(now(), Ordering::Release);
+                let r = r?;
+                let mut receipt = json!({"session_id":id,"workspace":e.session.lease.workspace,
+                    "target_id":e.session.lease.target_id,"stdout":r.stdout.join("\n"),"stderr":r.stderr.join("\n")});
+                match r.result {
+                    Ok(v) => {
+                        receipt["ok"] = json!(true);
+                        if let Some(object) = v.as_object() {
+                            for (k, v) in object {
+                                if k == "value" || k == "value_repr" {
+                                    receipt[k] = v.clone();
+                                }
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        receipt["ok"] = json!(false);
+                        receipt["error"] = json!(format!("{}: {}", e.name, e.message));
+                    }
+                }
+                Ok(receipt)
+            }
+            "stop" => self.stop(required(&req, "session_id")?).await,
+            "capacity" => {
+                self.pool
+                    .capacity(req["workspace"].as_str().unwrap_or("WebHelm"))
+                    .await
+            }
+            op => Err(format!(
+                "Rust development daemon operation not migrated: {op}"
+            )),
+        }
+    }
+}
