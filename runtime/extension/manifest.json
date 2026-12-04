@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "WebHelm",
-  "version": "1.0.65",
+  "version": "1.0.67",
   "description": "__MSG_extension_description__",
   "default_locale": "en",
   "permissions": [
