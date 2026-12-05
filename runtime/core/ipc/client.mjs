@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {assertProfileConsistency,RUNTIME_DIR} from '../../config-paths.mjs';
+import {selection,assertNoSwitch,assertNoUnresolvedOwner,matches,startSelected} from '../../engine-selection.mjs';
 export const RUNTIME=process.env.WEBHELM_RUNTIME_DIR||RUNTIME_DIR;
 export const SOCKET=process.env.WEBHELM_SOCKET||path.join(RUNTIME,'session-node.sock');
 export const LOCK=process.env.WEBHELM_LOCK||path.join(RUNTIME,'session-node.lock');
@@ -56,5 +57,19 @@ export async function ensureDaemon(){
     const p=await request({op:'ping'},false);
     if(!p.ok||p.implementation!=='rust-development')throw Error('Expected the isolated Rust development daemon');
     return p;
+  }
+  const managedLayout=path.resolve(RUNTIME)===path.resolve(RUNTIME_DIR)&&
+    path.resolve(SOCKET)===path.resolve(RUNTIME_DIR,'session-node.sock')&&
+    path.resolve(LOCK)===path.resolve(RUNTIME_DIR,'session-node.lock');
+  if(managedLayout){
+    assertNoSwitch();
+    const choice=selection();
+    let p;try{p=await request({op:'ping'},false)}catch{}
+    if(p?.ok){
+      if(!matches(choice,p))throw Error('Running daemon does not match persistent engine selection; refusing implicit switch');
+      return p;
+    }
+    assertNoUnresolvedOwner();
+    if(choice.engine==='rust')return startSelected(choice,request,fileURLToPath(new URL('../../node-daemon.mjs',import.meta.url)));
   }
   try{const p=await request({op:'ping'},false);if(p.ok)return p}catch{}if(!process.env.WEBHELM_CDP_URL)assertProfileConsistency();fs.mkdirSync(RUNTIME,{recursive:true,mode:0o700});if(fs.existsSync(LOCK)){let owner=0;try{owner=Number(fs.readFileSync(LOCK,'utf8').trim())}catch{};let alive=false;if(owner>0)try{process.kill(owner,0);alive=true}catch{};if(alive)throw Error(`daemon owner lock exists but socket is unreachable; refusing duplicate startup (${LOCK})`);fs.unlinkSync(LOCK)}const child=await import('node:child_process');const log=fs.openSync(path.join(RUNTIME,'session-node.log'),'a');child.spawn(process.execPath,[fileURLToPath(new URL('../../node-daemon.mjs',import.meta.url)),'daemon'],{detached:true,stdio:['ignore',log,log],env:process.env}).unref();for(let i=0;i<100;i++){await delay(100);try{const p=await request({op:'ping'},false);if(p.ok)return p}catch{}}throw Error(`WebHelm Node daemon did not start; see ${path.join(RUNTIME,'session-node.log')}`)}

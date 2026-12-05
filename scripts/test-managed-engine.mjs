@@ -1,0 +1,128 @@
+// Actual Node -> Rust -> Node engine switch in a disposable HOME.
+// The real production home and its Chrome are never used.
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import net from 'node:net';
+import {spawn} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {setTimeout as sleep} from 'node:timers/promises';
+import {DatabaseSync} from 'node:sqlite';
+import {once} from 'node:events';
+
+const root=fileURLToPath(new URL('../',import.meta.url));
+const [release,digest]=process.argv.slice(2);
+assert.ok(release&&digest,'Usage: test-managed-engine.mjs RELEASE SHA256');
+const scratch=await fs.realpath(await fs.mkdtemp('/tmp/wh-managed-'));
+process.env.HOME=scratch;
+for(const k of ['WEBHELM_RUNTIME_DIR','WEBHELM_SOCKET','WEBHELM_LOCK','WEBHELM_CDP_URL','WEBHELM_CONFIG_ROOT','WEBHELM_LOCAL_ROOT','WEBHELM_PLATFORM_DIR','WEBHELM_ACTIONS_HOME','WEBHELM_PACKS_HOME','WEBHELM_RUST_ONLY','BU_CDP_URL','WEBHELM_MANAGED_PREPARED','WEBHELM_QUEUE_PAUSED'])delete process.env[k];
+process.env.WEBHELM_STATS_DISABLED='1';
+const config=path.join(scratch,'.config/webhelm'),runtime=path.join(config,'runtime');
+const local=path.join(scratch,'.local/webhelm'),profile=path.join(local,'chrome');
+await fs.mkdir(runtime,{recursive:true,mode:0o700});
+await fs.mkdir(profile,{recursive:true,mode:0o700});
+await fs.cp(path.join(root,'crates/core/tests/fixtures/policy-platforms'),path.join(local,'platforms'),{recursive:true});
+const chromePath=process.env.WEBHELM_TEST_CHROME||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const server=net.createServer();
+await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve));
+const port=server.address().port;await new Promise(resolve=>server.close(resolve));
+const chrome=spawn(chromePath,[`--user-data-dir=${profile}`,`--remote-debugging-port=${port}`,'--headless=new','--enable-features=WebMCP','--disable-gpu','--no-first-run','--no-default-browser-check','about:blank'],{stdio:'ignore'});
+const chromeDone=once(chrome,'exit');
+const {request,ensureDaemon}=await import('../runtime/core/ipc/client.mjs');
+const {candidate,selection,switchEngine}=await import('../runtime/engine-selection.mjs');
+const {sealRelease}=await import('../runtime/release-integrity.mjs');
+const nodeEntry=path.join(root,'runtime/node-daemon.mjs');
+const call=(op,fields={})=>request({op,...fields},false);
+const wait=async(fn,label,ms=35000)=>{
+ const deadline=Date.now()+ms;let last;
+ while(Date.now()<deadline){try{const v=await fn();if(v)return v;}catch(e){last=e.message;}await sleep(150);}
+ throw Error(label+': '+(last||'timeout'));
+};
+const ready=async(engine)=>wait(async()=>{
+ const p=await call('ping');
+ return p.chrome_guard?.status==='healthy'&&((engine==='rust')===(p.implementation==='rust-production'))?p:null;
+},'daemon healthy '+engine);
+let success=false;
+try{
+ await wait(async()=>{const r=await fetch(`http://127.0.0.1:${port}/json/version`);return r.ok;},'Chrome ready');
+ await fs.writeFile(path.join(config,'managed-chrome.json'),JSON.stringify({pid:chrome.pid,port,profile_dir:profile,chrome_path:chromePath}),{mode:0o600});
+ const first=await ensureDaemon();assert.ok(first.ok);
+ const incumbent=await ready('node');assert.equal(incumbent.managed_chrome.pid,chrome.pid);
+ const oldWallet=await call('credits-status');
+ const db=new DatabaseSync(path.join(config,'credits.sqlite3'));db.prepare('UPDATE wallet SET balance=3').run();db.close();
+ const wallet=await call('credits-status');assert.equal(wallet.balance,3);
+ const cfg={idempotency_key:'before-switch',message:'cancelled',group:'same',ready_file:path.join(scratch,'not-ready'),output_file:path.join(scratch,'proof.jsonl'),mergeable:false};
+ const a=await call('queue-enqueue',{platform:'proof',queue:'delivery',config:cfg});
+ // Cancel only after confirming the durable record exists.
+ await call('queue-cancel',{queue_id:a.queue_id});
+ await wait(async()=>!(await call('queue-list')).items.length,'empty queue');
+ const s=await call('start',{url:'data:text/html,<title>Managed fixture</title>'});
+ const sid=s.session_id;
+ const choice=await candidate(release,digest);
+ await assert.rejects(switchEngine(choice,{request,nodeEntry}),/Active Sessions/);
+ await call('stop',{session_id:sid});
+ const result=await switchEngine(choice,{request,nodeEntry});
+ console.log('SWITCH_TO_RUST',JSON.stringify(result));
+ assert.equal(result.engine,'rust');assert.equal(result.changed,true);
+ assert.equal(selection().release,choice.release);
+ assert.equal((await ensureDaemon()).implementation,'rust-production');
+ assert.equal((await call('ping')).managed_chrome.pid,chrome.pid);
+ const same=await call('queue-enqueue',{platform:'proof',queue:'delivery',config:cfg});
+ assert.equal(same.queue_id,a.queue_id);
+ assert.equal((await call('credits-status')).balance,3);
+ assert.equal((await call('queue-receipt',{queue_id:a.queue_id})).state,'CANCELLED');
+ const paid=await call('platform-run',{platform:'proof',action:'paid-success',auto_session:true,url:'data:text/html,<title>Paid fixture</title>',config:{}});
+ assert.equal(paid.result.ok,true,JSON.stringify(paid));assert.equal(paid.result.credits.charged,1);
+ const readyFile=path.join(scratch,'ready');await fs.writeFile(readyFile,'ready');
+ const b=await call('queue-enqueue',{platform:'proof',queue:'delivery',config:{...cfg,idempotency_key:'after-switch',message:'Rust',ready_file:readyFile}});
+ await wait(async()=>{const r=await call('queue-receipt',{queue_id:b.queue_id});return r.state==='SENT'?r:null;},'Rust queue send');
+ assert.equal(JSON.parse((await fs.readFile(cfg.output_file,'utf8')).trim()).message,'Rust');
+ // A normal CLI call after clean shutdown must start the selected
+ // Rust release, not silently spawn Node or restart Chrome.
+ const oldRust=await call('ping');
+ await wait(async()=>{const r=await call('upgrade-prepare');return r.ready?r:null;},'prepare Rust clean restart');
+ await call('upgrade-commit');
+ await wait(async()=>{try{await fs.lstat(path.join(runtime,'session-node.lock'));return false;}catch(e){return e.code==='ENOENT';}},'clean Rust shutdown');
+ const restarted=await ensureDaemon();
+ assert.equal(restarted.implementation,'rust-production');
+ assert.notEqual(restarted.pid,oldRust.pid);
+ assert.equal(restarted.managed_chrome.pid,chrome.pid);
+ assert.equal((await call('credits-status')).balance,2);
+ assert.equal((await call('queue-receipt',{queue_id:b.queue_id})).state,'SENT');
+ console.log('PERSISTENT_RUST_RESTART',JSON.stringify({old_pid:oldRust.pid,new_pid:restarted.pid,chrome_pid:chrome.pid}));
+ const back=await switchEngine({schema:1,engine:'node'},{request,nodeEntry});
+ console.log('SWITCH_TO_NODE',JSON.stringify(back));
+ assert.equal(back.changed,true);assert.equal(back.engine,'node');
+ assert.equal(selection().engine,'node');
+ assert.equal((await call('credits-status')).balance,2);
+ const duplicate=await call('queue-enqueue',{platform:'proof',queue:'delivery',config:{...cfg,idempotency_key:'after-switch',message:'Rust',ready_file:readyFile}});
+ assert.equal(duplicate.queue_id,b.queue_id);
+ assert.equal((await call('ping')).managed_chrome.pid,chrome.pid);
+ // An integrity-valid fixture whose executable fails before taking any
+ // ownership proves clean automatic rollback, not tamper detection.
+ const broken=path.join(scratch,'broken-release');
+ await fs.cp(release,broken,{recursive:true});
+ await fs.unlink(path.join(broken,'release-integrity.json'));
+ await fs.writeFile(path.join(broken,'bin/webhelm-rust-dev'),'#!/bin/sh\nexit 42\n',{mode:0o755});
+ const sealed=await sealRelease(broken);
+ const failed=await switchEngine(await candidate(broken,sealed.sha256),{request,nodeEntry});
+ console.log('ROLLBACK',JSON.stringify(failed));
+ assert.equal(failed.rolled_back,true);assert.equal(failed.engine,'node');
+ assert.equal((await call('credits-status')).balance,2);
+ assert.equal((await call('ping')).managed_chrome.pid,chrome.pid);
+ assert.equal((await call('list')).session_count,0);
+ assert.equal((await call('queue-list')).items.length,0);
+ assert.equal(selection().engine,'node');
+ const lines=(await fs.readFile(cfg.output_file,'utf8')).trim().split('\n');assert.equal(lines.length,1);
+ console.log(JSON.stringify({pass:true,same_chrome_pid:chrome.pid,queue_aliases_preserved:true,credits_before:3,credits_after:2,rollback:true,delivery_count:lines.length,old_wallet_present:Boolean(oldWallet)}));
+ success=true;
+}finally{
+ // The dedicated fixture socket is the only daemon we address.
+ try{
+  const p=await call('ping');if(p?.ok){await call('stop-all');process.kill(p.pid,'SIGTERM');await wait(async()=>{try{await fs.lstat(path.join(runtime,'session-node.lock'));return false;}catch(e){return e.code==='ENOENT';}},'fixture daemon stopped',20000);}
+ }catch(e){console.error('Fixture cleanup:',e.message);}
+ if(chrome.exitCode===null&&chrome.signalCode===null)chrome.kill('SIGTERM');
+ await Promise.race([chromeDone,sleep(10000,undefined,{ref:false})]);
+ if(success)await fs.rm(scratch,{recursive:true,force:true});
+ else console.error('Fixture diagnostics preserved at',scratch);
+}

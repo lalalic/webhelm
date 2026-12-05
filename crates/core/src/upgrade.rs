@@ -11,6 +11,7 @@ enum Phase {
     Open,
     Checking,
     Prepared(Instant),
+    Activation,
     Committed,
 }
 struct State {
@@ -72,11 +73,19 @@ impl UpgradeGate {
             Phase::Open
         };
     }
+    pub fn hold_activation(&self) -> Result<(), String> {
+        let mut s = self.state.lock().unwrap();
+        if !matches!(s.phase, Phase::Open) || s.active != 0 {
+            return Err("Cannot hold activation".into());
+        }
+        s.phase = Phase::Activation;
+        Ok(())
+    }
     pub fn release(&self) -> Result<(), String> {
         let mut s = self.state.lock().unwrap();
         Self::expire(&mut s);
         match s.phase {
-            Phase::Open | Phase::Prepared(_) => {
+            Phase::Open | Phase::Prepared(_) | Phase::Activation => {
                 s.phase = Phase::Open;
                 Ok(())
             }
@@ -123,6 +132,15 @@ mod tests {
         gate.commit().unwrap();
         assert!(gate.release().is_err());
         assert!(gate.enter().is_err());
+    }
+    #[test]
+    fn activation_hold_cannot_expire() {
+        let gate = UpgradeGate::new(Duration::ZERO);
+        gate.hold_activation().unwrap();
+        assert!(gate.paused());
+        assert!(gate.enter().is_err());
+        gate.release().unwrap();
+        assert!(gate.enter().is_ok());
     }
     #[test]
     fn abandoned_prepare_expires() {

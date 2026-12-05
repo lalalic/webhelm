@@ -85,6 +85,30 @@ pub struct Runtime {
     _owner: File,
 }
 impl Runtime {
+    // Explicit managed mode uses the legacy runtime directory and never
+    // removes a stale owner record. A crash requires supervised recovery.
+    pub fn prepare_managed(dir: PathBuf, platforms: PathBuf) -> Result<Self, String> {
+        private_dir(&dir)?;
+        let owner = lifetime_lock(&dir)?;
+        for file in [RUNNING, CRASH, MARKER] {
+            match fs::symlink_metadata(dir.join(file)) {
+                Ok(_) => return Err(format!("Managed runtime has unresolved receipt: {file}")),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.to_string()),
+            }
+        }
+        Ok(Self {
+            dir,
+            platforms,
+            generation: 1,
+            profile_generation: 1,
+            recovered: false,
+            _owner: owner,
+        })
+    }
+    pub fn mark_managed_clean(&self) -> Result<(), String> {
+        fs::remove_file(self.dir.join(RUNNING)).map_err(|e| e.to_string())
+    }
     #[cfg(test)]
     pub fn prepare(dir: PathBuf, platforms: PathBuf, resume: bool) -> Result<Self, String> {
         Self::prepare_mode(dir, platforms, resume, false)

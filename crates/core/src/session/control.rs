@@ -105,7 +105,18 @@ impl SessionRegistry {
             .await?;
         Ok(())
     }
-    pub async fn run_control(self: Arc<Self>, mut shutdown: watch::Receiver<bool>) {
+    pub async fn run_control(self: Arc<Self>, shutdown: watch::Receiver<bool>) {
+        self.run_control_gated(
+            shutdown,
+            crate::upgrade::UpgradeGate::new(Duration::from_secs(60)),
+        )
+        .await
+    }
+    pub async fn run_control_gated(
+        self: Arc<Self>,
+        mut shutdown: watch::Receiver<bool>,
+        gate: Arc<crate::upgrade::UpgradeGate>,
+    ) {
         let mut tick = interval(Duration::from_secs(2));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut pending = JoinSet::new();
@@ -115,17 +126,21 @@ impl SessionRegistry {
                 _=tick.tick()=>{
                     // Do not hold the heartbeat behind a potentially lengthy
                     // stop/release. The Extension processes only one request.
-                    if pending.is_empty(){
+                    if pending.is_empty() && let Ok(admission)=gate.enter(){
+                        let admission=Arc::new(admission);
                         if let Ok(ended)=self.ended_design_sessions().await {
                             for id in ended{
                                 let this=self.clone();
-                                pending.spawn(async move{this.stop(&id).await.map(|_|())});
+                                let admission=admission.clone();
+                                pending.spawn(async move{let _admission=admission;this.stop(&id).await.map(|_|())});
                             }
                         }
                         // Run idle collection outside the heartbeat loop.
                         // It uses the same stop/release path as explicit stop.
                         let this=self.clone();
+                        let gc_admission=admission.clone();
                         pending.spawn(async move{
+                            let _admission=gc_admission;
                             for (id,result) in this.collect_idle(Duration::from_secs(300)).await{
                                 if let Err(error)=result{eprintln!("Rust Session GC {id}: {error}");}
                             }
@@ -134,7 +149,7 @@ impl SessionRegistry {
                         match self.pool.control("workspace.control.poll",json!({"sessions":self.visible_sessions().await,"queue":self.queue_items().await})).await{
                             Ok(request) if request.is_object()=>{
                                 let this=self.clone();
-                                pending.spawn(async move{this.handle_control(request).await});
+                                pending.spawn(async move{let _admission=admission;this.handle_control(request).await});
                             }
                             Ok(_)=>{},
                             Err(error)=>eprintln!("Rust control poll: {error}"),

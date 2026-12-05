@@ -123,6 +123,14 @@ export async function upgradeRuntime({home=os.homedir(),source=SOURCE,nodePath=p
   if(!unlock)return {status:'already_running',upgraded:false};
   let prepared=false,prior=null,switched=false,committed=false;
   try {
+    const engineFile=path.join(home,'.config/webhelm/engine-selection.json');
+    const switchFile=path.join(home,'.config/webhelm/engine-switch.lock');
+    if(fs.existsSync(switchFile))return {status:'deferred',upgraded:false,reason:'engine_switch_in_progress'};
+    if(fs.existsSync(engineFile)){
+      const selected=JSON.parse(fs.readFileSync(engineFile,'utf8'));
+      if(selected.schema!==1||!['node','rust'].includes(selected.engine))throw Error('Invalid engine selection; refusing npm upgrade');
+      if(selected.engine==='rust')return {status:'deferred',upgraded:false,reason:'rust_runtime_requires_verified_bundle'};
+    }
     const local=JSON.parse(fs.readFileSync(path.join(source,'package.json'),'utf8')).version;
     const published=await latest();
     const target=compareVersions(published,local)>0?published:local;

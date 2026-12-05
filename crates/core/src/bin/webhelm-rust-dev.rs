@@ -1,9 +1,13 @@
 //! Explicitly isolated development daemon. No production socket, profile,
 //! queue directory, remote CDP endpoint or implicit fallback is supported.
 use serde_json::json;
+#[path = "support/config.rs"]
+mod config;
+#[path = "support/managed.rs"]
+mod managed;
 #[path = "support/runtime.rs"]
 mod runtime;
-use runtime::Runtime;
+use config::{Config, config};
 #[path = "support/live_design.rs"]
 mod live_design;
 #[path = "support/live_test.rs"]
@@ -12,9 +16,8 @@ mod live_test;
 mod supervisor;
 #[path = "support/upgrade.rs"]
 mod upgrade;
-use live_test::LiveTest;
 use std::os::unix::fs::DirBuilderExt;
-use std::{path::PathBuf, process::Stdio, sync::Arc, time::Duration};
+use std::{process::Stdio, sync::Arc, time::Duration};
 use tokio::{
     process::{Child, Command},
     signal::unix::{SignalKind, signal},
@@ -28,154 +31,6 @@ use webhelm_core::{
     services::{self, PolicyService, ServicePaths},
     session::{extension::ExtensionRpc, lease::LeasePool, registry::SessionRegistry},
 };
-
-struct Config {
-    runtime: Runtime,
-    repo: PathBuf,
-    node: PathBuf,
-    chrome: PathBuf,
-    platforms: PathBuf,
-    live: Option<LiveTest>,
-}
-fn config() -> Result<Config, String> {
-    let mut args = std::env::args_os().skip(1);
-    if args.next().as_deref() != Some(std::ffi::OsStr::new("--isolated")) {
-        return Err("Usage: webhelm-rust-dev --isolated --runtime-dir ABSOLUTE_DIR --repo-root PATH --node NODE --chrome CHROME [--platforms-root PATH] [--resume]".into());
-    }
-    let mut values = std::collections::HashMap::new();
-    let mut resume = false;
-    let mut recover = false;
-    while let Some(key) = args.next() {
-        let name = key.to_str().ok_or("Invalid argument")?;
-        if name == "--recover" {
-            if recover || resume {
-                return Err("Conflicting recovery flags".into());
-            }
-            recover = true;
-            continue;
-        }
-        if name == "--resume" {
-            if resume || recover {
-                return Err("Duplicate --resume".into());
-            }
-            resume = true;
-            continue;
-        }
-        if !matches!(
-            name,
-            "--runtime-dir"
-                | "--repo-root"
-                | "--node"
-                | "--chrome"
-                | "--platforms-root"
-                | "--live-test-port"
-                | "--live-test-pid"
-                | "--live-test-profile"
-                | "--live-test-owner-dir"
-        ) {
-            return Err(format!("Unknown argument: {name}"));
-        }
-        let value = args.next().ok_or_else(|| format!("Missing {name}"))?;
-        if values
-            .insert(name.to_owned(), PathBuf::from(value))
-            .is_some()
-        {
-            return Err(format!("Duplicate {name}"));
-        }
-    }
-    let mut take = |name: &str| values.remove(name).ok_or_else(|| format!("Missing {name}"));
-    let runtime = take("--runtime-dir")?;
-    if !runtime.is_absolute() {
-        return Err("Runtime must be an absolute directory".into());
-    }
-    let parent = runtime
-        .parent()
-        .ok_or("Missing runtime parent")?
-        .canonicalize()
-        .map_err(|e| e.to_string())?;
-    let name = runtime.file_name().ok_or("Invalid runtime name")?;
-    let runtime = parent.join(name);
-    if let Some(home) = std::env::var_os("HOME") {
-        let home = PathBuf::from(home);
-        for p in [home.join(".local/webhelm"), home.join(".config/webhelm")] {
-            let p = p.canonicalize().unwrap_or(p);
-            if runtime.starts_with(p) {
-                return Err("Production WebHelm directories are forbidden".into());
-            }
-        }
-    }
-    let repo = take("--repo-root")?
-        .canonicalize()
-        .map_err(|e| e.to_string())?;
-    let node = take("--node")?;
-    let chrome = take("--chrome")?
-        .canonicalize()
-        .map_err(|e| e.to_string())?;
-    if !repo
-        .join("runtime/action-worker/session-process.mjs")
-        .is_file()
-        || !repo.join("runtime/extension/manifest.json").is_file()
-        || !chrome.is_file()
-    {
-        return Err("Missing development worker, Extension or Chrome executable".into());
-    }
-    let live = if let Some(port) = values.remove("--live-test-port") {
-        if resume || recover {
-            return Err("Live tests must use fresh isolated state".into());
-        }
-        let port = port
-            .to_str()
-            .and_then(|s| s.parse().ok())
-            .ok_or("Invalid live port")?;
-        let pid = values
-            .remove("--live-test-pid")
-            .and_then(|p| p.to_str()?.parse().ok())
-            .ok_or("Missing live Chrome PID")?;
-        let profile = values
-            .remove("--live-test-profile")
-            .ok_or("Missing live Chrome profile")?
-            .canonicalize()
-            .map_err(|e| e.to_string())?;
-        let owner_dir = values
-            .remove("--live-test-owner-dir")
-            .ok_or("Missing owner directory")?
-            .canonicalize()
-            .map_err(|e| e.to_string())?;
-        if owner_dir == runtime || runtime.starts_with(&owner_dir) {
-            return Err("Test state must not overlap owner runtime".into());
-        }
-        Some(LiveTest {
-            port,
-            pid,
-            profile,
-            owner_dir,
-        })
-    } else {
-        None
-    };
-    if values.keys().any(|key| key.starts_with("--live-test-")) {
-        return Err("Incomplete live-test options".into());
-    }
-    let explicit = values.remove("--platforms-root");
-    let platforms = if let Some(p) = explicit {
-        let p = p.canonicalize().map_err(|e| e.to_string())?;
-        if !p.is_dir() {
-            return Err("Platform root must be a directory".into());
-        }
-        p
-    } else {
-        runtime.join("platforms")
-    };
-    let runtime = Runtime::prepare_mode(runtime, platforms.clone(), resume, recover)?;
-    Ok(Config {
-        platforms,
-        live,
-        runtime,
-        repo,
-        node,
-        chrome,
-    })
-}
 
 async fn start_chrome(config: &Config) -> Result<(Child, u16), String> {
     let profile = config.runtime.profile();
@@ -232,12 +87,14 @@ async fn run(config: Config) -> Result<(), String> {
         &config.runtime.dir.join("session-node.lock"),
     )
     .map_err(|e| e.to_string())?;
-    config.runtime.mark_running()?;
+    if config.managed.is_none() {
+        config.runtime.mark_running()?;
+    }
     let fence = match &config.live {
         Some(live) => Some(live.fence()?),
         None => None,
     };
-    let (mut chrome, port) = match &config.live {
+    let (mut chrome, port) = match config.live.as_ref().or(config.managed_browser.as_ref()) {
         Some(live) => (None, live.port),
         None => {
             let (chrome, port) = start_chrome(&config).await?;
@@ -247,12 +104,16 @@ async fn run(config: Config) -> Result<(), String> {
     let mut connection = BrowserConnection::new(port);
     let browser = connection.get().await.map_err(|e| e.to_string())?;
     let extension = Arc::new(ExtensionRpc::new(browser.clone()));
-    if config.live.is_none() {
+    if config.live.is_none() && config.managed.is_none() {
         extension
             .load(&config.repo.join("runtime/extension"))
             .await?;
     }
-    extension.wait_ready().await?;
+    if let Some(managed) = &config.managed {
+        extension.verify_version(&managed.version).await?;
+    } else {
+        extension.wait_ready().await?;
+    }
     let pool = Arc::new(LeasePool::new(browser.clone(), extension));
     if config.runtime.recovered {
         pool.recover_isolated_leases().await?;
@@ -270,13 +131,24 @@ async fn run(config: Config) -> Result<(), String> {
             .repo
             .join("runtime/action-worker/session-process.mjs"),
     ));
-    let service_root = config.runtime.dir.join("services");
+    let service_root = if config.managed.is_some() {
+        config.runtime.dir.clone()
+    } else {
+        config.runtime.dir.join("services")
+    };
+    if config.managed.is_some() {
+        config.runtime.mark_running()?;
+    }
     let service = PolicyService::start(
         ServicePaths {
             node: &config.node,
             entry: &config.repo.join("runtime/service-worker/bridge.mjs"),
             runtime: &service_root,
             platforms: &config.platforms,
+            managed: config
+                .managed
+                .as_ref()
+                .map(|m| (m.config.as_path(), m.local.as_path())),
         },
         registry.clone(),
     )
@@ -285,6 +157,9 @@ async fn run(config: Config) -> Result<(), String> {
     let (stop, rx) = watch::channel(false);
     let gate = webhelm_core::upgrade::UpgradeGate::new(Duration::from_secs(60));
     let (upgrade_stop, mut upgrade_rx) = watch::channel(false);
+    if config.managed.is_some() && std::env::var("WEBHELM_MANAGED_PREPARED").as_deref() == Ok("1") {
+        gate.hold_activation()?;
+    }
     let mut scheduler = tokio::spawn(services::scheduler(
         service.clone(),
         rx.clone(),
@@ -303,11 +178,16 @@ async fn run(config: Config) -> Result<(), String> {
     let control = if config.live.is_some() {
         tokio::spawn(live_test::heartbeat(registry.clone(), rx))
     } else {
-        tokio::spawn(registry.clone().run_control(rx))
+        tokio::spawn(registry.clone().run_control_gated(rx, gate.clone()))
+    };
+    let implementation = if config.managed.is_some() {
+        "rust-production"
+    } else {
+        "rust-development"
     };
     println!(
         "{}",
-        json!({"ready":true,"implementation":"rust-development","socket":config.runtime.dir.join("session-node.sock"),"chrome_pid":chrome.as_ref().and_then(|c|c.id()).or_else(||config.live.as_ref().map(|l|l.pid)),"borrowed_chrome":config.live.is_some(),"cdp_port":port,"generation":config.runtime.generation})
+        json!({"ready":true,"implementation":implementation,"socket":config.runtime.dir.join("session-node.sock"),"chrome_pid":chrome.as_ref().and_then(|c|c.id()).or_else(||config.live.as_ref().map(|l|l.pid)),"borrowed_chrome":config.live.is_some(),"cdp_port":port,"generation":config.runtime.generation})
     );
     let mut handlers = JoinSet::new();
     let outcome = loop {
@@ -333,6 +213,8 @@ async fn run(config: Config) -> Result<(), String> {
                     let service=service.clone();
                     let browser=browser.clone();
                     let borrowed=config.live.is_some();
+                    let managed=config.managed.clone();
+                    let release=config.repo.clone();
                     let gate=gate.clone();
                     let pool=pool.clone();
                     let upgrade_stop=upgrade_stop.clone();
@@ -344,7 +226,16 @@ async fn run(config: Config) -> Result<(), String> {
                                 let mut v=registry.handle(req).await?;
                                 v["upgrade_pending"]=json!(gate.paused());
                                 v["queue_paused"]=json!(gate.paused());
+                                if let Some(m)=&managed{
+                                    v["implementation"]=json!("rust-production");
+                                    v["release_root"]=json!(release);
+                                    v["managed_chrome"]=m.chrome.clone();
+                                    v["chrome_guard"]=m.health(&browser,&pool).await.unwrap_or_else(|error|json!({"status":"degraded","error":error}));
+                                }
                                 return Ok(v);
+                            }
+                            if req["op"]=="guard-check"&&let Some(m)=&managed{
+                                return Ok(json!({"ok":true,"chrome_guard":m.health(&browser,&pool).await?}));
                             }
                             if borrowed && req["op"]=="live-test-design-probe"{
                                 live_design::probe(&browser,&registry,req).await
@@ -420,8 +311,11 @@ async fn run(config: Config) -> Result<(), String> {
     queue_result?;
     service_result?;
     outcome?;
+    if config.managed.is_some() {
+        config.runtime.mark_managed_clean()?;
+    }
     drop(endpoint);
-    if config.live.is_none() {
+    if config.managed.is_none() && config.live.is_none() {
         config.runtime.mark_clean()?;
     }
     Ok(())

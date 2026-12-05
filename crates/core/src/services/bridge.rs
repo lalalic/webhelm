@@ -52,15 +52,26 @@ impl PolicyService {
         paths: ServicePaths<'_>,
         registry: Arc<SessionRegistry>,
     ) -> Result<Arc<Self>, String> {
-        let mut child = Command::new(paths.node)
-            .arg(paths.entry)
-            .env_remove("WEBHELM_PACKS_HOME")
-            .env("WEBHELM_ACTIONS_HOME", paths.runtime.join("local"))
-            .env("WEBHELM_SERVICE_ISOLATED", "1")
+        let mut cmd = Command::new(paths.node);
+        cmd.arg(paths.entry)
             .env("WEBHELM_SERVICE_ROOT", paths.runtime)
-            .env("WEBHELM_CONFIG_ROOT", paths.runtime.join("config"))
-            .env("WEBHELM_LOCAL_ROOT", paths.runtime.join("local"))
-            .env("WEBHELM_PLATFORM_DIR", paths.platforms)
+            .env("WEBHELM_PLATFORM_DIR", paths.platforms);
+        if let Some((config, local)) = paths.managed {
+            cmd.env_remove("WEBHELM_SERVICE_ISOLATED")
+                .env("WEBHELM_SERVICE_MANAGED", "1")
+                .env("WEBHELM_CONFIG_ROOT", config)
+                .env("WEBHELM_LOCAL_ROOT", local)
+                .env("WEBHELM_ACTIONS_HOME", local)
+                .env("WEBHELM_PACKS_HOME", local.join("registry-packs"));
+        } else {
+            cmd.env_remove("WEBHELM_SERVICE_MANAGED")
+                .env_remove("WEBHELM_PACKS_HOME")
+                .env("WEBHELM_ACTIONS_HOME", paths.runtime.join("local"))
+                .env("WEBHELM_SERVICE_ISOLATED", "1")
+                .env("WEBHELM_CONFIG_ROOT", paths.runtime.join("config"))
+                .env("WEBHELM_LOCAL_ROOT", paths.runtime.join("local"));
+        }
+        let mut child = cmd
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())

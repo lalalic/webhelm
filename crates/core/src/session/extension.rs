@@ -60,6 +60,27 @@ impl ExtensionRpc {
             sleep(Duration::from_millis(150)).await;
         }
     }
+    pub async fn verify_version(&self, expected: &str) -> Result<(), String> {
+        self.wait_ready().await?;
+        let cache = self.cached.lock().await;
+        let (_, id) = cache.as_ref().ok_or("Missing Extension attachment")?;
+        let r = self
+            .browser
+            .send(
+                "Runtime.evaluate",
+                json!({"expression":"chrome.runtime.getManifest().version","returnByValue":true}),
+                Some(id),
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        if r["result"]["value"] != expected {
+            return Err(format!(
+                "Chrome Extension version mismatch: {:?}, expected {expected}",
+                r["result"]["value"]
+            ));
+        }
+        Ok(())
+    }
     async fn targets(&self) -> Result<Vec<Value>, String> {
         let result = self
             .browser

@@ -96,6 +96,7 @@ pub struct ServicePaths<'a> {
     pub entry: &'a Path,
     pub runtime: &'a Path,
     pub platforms: &'a Path,
+    pub managed: Option<(&'a Path, &'a Path)>,
 }
 
 pub async fn keepalive(

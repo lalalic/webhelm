@@ -3,7 +3,7 @@ import {decodeValue} from '../protocol/worker-wire.mjs';
 import {randomUUID} from 'node:crypto';
 import {PlatformQueueRegistry} from '../queue-registry.mjs';
 import {resolveAction,resolveAutomaticAction,validateConfig} from '../platforms.mjs';
-import {LocalCredits,actionSucceeded} from '../local-credits.mjs';
+import {LocalCredits,actionSucceeded,CREDIT_DB} from '../local-credits.mjs';
 import {join} from 'node:path';
 import {startLocalFileServer} from '../local-file-server.mjs';
 import {createSiteKeepaliveScheduler,heartbeatPageTitle} from '../site-keepalive.mjs';
@@ -25,8 +25,10 @@ function core(op,args={}){
  });
 }
 const root=process.env.WEBHELM_SERVICE_ROOT,platforms=process.env.WEBHELM_PLATFORM_DIR;
-if(!root||!platforms||process.env.WEBHELM_SERVICE_ISOLATED!=='1')throw Error('Isolated service paths required');
-const wallet=new LocalCredits(join(root,'credits.sqlite3'));
+const isolated=process.env.WEBHELM_SERVICE_ISOLATED==='1',managed=process.env.WEBHELM_SERVICE_MANAGED==='1';
+if(!root||!platforms||isolated===managed)throw Error('Explicit service mode required');
+if(managed&&root!==join(process.env.WEBHELM_CONFIG_ROOT,'runtime'))throw Error('Managed runtime root mismatch');
+const wallet=new LocalCredits(managed?CREDIT_DB:join(root,'credits.sqlite3'));
 const gates=new Map();
 const localFiles=new Map();
 async function serialSession(id,fn){
