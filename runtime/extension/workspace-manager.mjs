@@ -438,6 +438,8 @@ export class WorkspaceManager extends WorkspaceAdoption {
     if (method === "workspace.configure") return await this.configure(args.name, {showInMenu:args.showInMenu, blockRuntimeRestart:args.blockRuntimeRestart});
     if (method === "workspace.ensure") return await this.ensure(args.name, args.poolSize);
     if (method === "workspace.status") return await this.status(args.name);
+    if (method === "workspace.idle.status") return {origin:this.persistentIdleOrigin,dynamic:true};
+    if (method === "workspace.idle.configure") return this.configureIdleOrigin(args.origin);
     if (method === "workspace.list") return await this.list();
     if (method === "workspace.migrateDefault") return await this.migrateDefaultWorkspace(Number(args.activeLegacySessions || 0));
     if (method === "workspace.acquire") return await this.acquire(args.name, args.url, args.excludedTabIds || []);

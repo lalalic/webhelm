@@ -46,7 +46,7 @@ export async function updateInstalledExtension(endpoint,{dir=EXTENSION_HOME,vers
   let receipt,changed=false,attempted=false,retainBackup=false;
   try{
     fs.cpSync(dir,path.join(backup,'extension'),{recursive:true});
-    if(old!==version&&version==='3.0.14')receipt=await migrate(endpoint);
+    if(old!==version||!fs.readFileSync(path.join(dir,'workspace-state.mjs'),'utf8').includes('configureIdleOrigin('))receipt=await migrate(endpoint);
     const staged=stage(dir);changed=staged.updated===true;
     if(!changed&&old===version)return {status:'current',version,updated:false};
     attempted=true;

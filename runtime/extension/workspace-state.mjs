@@ -1,3 +1,4 @@
+import {validIdleOrigin} from "./idle-bridge.mjs";
 const STORAGE_KEY = "browserWorkspaceManager.v1";
 export const PERSISTENT_IDLE_ORIGIN = "http://127.0.0.1:19481";
 export const PERSISTENT_IDLE_KEY = "webhelm.idle-origin.v1";
@@ -59,8 +60,17 @@ export class WorkspaceState {
 
   async loadPersistentIdleOrigin() {
     const saved = (await this.chrome.storage.local.get(PERSISTENT_IDLE_KEY))[PERSISTENT_IDLE_KEY];
-    this.persistentIdleOrigin = saved === PERSISTENT_IDLE_ORIGIN ? saved : null;
+    this.persistentIdleOrigin = validIdleOrigin(saved) ? saved : null;
     return this.persistentIdleOrigin;
+  }
+
+  async configureIdleOrigin(origin) {
+    if(!validIdleOrigin(origin))throw Error("Invalid Idle origin");
+    const saved=await this.loadPersistentIdleOrigin();
+    if(saved&&saved!==origin)throw Error("Idle origin changed; explicit migration required");
+    if(!saved)await this.chrome.storage.local.set({[PERSISTENT_IDLE_KEY]:origin});
+    this.persistentIdleOrigin=origin;
+    return {origin,dynamic:true};
   }
 
   setOwnershipProvider(provider) {

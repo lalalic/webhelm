@@ -148,6 +148,10 @@ try{
  await wait(()=>request('workspace-create',{name:'Resident',pool_size:1,block_runtime_restart:false}),'resident workspace');
  const s=await request('start',{workspace:'Resident',url});
  await wait(async()=>{const r=await request('exec',{session_id:s.session_id,code:'await title()'});return r.value==='Node handoff fixture'},'fixture title');
+ const idlePort=JSON.parse(fs.readFileSync(path.join(cfg,'settings.json'),'utf8')).idlePort;
+ assert.ok(Number.isInteger(idlePort));
+ const idleOrigin='http://127.0.0.1:'+idlePort;
+ assert.equal(await (await fetch(idleOrigin+'/health')).text(),'webhelm-idle-v1');
  const before=await evaluate(sid,'chrome.tabs.query({}).then(t=>t.map(x=>({id:x.id,url:x.url,groupId:x.groupId,active:x.active})).sort((a,b)=>a.id-b.id))');
  const target=before.find(t=>t.url===url+'/');
  assert.ok(target,'resident tab exists');
@@ -160,6 +164,8 @@ try{
   assert.equal(upgrade.status,'upgraded',JSON.stringify(upgrade));assert.equal(upgrade.to,nextVersion);
   assert.equal(next.release_root,fs.realpathSync(currentRuntimePath(home)));
   assert.notEqual(next.pid,ping.pid);ping=next;
+  assert.equal(JSON.parse(fs.readFileSync(path.join(cfg,'settings.json'),'utf8')).idlePort,idlePort);
+  assert.equal(await (await fetch(idleOrigin+'/health')).text(),'webhelm-idle-v1');
   assert.equal(await evaluate(sid,'chrome.runtime.getManifest().version'),version,'Runtime upgrade must not reload Extension');
   const list=await request('list');assert.equal(list.session_count,1);assert.equal(list.sessions[0].session_id,s.session_id);assert.equal(list.sessions[0].target_id,s.target_id);
   assert.equal((await request('exec',{session_id:s.session_id,code:'await js("document.querySelector(\'#v\').value")'})).value,'preserved');
@@ -203,6 +209,9 @@ try{
  assert.equal((await request('list')).sessions[0].session_id,s.session_id);
  console.log('PASS: real browser HealAgent CLI recovery, verify and Extension human resume on same Session');
  await request('stop',{session_id:s.session_id});
+ const idleTabs=await evaluate(sid,'chrome.tabs.query({}).then(t=>t.map(x=>x.url))');
+ assert.ok(idleTabs.some(url=>url.startsWith(idleOrigin+'/helm.html?')));
+ console.log('PASS: persisted Idle port '+idlePort+' remains stable through upgrades, reload and Session release');
  console.log('PASS: real disposable Chrome retained original Session and Tab through two Node daemon handoffs');
 }catch(error){
  console.error(error);console.error(fs.readFileSync(path.join(root,'daemon.log'),'utf8').slice(-5000));process.exitCode=1;

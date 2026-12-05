@@ -9,7 +9,7 @@ function fixture(){
  const tab={id:81,groupId:12,url,active:false};
  const chrome={
   runtime:{getURL:p=>'chrome-extension://kkkpgmhpoeceojalkpfdidffdfnlgdog/'+p},
-  storage:{local:{get:async key=>({[key]:state[key]})}},
+  storage:{local:{get:async key=>({[key]:state[key]}),set:async value=>Object.assign(state,value)}},
   tabs:{get:async id=>{if(id!==81)throw Error('Missing Tab');return tab}},
   tabGroups:{get:async id=>{if(id!==12)throw Error('Missing Group');return {id:12,title:'WebHelm'}}},
  };
@@ -55,4 +55,16 @@ test('Idle remote proxy rejects unknown paths and unsafe inputs',async()=>{
  await assert.rejects(remoteIdleResource({args:{path:'https://example.com/secret'}}),/Unsupported/);
  await assert.rejects(remoteIdleResource({args:{path:'/api/v3/apps/webhelm/ads/remove'}}),/Unsupported/);
  await assert.rejects(remoteIdleResource({args:{path:'/api/v2/slot',token:'private'}}),/Unsupported/);
+});
+
+test('dynamic origin is profile-specific, immutable, and external messages enforce exact port',async()=>{
+ const {chrome,manager,state,tab}=fixture();
+ delete state[PERSISTENT_IDLE_KEY];
+ const origin='http://127.0.0.1:32015';
+ assert.deepEqual(await manager.configureIdleOrigin(origin),{origin,dynamic:true});
+ assert.equal(manager.idleUrl('WebHelm'),origin+'/helm.html?workspace=WebHelm&role=idle');
+ tab.url=manager.idleUrl('WebHelm');
+ assert.equal((await authorizeIdleSender(chrome,manager,{url:tab.url,tab:{id:81}})).workspace,'WebHelm');
+ await assert.rejects(manager.configureIdleOrigin('http://127.0.0.1:32016'),/changed/);
+ await assert.rejects(authorizeIdleSender(chrome,manager,{url:tab.url.replace('32015','32016'),tab:{id:81}}));
 });

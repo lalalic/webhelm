@@ -34,7 +34,7 @@ webhelm extension upgrade
 The existing Runtime remains running. The command stages its bundled
 Extension and reloads the MV3 worker directly with `chrome.runtime.reload()`.
 A one-time 3.0.14 migration moves verified, non-active legacy Idle Tabs to
-the stable loopback origin. Subsequent reloads do not park or navigate Tabs.
+the stable loopback origin configured by `idlePort` in `settings.json`. Legacy Profiles retain 19481; new Profiles allocate a port once. Subsequent reloads do not park or navigate Tabs.
 Other Extension-origin pages may still close during Chrome reload.
 Do not use a shared source checkout as a production Extension directory.
 

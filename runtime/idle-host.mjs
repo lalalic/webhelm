@@ -2,9 +2,12 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {CONFIG_ROOT} from './config-paths.mjs';
+import {selectIdlePort,rememberIdlePort,idleOrigin,IDLE_STATUS_EXPRESSION,configureIdleExpression} from './idle-config.mjs';
+import {connect} from './extension-direct-update.mjs';
 const routes=new Set(['helm.html','workspace.html','workspace-page.mjs','i18n.mjs','idle-commerce.mjs','idle-bridge.mjs','commerce-config.mjs','ad-creative.mjs','ad-placeholder.svg','ad-placeholder-zh.svg','_locales/en/messages.json','_locales/zh_CN/messages.json']);
 const mime={'.html':'text/html; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.svg':'image/svg+xml','.json':'application/json; charset=utf-8'};
-export async function startIdleHost(root=fileURLToPath(new URL('./extension/',import.meta.url)),{port=19481}={}){
+export async function startIdleHost(root=fileURLToPath(new URL('./extension/',import.meta.url)),{port=0}={}){
   const server=http.createServer({maxHeaderSize:4096,requestTimeout:3000,headersTimeout:3000},async(req,res)=>{
     const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Cross-Origin-Resource-Policy':'same-origin','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://webhelm-commerce-v2-staging.lalalic-48f.workers.dev; img-src 'self' https: blob: data:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",Connection:'close'};
     const reply=(code,body,type='text/plain; charset=utf-8')=>{res.writeHead(code,{...headers,'Content-Type':type,'Content-Length':Buffer.byteLength(body)});res.end(req.method==='HEAD'?undefined:body);};
@@ -18,4 +21,23 @@ export async function startIdleHost(root=fileURLToPath(new URL('./extension/',im
   });
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',resolve);});
   return server;
+}
+
+export async function configureIdleHost(endpoint,{config=CONFIG_ROOT,existing=null,open=connect,listen=startIdleHost}={}){
+  const c=await open(endpoint);
+  let server=existing;
+  try{
+    const state=await c.evaluate(IDLE_STATUS_EXPRESSION);
+    const port=selectIdlePort(config,state);
+    if(server&&server.address().port!==port)throw Error('Running Idle host differs from configuration');
+    if(!server)server=await listen(undefined,{port});
+    const actual=server.address().port;
+    rememberIdlePort(config,actual);
+    if(state.dynamic&&state.origin===null){
+      const origin=idleOrigin(actual),result=await c.evaluate(configureIdleExpression(origin));
+      if(!result?.ok||result.result?.origin!==origin)throw Error('Idle origin configuration failed');
+    }
+    return server;
+  }catch(error){if(server&&!existing)await new Promise(r=>server.close(r));throw error;}
+  finally{c.close();}
 }

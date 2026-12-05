@@ -1,3 +1,4 @@
+import {validIdleOrigin} from './extension/idle-bridge.mjs';
 // A Session is live only while its owner performs operations or renews its heartbeat.
 export const SESSION_IDLE_MS = 5 * 60 * 1000;
 
@@ -31,7 +32,7 @@ export function staleSession(session, now = Date.now(), ttl = SESSION_IDLE_MS) {
 
 export function idleUrlFromIdentity(identityUrl) {
   const url = new URL(identityUrl);
-  if (url.protocol !== 'chrome-extension:' || !['/workspace.html', '/helm.html'].includes(url.pathname)) {
+  if ((url.protocol !== 'chrome-extension:' && !validIdleOrigin(url.origin)) || !['/workspace.html', '/helm.html'].includes(url.pathname)) {
     throw new Error('invalid extension identity URL');
   }
   const workspace = url.searchParams.get('workspace');
@@ -45,7 +46,7 @@ export function idleUrlFromIdentity(identityUrl) {
 export function sameIdleUrl(actual, expected) {
   try {
     const url = new URL(actual), idle = new URL(expected);
-    return url.protocol === 'chrome-extension:' && url.href === idle.href;
+    return (url.protocol === 'chrome-extension:' || validIdleOrigin(url.origin)) && url.href === idle.href;
   } catch { return false; }
 }
 

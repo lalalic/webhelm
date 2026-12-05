@@ -122,7 +122,7 @@ globalThis.browserWorkspaceManagerRpc = async (request) => {
 // not gain management rights through chrome.runtime.sendMessage().
 const APPLICATION_ONLY_METHODS = new Set([
   "workspace.create", "workspace.resize", "workspace.configure", "workspace.delete",
-  "workspace.ensure", "workspace.migrateDefault",
+  "workspace.ensure", "workspace.migrateDefault", "workspace.idle.status", "workspace.idle.configure",
   "workspace.acquire", "workspace.acquireIdentity",
   "workspace.release", "workspace.releaseAll",
 ]);

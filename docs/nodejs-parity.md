@@ -47,9 +47,8 @@ Do not deploy this branch as a drop-in 3.0.14 replacement before equivalent prod
   pipe transport is implemented; native Windows CI execution, full Chrome
   discovery, installation and background services remain unverified.
 - Current Rust 3.0.14 bundle integrity verified; cross-engine selection
-  now checks prepared activation and rolls back control pointers. Full live
-  engine-switch acceptance remains blocked on Neo Master by the production
-  Runtime owning the fixed Idle port 19481. Current
+  now checks prepared activation and rolls back control pointers. Fixed Idle-port conflict resolved with shared settings.json; full live
+  engine-switch acceptance remains pending. Current
   authenticated browser Actions, native Design Mode, and full production no-focus
   cross-version hot-swap/Extension reload are not yet certified. Do not deploy without
   completing these checks.

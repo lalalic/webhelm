@@ -7,7 +7,7 @@ import {restartPlan,writeHandoff,readHandoff,restoreStartupHandoff} from './core
 import {verifyPreparedChrome} from './core/control/prepared-chrome.mjs';
 import {connectInstalledExtension,updateInstalledExtension} from './core/control/extension-release.mjs';
 import {acquireMaintenanceLock} from './maintenance-lock.mjs';
-import {startIdleHost} from './idle-host.mjs';
+import {configureIdleHost} from './idle-host.mjs';
 import {workspaceOperation} from './core/control/workspace-operation.mjs';
 import {createSessionManager} from './core/session/manager.mjs';
 import {createUserActions,userActionView} from './core/session/user-action.mjs';
@@ -153,7 +153,9 @@ async function connectBrowser() {
       }
     });
     await browser.send('Target.setDiscoverTargets',{discover:true});
-    try{await connectInstalledExtension(browser,managedChrome,{skip:process.env.WEBHELM_NO_PROFILE_EXTENSION_PROBE==='1'});}
+    try{await connectInstalledExtension(browser,managedChrome,{skip:process.env.WEBHELM_NO_PROFILE_EXTENSION_PROBE==='1'});
+      if(process.env.WEBHELM_NO_PROFILE_EXTENSION_PROBE!=='1')idleHost=await configureIdleHost(endpoint,{existing:idleHost});
+    }
     catch(error){browserWs=null;browser.ws?.close();throw error;}
     if(!reconnecting){
       reconnecting=true;
@@ -474,7 +476,6 @@ function syncInstallationStats(){
 }
 
 async function main(){fs.mkdirSync(RUNTIME,{recursive:true,mode:0o700});let lockfd;try{lockfd=fs.openSync(LOCK,'wx',0o600);fs.writeFileSync(lockfd,String(process.pid))}catch{throw Error(`Node pilot lock exists: ${LOCK}`)}if(isFileSocket()&&fs.existsSync(SOCKET)){try{const c=net.createConnection(SOCKET);await new Promise((res,rej)=>{c.once('connect',res);c.once('error',rej)});c.destroy();fs.closeSync(lockfd);fs.unlinkSync(LOCK);throw Error(`Node daemon socket already active: ${SOCKET}`)}catch(e){if(e.message.includes('already active'))throw e;fs.unlinkSync(SOCKET)}}startupHandoff=readHandoff(RUNTIME);
-  if(!process.env.WEBHELM_CDP_URL)idleHost=await startIdleHost();
   if(startupHandoff){await restoreStartupHandoff({receipt:startupHandoff,sessions,connectBrowser,extensionCall,attach,makeExtendedHelpers,Mutex,visibleSessions,runtime:RUNTIME});startupHandoff=null;}
   socket=net.createServer(serve);await new Promise((res,rej)=>socket.listen({path:SOCKET,readableAll:false,writableAll:false},res).once('error',rej));if(isFileSocket())fs.chmodSync(SOCKET,0o600);connectBrowser().catch(()=>{});managedChromeGuard.start();await getQueueRegistry();
   const officialUpdater=createOfficialActionsUpdater({

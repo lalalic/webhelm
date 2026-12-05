@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
+import {readIdlePort,idleOrigin,LEGACY_IDLE_PORT} from '../../idle-config.mjs';
 
 export function restartPlan(sessions,workspaces,designIds=[]){
   if(!Array.isArray(workspaces)||!Array.isArray(designIds))throw Error('Unknown Workspace or Design ownership');
@@ -38,7 +39,7 @@ export function writeHandoff(runtime,records,chrome){
     fs.linkSync(temp,file);
   }finally{fs.rmSync(temp,{force:true});}
 }
-export function readHandoff(runtime){
+export function readHandoff(runtime,configRoot){
   const file=handoffPath(runtime);
   if(!fs.existsSync(file))return null;
   const st=fs.lstatSync(file);
@@ -51,7 +52,7 @@ export function readHandoff(runtime){
       typeof r.target_id!=='string'||!r.target_id||!Number.isInteger(r.tab_id)||r.tab_id<=0||
       typeof r.idle_url!=='string'||ids.has(r.session_id)||tabs.has(r.tab_id)||targets.has(r.target_id))throw Error('Invalid or repeated handoff ownership');
     const u=new URL(r.idle_url);
-    if(!['chrome-extension://kkkpgmhpoeceojalkpfdidffdfnlgdog','http://127.0.0.1:19481'].includes(u.origin)&&!(u.protocol==='chrome-extension:'&&u.host==='kkkpgmhpoeceojalkpfdidffdfnlgdog'))throw Error('Invalid handoff Idle origin');
+    if(u.origin!==idleOrigin(readIdlePort(configRoot)??LEGACY_IDLE_PORT)&&!(u.protocol==='chrome-extension:'&&u.host==='kkkpgmhpoeceojalkpfdidffdfnlgdog'))throw Error('Invalid handoff Idle origin');
     if(u.pathname!=='/helm.html'||u.searchParams.get('role')!=='idle'||u.searchParams.get('workspace')!==r.workspace)throw Error('Invalid handoff Idle identity');
     ids.add(r.session_id);tabs.add(r.tab_id);targets.add(r.target_id);
   }

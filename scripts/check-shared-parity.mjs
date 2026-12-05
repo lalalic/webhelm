@@ -6,7 +6,7 @@ const paths=[
   'runtime/extension-direct-update.mjs','runtime/idle-migration.mjs','runtime/device-node.mjs','runtime/release-integrity.mjs',
   'runtime/action-output.mjs','runtime/platforms.mjs','runtime/actions-repo.mjs',
   'runtime/public-packs.mjs','runtime/registry-packs.mjs','runtime/user-helpers.mjs',
-  'runtime/webhelm-settings.mjs','docs/action-contract.md',
+  'runtime/webhelm-settings.mjs','runtime/idle-config.mjs','docs/action-contract.md',
 ];
 const check=spawnSync('git',['diff','--exit-code',ref,'--',...paths],{stdio:'inherit'});
 if(check.error)throw check.error;
