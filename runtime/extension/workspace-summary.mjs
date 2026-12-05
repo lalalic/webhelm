@@ -1,12 +1,12 @@
 // A managed idle/lease marker or an Extension management page is not a
 // user-facing browser Session. Keep the daemon-owned Session record unchanged;
 // this filters only the toolbar's presentation.
-export function showSessionTab(url, extensionUrl) {
+export function showSessionTab(url, extensionUrl, idleOrigin=null) {
   try {
     const page = new URL(url);
     if (page.protocol === 'about:' && page.pathname === 'blank') return false;
     const ownOrigin = extensionUrl ? new URL(extensionUrl).origin : null;
-    const httpIdle=page.origin === 'http://127.0.0.1:19481';
+    const httpIdle=page.origin === idleOrigin;
     if ((httpIdle || ownOrigin && page.origin === ownOrigin) &&
         ['/helm.html', '/workspace.html', '/popup.html'].includes(page.pathname)) return false;
     return true;

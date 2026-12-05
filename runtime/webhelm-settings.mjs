@@ -1,13 +1,17 @@
 // Local runtime preferences. Only trusted local configuration selects providers.
 import {healagentCommand} from "./action-output.mjs";
-import {readFileSync,writeFileSync,renameSync,rmSync} from 'node:fs';
+import {readFileSync,writeFileSync,renameSync,rmSync,mkdirSync,openSync,closeSync,lstatSync} from 'node:fs';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
-function rawSettings(root){
+export function rawSettings(root){
   try{
-    const settings=JSON.parse(readFileSync(join(root,'settings.json'),'utf8'));
-    return settings&&typeof settings==='object'&&!Array.isArray(settings)?settings:{};
-  }catch(e){if(e.code==='ENOENT'||e instanceof SyntaxError)return {};throw e}
+    const file=join(root,'settings.json');
+    const stat=lstatSync(file);
+    if(!stat.isFile()||stat.size>65536)throw Error('Invalid settings.json');
+    const settings=JSON.parse(readFileSync(file,'utf8'));
+    if(!settings||typeof settings!=='object'||Array.isArray(settings))throw Error('Invalid settings.json');
+    return settings;
+  }catch(e){if(e.code==='ENOENT')return {};throw e}
 }
 export function readSettings(root){const raw=rawSettings(root);return {helpImproveActions:raw.helpImproveActions===true,healagent:healagentCommand(raw.healagent)}}
 export function writeSettings(root,enabled){
@@ -18,13 +22,16 @@ export function writeHealagent(root,argv){
   if(argv!==null&&!Array.isArray(argv))throw Error("Expected HealAgent JSON argv array or null");
   return patchSettings(root,{healagent:healagentCommand(argv)});
 }
-function patchSettings(root,patch){
+export function patchSettings(root,patch){
   const path=join(root,'settings.json'),temp=join(root,'.settings-'+randomUUID()+'.tmp');
-  const settings={...rawSettings(root),...patch};
+  mkdirSync(root,{recursive:true,mode:0o700});
+  const lock=join(root,'settings.lock'),fd=openSync(lock,'wx',0o600);
   try{
+    const current=rawSettings(root);
+    const settings={...current,...(typeof patch==='function'?patch(current):patch)};
     writeFileSync(temp,JSON.stringify(settings,null,2)+'\n',{mode:0o600,flag:'wx'});
     renameSync(temp,path);
-  }finally{rmSync(temp,{force:true})}
+  }finally{try{rmSync(temp,{force:true})}finally{closeSync(fd);rmSync(lock,{force:true})}}
   return readSettings(root);
 }
 

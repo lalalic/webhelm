@@ -24,7 +24,7 @@ export function createControlRpc({control, manager, design=null, summarizeWorksp
               return {...session, tab_title: tab.title || 'Untitled tab', tab_url:tab.url || '', designActive:design?.hasSession(session.session_id) || false};
             } catch { return {...session, tabId:null}; }
           }))).filter(session => !validTabId(session.tabId) ||
-            session.user_action || showSessionTab(session.tab_url, chromeApi.runtime?.getURL?.('helm.html'))),
+            session.user_action || showSessionTab(session.tab_url, chromeApi.runtime?.getURL?.('helm.html'), manager.persistentIdleOrigin)),
         })));
         const activeChat = await activeChatThread(chromeApi).catch(()=>null);
         // Backfill legacy registrations even if a matching tab was already

@@ -123,7 +123,6 @@ async fn run(mut config: Config) -> Result<(), String> {
     };
     let mut connection = BrowserConnection::new(port);
     let browser = connection.get().await.map_err(|e| e.to_string())?;
-    let _idle_host = idle_host::managed(&config.repo, config.managed.is_some()).await?;
     let extension = Arc::new(ExtensionRpc::new(browser.clone()));
     if config.live.is_none() && config.managed.is_none() {
         extension
@@ -158,6 +157,7 @@ async fn run(mut config: Config) -> Result<(), String> {
     } else {
         extension.wait_ready().await?;
     }
+    let _idle_host = idle_host::managed(&config, &extension).await?;
     let pool = Arc::new(LeasePool::new(browser.clone(), extension));
     let pending_handoff =
         config.managed.is_some() && config.runtime.dir.join("session-handoff.json").exists();

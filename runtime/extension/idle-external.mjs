@@ -1,12 +1,12 @@
 // Strictly scoped interface for persistent HTTP Idle pages.
 // All Chrome management APIs remain inaccessible to ordinary websites.
-import {PERSISTENT_IDLE_ORIGIN} from "./workspace-state.mjs";
+import {validIdleOrigin} from "./idle-bridge.mjs";
 import {api,ads,publicStats} from "./commerce-config.mjs";
 
 export async function authorizeIdleSender(chromeApi,manager,sender) {
   const url = sender?.url || "";
   const parsed = new URL(url);
-  if (parsed.origin !== PERSISTENT_IDLE_ORIGIN || parsed.pathname !== "/helm.html" ||
+  if (!validIdleOrigin(manager.persistentIdleOrigin) || parsed.origin !== manager.persistentIdleOrigin || parsed.pathname !== "/helm.html" ||
       parsed.searchParams.get("role") !== "idle" || !parsed.searchParams.get("workspace") ||
       !Number.isInteger(sender.tab?.id)) throw Error("Only a managed HTTP Idle Tab may request data");
   const tab = await chromeApi.tabs.get(sender.tab.id);

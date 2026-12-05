@@ -1,15 +1,10 @@
 //! Stable loopback origin for persistent Chrome Workspace Idle/Lease pages.
 //! Serves a strict read-only allowlist; no cookies, writes or browser controls.
-use std::{
-    net::SocketAddr,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
 };
-pub const PORT: u16 = 19481;
-pub const ORIGIN: &str = "http://127.0.0.1:19481";
 const MAX_REQUEST: usize = 4096;
 fn content(route: &str) -> Option<(&str, &'static str)> {
     let mime = if route.ends_with(".html") {
@@ -39,7 +34,7 @@ fn content(route: &str) -> Option<(&str, &'static str)> {
         _ => None,
     }
 }
-async fn respond(mut stream: TcpStream, root: &Path) -> Result<(), String> {
+async fn respond(mut stream: TcpStream, root: &Path, port: u16) -> Result<(), String> {
     let mut req = [0u8; MAX_REQUEST];
     let mut used = 0;
     while used < MAX_REQUEST {
@@ -65,7 +60,7 @@ async fn respond(mut stream: TcpStream, root: &Path) -> Result<(), String> {
     let path = fields.next().unwrap_or("").split('?').next().unwrap_or("");
     let host = request
         .lines()
-        .any(|line| line.eq_ignore_ascii_case(&format!("Host: 127.0.0.1:{PORT}")));
+        .any(|line| line.eq_ignore_ascii_case(&format!("Host: 127.0.0.1:{port}")));
     let permitted = matches!(method, "GET" | "HEAD") && host;
     let (status, mime, body) = if permitted {
         if path == "/health" {
@@ -98,38 +93,119 @@ async fn respond(mut stream: TcpStream, root: &Path) -> Result<(), String> {
     }
     Ok(())
 }
-pub async fn start(repo: &Path) -> Result<tokio::task::JoinHandle<()>, String> {
+async fn start(repo: &Path, port: u16) -> Result<(u16, tokio::task::JoinHandle<()>), String> {
     let root = repo.join("runtime/extension");
     if !root.join("helm.html").is_file() {
         return Err("Missing Idle HTML in Runtime release".into());
     }
-    let addr: SocketAddr = ORIGIN
-        .trim_start_matches("http://")
-        .parse()
-        .map_err(|e: std::net::AddrParseError| e.to_string())?;
-    let listener = TcpListener::bind(addr)
+    let listener = TcpListener::bind(("127.0.0.1", port))
         .await
-        .map_err(|e| format!("Idle host bind {addr}: {e}"))?;
-    Ok(tokio::spawn(async move {
-        loop {
-            match listener.accept().await {
-                Ok((stream, _)) => {
-                    let root: PathBuf = root.clone();
-                    tokio::spawn(async move {
-                        let _ = respond(stream, &root).await;
-                    });
-                }
-                Err(e) => {
-                    eprintln!("Idle host accept: {e}");
-                    break;
+        .map_err(|e| format!("Idle host bind 127.0.0.1:{port}: {e}"))?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    Ok((
+        port,
+        tokio::spawn(async move {
+            loop {
+                match listener.accept().await {
+                    Ok((stream, _)) => {
+                        let root: PathBuf = root.clone();
+                        tokio::spawn(async move {
+                            let _ = respond(stream, &root, port).await;
+                        });
+                    }
+                    Err(e) => {
+                        eprintln!("Idle host accept: {e}");
+                        break;
+                    }
                 }
             }
-        }
-    }))
+        }),
+    ))
 }
+
+async fn setting(
+    node: &Path,
+    repo: &Path,
+    config: &Path,
+    operation: &str,
+    value: &str,
+) -> Result<u16, String> {
+    let output = tokio::process::Command::new(node)
+        .arg(repo.join("runtime/idle-config.mjs"))
+        .arg(operation)
+        .arg(config)
+        .arg(value)
+        .output()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        return Err(format!(
+            "Idle configuration: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .parse::<u16>()
+        .map_err(|e| e.to_string())
+}
+
+async fn configured_host(
+    repo: &Path,
+    node: &Path,
+    config: &Path,
+    extension: &webhelm_core::session::extension::ExtensionRpc,
+) -> Result<tokio::task::JoinHandle<()>, String> {
+    let state = extension.upgrade_eval("(async()=>{const r=await globalThis.browserWorkspaceManagerRpc({method:'workspace.idle.status',args:{}});if(r?.ok&&r.result?.dynamic===true)return r.result;const d=await chrome.storage.local.get('webhelm.idle-origin.v1');return {dynamic:false,origin:d['webhelm.idle-origin.v1']??null};})()").await?;
+    let requested = setting(node, repo, config, "select", &state.to_string()).await?;
+    let (port, task) = start(repo, requested).await?;
+    let result = async {
+        if setting(node, repo, config, "remember", &port.to_string()).await? != port {
+            return Err("Idle port persistence mismatch".into());
+        }
+        if state["dynamic"] == true && state["origin"].is_null() {
+            let expression = format!("globalThis.browserWorkspaceManagerRpc({{method:'workspace.idle.configure',args:{{origin:'http://127.0.0.1:{port}'}}}})");
+            let result = extension.upgrade_eval(&expression).await?;
+            if result["ok"] != true || result["result"]["origin"] != format!("http://127.0.0.1:{port}") {
+                return Err("Idle origin configuration failed".into());
+            }
+        }
+        Ok(())
+    }.await;
+    if let Err(error) = result {
+        task.abort();
+        return Err(error);
+    }
+    Ok(task)
+}
+pub(super) async fn managed(
+    config: &super::config::Config,
+    extension: &webhelm_core::session::extension::ExtensionRpc,
+) -> Result<Option<tokio::task::JoinHandle<()>>, String> {
+    match &config.managed {
+        Some(m) => Ok(Some(
+            configured_host(&config.repo, &config.node, &m.config, extension).await?,
+        )),
+        None => Ok(None),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::content;
+    use super::{content, start};
+    #[tokio::test]
+    async fn independent_ports_and_stable_rebind() {
+        let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let (a, first) = start(&repo, 0).await.unwrap();
+        let (b, second) = start(&repo, 0).await.unwrap();
+        assert_ne!(a, b);
+        first.abort();
+        let _ = first.await;
+        let (rebound, third) = start(&repo, a).await.unwrap();
+        assert_eq!(a, rebound);
+        second.abort();
+        third.abort();
+    }
     #[test]
     fn only_public_assets() {
         assert!(content("/helm.html").is_some());
@@ -144,16 +220,5 @@ mod tests {
         ] {
             assert!(content(denied).is_none(), "{denied}");
         }
-    }
-}
-
-pub async fn managed(
-    repo: &Path,
-    enabled: bool,
-) -> Result<Option<tokio::task::JoinHandle<()>>, String> {
-    if enabled {
-        Ok(Some(start(repo).await?))
-    } else {
-        Ok(None)
     }
 }

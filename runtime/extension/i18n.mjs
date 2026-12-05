@@ -1,8 +1,9 @@
 // HTTP Idle pages cannot call chrome.i18n; load the same bundled catalog.
+import {validIdleOrigin} from "./idle-bridge.mjs";
 let idleMessages=null;
 let idleLoading=null;
 export async function initializeIdleLocale(){
- if(globalThis.location?.origin !== "http://127.0.0.1:19481")return;
+ if(!validIdleOrigin(globalThis.location?.origin))return;
  if(!idleLoading)idleLoading=(async()=>{
   const locale=globalThis.navigator?.language?.toLowerCase().startsWith("zh")?"zh_CN":"en";
   try{

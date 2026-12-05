@@ -1,9 +1,15 @@
 // The HTTP Idle page may message ONLY the known installed WebHelm Extension.
 // Normal extension-origin pages continue using the internal message channel.
-const ORIGIN = "http://127.0.0.1:19481";
+export function validIdleOrigin(value) {
+  if(typeof value!=="string")return false;
+  try {
+    const u=new URL(value),port=Number(u.port);
+    return u.origin===value&&u.protocol==="http:"&&u.hostname==="127.0.0.1"&&Number.isInteger(port)&&port>=1024&&port<=65535;
+  } catch {return false;}
+}
 const EXT_ID = "kkkpgmhpoeceojalkpfdidffdfnlgdog";
 export function persistentIdlePage() {
-  return globalThis.location?.origin === ORIGIN;
+  return validIdleOrigin(globalThis.location?.origin);
 }
 export async function idleMessage(method,args={}) {
   const runtime = globalThis.chrome?.runtime;

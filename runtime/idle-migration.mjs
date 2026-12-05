@@ -1,20 +1,22 @@
 // One-time, background-only migration of Extension-owned Idle Tabs to the
 // stable Runtime HTTP origin. Never switches active tabs or group membership.
 import {connect} from "./extension-direct-update.mjs";
-import {PERSISTENT_IDLE_ORIGIN,PERSISTENT_IDLE_KEY} from "./extension/workspace-state.mjs";
+import {readIdlePort,idleOrigin,LEGACY_IDLE_PORT} from './idle-config.mjs';
+import {PERSISTENT_IDLE_KEY} from "./extension/workspace-state.mjs";
 
-export async function migrateIdleTabs(endpoint){
- const health=await fetch(PERSISTENT_IDLE_ORIGIN+"/health",{signal:AbortSignal.timeout(3000)});
+export async function migrateIdleTabs(endpoint,configuredOrigin=idleOrigin(readIdlePort()??LEGACY_IDLE_PORT)){
+ const health=await fetch(configuredOrigin+"/health",{signal:AbortSignal.timeout(3000)});
  if(!health.ok||(await health.text())!=="webhelm-idle-v1")throw Error("Runtime Idle host not ready");
  const c=await connect(endpoint);
  try{
-  const origin=JSON.stringify(PERSISTENT_IDLE_ORIGIN),key=JSON.stringify(PERSISTENT_IDLE_KEY);
+  const origin=JSON.stringify(configuredOrigin),key=JSON.stringify(PERSISTENT_IDLE_KEY);
   const expr=`(async()=>{
    const origin=${origin},key=${key};
    const tabs=await chrome.tabs.query({});
    const groups=await chrome.tabGroups.query({});
    const config=(await chrome.storage.local.get("browserWorkspaceManager.v1"))["browserWorkspaceManager.v1"]||{};
    const saved=(await chrome.storage.local.get(key))[key];
+   if(saved!==undefined&&saved!==origin)throw Error("Configured Idle origin differs from saved Profile origin");
    const legacyOrigin=new URL(chrome.runtime.getURL("helm.html")).origin;
    const owned=tabs.filter(tab=>{
     try{
