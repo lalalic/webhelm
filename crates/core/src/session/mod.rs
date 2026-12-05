@@ -32,6 +32,12 @@ use tokio::{
     time::{sleep, timeout},
 };
 
+#[derive(Clone, Copy, Default)]
+pub(super) struct ReleaseCounts {
+    pub(super) returned: usize,
+    pub(super) closed: usize,
+}
+
 pub struct ManagedSession {
     pub id: String,
     pub lease: Lease,
@@ -50,6 +56,13 @@ impl ManagedSession {
         entry: &Path,
     ) -> Result<Self, String> {
         let lease = pool.acquire(workspace, &id).await?;
+        let baseline = match SessionBroker::baseline(&browser).await {
+            Ok(v) => v,
+            Err(e) => {
+                pool.release(&lease).await?;
+                return Err(e);
+            }
+        };
         let result = async {
             let nav = browser
                 .send("Page.navigate", json!({"url":url}), Some(&lease.attachment))
@@ -65,7 +78,13 @@ impl ManagedSession {
         .await;
         match result {
             Ok(worker) => Ok(Self {
-                broker: Arc::new(SessionBroker::new(browser, pool, lease.clone(), id.clone())),
+                broker: Arc::new(SessionBroker::new(
+                    browser,
+                    pool,
+                    lease.clone(),
+                    id.clone(),
+                    baseline,
+                )),
                 id,
                 lease,
                 worker: Mutex::new(worker),
@@ -155,6 +174,13 @@ impl ManagedSession {
         self.broker.revoke();
     }
     pub async fn stop(&self, deadline: Duration) -> Result<usize, String> {
+        let counts = self.stop_with_counts(deadline).await?;
+        Ok(counts.returned + counts.closed)
+    }
+    pub(super) async fn stop_with_counts(
+        &self,
+        deadline: Duration,
+    ) -> Result<ReleaseCounts, String> {
         self.begin_close();
         let mut worker = timeout(deadline, self.worker.lock())
             .await

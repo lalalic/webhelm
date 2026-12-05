@@ -259,3 +259,28 @@ test("native New Tab with managed opener stays outside the rightmost workspace",
   assert.equal(manager.isOwnedTab(await chrome.tabs.get(child.id)), false);
   assert.equal((await chrome.tabs.get(lease.tabId)).groupId, workspace.groupId);
 });
+
+test('orphan recovery protects blank popup ancestry only while its same-workspace opener is leased',async()=>{
+ const chrome=fakeChrome();
+ let now=1_000;
+ const manager=new WorkspaceManager(chrome,{now:()=>now,orphanGraceMs:60_000});
+ const workspace=await manager.create('WebHelm',8);
+ const active=await manager.acquireIdentity('WebHelm');
+ await chrome.tabs.update(active.tabId,{url:'https://example.test/'});
+ const child=await chrome.tabs.create({url:'about:blank',active:false,openerTabId:active.tabId});
+ const grandchild=await chrome.tabs.create({url:'about:blank',active:false,openerTabId:child.id});
+ const unrelated=await chrome.tabs.create({url:'about:blank',active:false});
+ await chrome.tabs.group({groupId:workspace.groupId,tabIds:[child.id,grandchild.id,unrelated.id]});
+ let sessions=[{session_id:'active',workspace:'WebHelm',tabId:active.tabId,tabIds:[active.tabId]}];
+ manager.setOwnershipProvider(async()=>sessions);
+ await manager.recoverConfiguredOrphans();
+ now+=60_001;
+ const recovered=await manager.recoverConfiguredOrphans();
+ assert.deepEqual(recovered.map(r=>r.tabId),[unrelated.id]);
+ assert.equal((await chrome.tabs.get(child.id)).url,'about:blank');
+ assert.equal((await chrome.tabs.get(grandchild.id)).url,'about:blank');
+ sessions=[];
+ await manager.recoverConfiguredOrphans();
+ now+=60_001;
+ assert.deepEqual((await manager.recoverConfiguredOrphans()).map(r=>r.tabId).sort(),[child.id,grandchild.id].sort());
+});

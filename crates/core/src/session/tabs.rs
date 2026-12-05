@@ -1,5 +1,6 @@
 //! Session-owned tab registry. Every page capability is pinned to its
 //! selected attachment for the entire call; close/release cannot race it.
+mod popup;
 use super::{
     helpers::BrowserBroker,
     lease::{Lease, LeasePool},
@@ -10,7 +11,7 @@ use crate::{
 };
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -28,6 +29,7 @@ struct Tab {
 struct State {
     current: Option<String>,
     tabs: BTreeMap<String, Tab>,
+    excluded: HashSet<String>,
 }
 #[derive(Clone)]
 pub(super) struct SessionBroker {
@@ -69,7 +71,13 @@ fn target_arg(v: Option<&Value>) -> Result<Option<&str>, String> {
     }
 }
 impl SessionBroker {
-    pub fn new(browser: CdpClient, pool: Arc<LeasePool>, lease: Lease, id: String) -> Self {
+    pub fn new(
+        browser: CdpClient,
+        pool: Arc<LeasePool>,
+        lease: Lease,
+        id: String,
+        excluded: HashSet<String>,
+    ) -> Self {
         let workspace = lease.workspace.clone();
         let target = lease.target_id.clone();
         let broker = Arc::new(BrowserBroker::new(browser.clone(), lease, id.clone()));
@@ -80,6 +88,7 @@ impl SessionBroker {
             workspace,
             state: Arc::new(Mutex::new(State {
                 current: Some(target.clone()),
+                excluded,
                 tabs: BTreeMap::from([(
                     target,
                     Tab {
@@ -121,6 +130,7 @@ impl SessionBroker {
             .as_ref()
             .and_then(|id| state.tabs.get(id))
             .map(|t| t.broker.lease.tab_id)
+            .filter(|id| *id > 0)
     }
     pub fn current(&self) -> Option<String> {
         self.state.lock().unwrap().current.clone()
@@ -132,6 +142,7 @@ impl SessionBroker {
             .tabs
             .values()
             .map(|t| t.broker.lease.tab_id)
+            .filter(|id| *id > 0)
             .collect()
     }
     pub fn revoke(&self) {
@@ -175,6 +186,7 @@ impl SessionBroker {
     async fn switch(&self, target: &str) -> Result<Value, String> {
         let _gate = self.lifecycle.lock().await;
         self.check()?;
+        self.refresh_popups_locked().await?;
         let mut state = self.state.lock().unwrap();
         if !state.tabs.get(target).is_some_and(|t| !t.closing) {
             return Err("Target outside active Session".into());
@@ -185,7 +197,23 @@ impl SessionBroker {
     async fn new_tab(&self, url: &str) -> Result<Value, String> {
         let _gate = self.lifecycle.lock().await;
         self.check()?;
+        self.refresh_popups_locked().await?;
         let lease = self.pool.acquire(&self.workspace, &self.session_id).await?;
+        let snapshot = match Self::target_snapshot(&self.browser).await {
+            Ok(v) => v,
+            Err(e) => {
+                self.pool.release(&lease).await?;
+                return Err(e);
+            }
+        };
+        // A recycled pool tab may have old opener descendants. Do not
+        // inherit any preexisting direct child of this newly leased root.
+        self.state.lock().unwrap().excluded.extend(
+            snapshot
+                .iter()
+                .filter(|t| t["openerId"] == lease.target_id)
+                .filter_map(|t| t["targetId"].as_str().map(str::to_owned)),
+        );
         let target = lease.target_id.clone();
         let broker = Arc::new(BrowserBroker::new(
             self.browser.clone(),
@@ -242,7 +270,9 @@ impl SessionBroker {
             tab.broker.revoke();
             tab.broker.clone()
         };
-        broker.cleanup_init_scripts().await?;
+        if !broker.lease.is_popup() || self.pool.target_exists(target).await? {
+            broker.cleanup_init_scripts().await?;
+        }
         self.pool.release(&broker.lease).await?;
         let mut state = self.state.lock().unwrap();
         state.tabs.remove(target);
@@ -259,6 +289,7 @@ impl SessionBroker {
     async fn close_tab(&self, target: Option<&str>) -> Result<Value, String> {
         let _gate = self.lifecycle.lock().await;
         self.check()?;
+        self.refresh_popups_locked().await?;
         let id = target
             .map(str::to_owned)
             .or_else(|| self.current())
@@ -266,7 +297,7 @@ impl SessionBroker {
         self.close_locked(&id).await?;
         Ok(json!({"closed":true,"target_id":id,"returned_to_idle":true}))
     }
-    pub async fn release_all(&self, deadline: Duration) -> Result<usize, String> {
+    pub async fn release_all(&self, deadline: Duration) -> Result<super::ReleaseCounts, String> {
         self.revoke();
         let _gate = tokio::time::timeout(deadline, self.lifecycle.lock())
             .await
@@ -288,14 +319,31 @@ impl SessionBroker {
             }
             sleep(Duration::from_millis(25)).await;
         }
-        let ids: Vec<_> = self.state.lock().unwrap().tabs.keys().cloned().collect();
-        for id in &ids {
-            self.close_locked(id).await?;
+        // A popup may have been opened by the last Action, without a
+        // subsequent list_tabs call. Reconcile once more after draining.
+        self.refresh_popups_locked().await?;
+        let mut ids: Vec<_> = self
+            .state
+            .lock()
+            .unwrap()
+            .tabs
+            .iter()
+            .map(|(id, t)| (id.clone(), t.broker.lease.is_popup()))
+            .collect();
+        ids.sort_by_key(|(_, popup)| !*popup);
+        let mut counts = super::ReleaseCounts::default();
+        for (id, popup) in ids {
+            self.close_locked(&id).await?;
+            if popup {
+                counts.closed += 1;
+            } else {
+                counts.returned += 1;
+            }
         }
-        Ok(ids.len())
+        Ok(counts)
     }
     async fn list_tabs(&self) -> Result<Value, String> {
-        self.check()?;
+        self.refresh_popups().await?;
         let result = self
             .browser
             .send("Target.getTargets", json!({}), None)
@@ -334,6 +382,7 @@ impl SessionBroker {
                     .await
             }
             "activate_tab" => {
+                self.refresh_popups().await?;
                 let p = self.pin(target_arg(args.first())?)?;
                 let result = self
                     .browser
@@ -367,6 +416,9 @@ impl SessionBroker {
                 } else {
                     None
                 };
+                if explicit.is_some() {
+                    self.refresh_popups().await?;
+                }
                 let pin = self.pin(explicit)?;
                 pin.broker.call(name.into(), args).await
             }

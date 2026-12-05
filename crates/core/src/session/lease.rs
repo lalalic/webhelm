@@ -15,6 +15,11 @@ pub struct Lease {
 
 // Holds the sole lease registry for this browser connection. Uncertain
 // allocation/release quarantines the tab rather than handing it to another run.
+impl Lease {
+    pub(super) fn is_popup(&self) -> bool {
+        self.tab_id == 0
+    }
+}
 struct HeldLease {
     workspace: String,
     session_id: String,
@@ -24,6 +29,7 @@ pub struct LeasePool {
     browser: CdpClient,
     extension: Arc<ExtensionRpc>,
     held: Mutex<HashMap<u64, HeldLease>>,
+    popups: Mutex<HashMap<String, (String, Lease)>>,
 }
 impl LeasePool {
     pub fn new(browser: CdpClient, extension: Arc<ExtensionRpc>) -> Self {
@@ -31,6 +37,7 @@ impl LeasePool {
             browser,
             extension,
             held: Mutex::new(HashMap::new()),
+            popups: Mutex::new(HashMap::new()),
         }
     }
     // Called only for the supervised disposable Chrome profile after all
@@ -38,7 +45,7 @@ impl LeasePool {
     // tabs; do not pretend old VM or Session ids are recoverable.
     pub async fn recover_isolated_leases(&self) -> Result<(), String> {
         let held = self.held.lock().await;
-        if !held.is_empty() {
+        if !held.is_empty() || !self.popups.lock().await.is_empty() {
             return Err("Cannot recover while leases are owned".into());
         }
         self.extension
@@ -76,7 +83,9 @@ impl LeasePool {
     ) -> Result<Value, String> {
         // Serialize workspace changes with pending/active allocations.
         let held = self.held.lock().await;
-        let count = held.values().filter(|h| h.workspace == name).count() as u64;
+        let popups = self.popups.lock().await;
+        let count = held.values().filter(|h| h.workspace == name).count() as u64
+            + popups.values().filter(|(_, l)| l.workspace == name).count() as u64;
         if method == "workspace.delete" && count > 0 {
             return Err(
                 "Workspace has active or pending Rust leases; stop Sessions before delete".into(),
@@ -119,6 +128,9 @@ impl LeasePool {
         {
             return Err("Extension returned already-owned target".into());
         }
+        if self.popups.lock().await.contains_key(&target) {
+            return Err("Extension returned popup owned by a Session".into());
+        }
         let attached = self
             .browser
             .send(
@@ -153,7 +165,139 @@ impl LeasePool {
         }
         Ok(lease)
     }
+    // Popup children are CDP-owned, not reusable pool slots. Reserve the
+    // actual target and prove the opener belongs to this Session under the
+    // same ownership locks used by ordinary tab allocations. Never guess
+    // the Chrome extension tab id from a URL or title.
+    pub(super) async fn adopt_popup(
+        &self,
+        workspace: &str,
+        session_id: &str,
+        target: &str,
+        opener: &str,
+    ) -> Result<Lease, String> {
+        let held = self.held.lock().await;
+        let mut popups = self.popups.lock().await;
+        let parent = held.values().any(|h| {
+            h.session_id == session_id
+                && h.workspace == workspace
+                && h.lease.as_ref().is_some_and(|l| l.target_id == opener)
+        }) || popups
+            .get(opener)
+            .is_some_and(|(s, l)| s == session_id && l.workspace == workspace);
+        if !parent {
+            return Err("Popup opener is not owned by this Session".into());
+        }
+        if held
+            .values()
+            .any(|h| h.lease.as_ref().is_some_and(|l| l.target_id == target))
+        {
+            return Err("Popup target is a pooled lease".into());
+        }
+        let info = self
+            .browser
+            .send("Target.getTargetInfo", json!({"targetId":target}), None)
+            .await
+            .map_err(|e| e.to_string())?;
+        let v = &info["targetInfo"];
+        if v["type"] != "page"
+            || v["openerId"] != opener
+            || v["targetId"] != target
+            || v["url"]
+                .as_str()
+                .is_some_and(|u| u.starts_with("chrome://") || u.starts_with("chrome-extension://"))
+        {
+            return Err("Popup target identity changed or unsupported browser page".into());
+        }
+        let lease = if let Some((owner, lease)) = popups.get(target) {
+            if owner != session_id {
+                return Err("Popup already owned by another Session".into());
+            }
+            lease.clone()
+        } else {
+            let a = self
+                .browser
+                .send(
+                    "Target.attachToTarget",
+                    json!({"targetId":target,"flatten":true}),
+                    None,
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+            let lease = Lease {
+                workspace: workspace.into(),
+                tab_id: 0,
+                target_id: target.into(),
+                attachment: field(&a, "sessionId")?.into(),
+                idle_url: String::new(),
+            };
+            popups.insert(target.into(), (session_id.into(), lease.clone()));
+            lease
+        };
+        for domain in ["Page", "DOM", "Runtime", "Network"] {
+            self.browser
+                .send(
+                    &format!("{domain}.enable"),
+                    json!({}),
+                    Some(&lease.attachment),
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(lease)
+    }
+    pub(super) async fn target_exists(&self, target: &str) -> Result<bool, String> {
+        let reply = self
+            .browser
+            .send("Target.getTargets", json!({}), None)
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(reply["targetInfos"]
+            .as_array()
+            .ok_or("Missing targetInfos")?
+            .iter()
+            .any(|t| t["targetId"] == target))
+    }
+    async fn release_popup(&self, lease: &Lease) -> Result<(), String> {
+        let mut popups = self.popups.lock().await;
+        if !popups
+            .get(&lease.target_id)
+            .is_some_and(|(_, l)| l == lease)
+        {
+            return Err("Unknown popup ownership".into());
+        }
+        if self.target_exists(&lease.target_id).await? {
+            let reply = self
+                .browser
+                .send(
+                    "Target.closeTarget",
+                    json!({"targetId":lease.target_id}),
+                    None,
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+            if reply["success"] != true {
+                return Err("Popup close not acknowledged; ownership retained".into());
+            }
+            let mut closed = false;
+            for _ in 0..60 {
+                if !self.target_exists(&lease.target_id).await? {
+                    closed = true;
+                    break;
+                }
+                sleep(Duration::from_millis(50)).await;
+            }
+            if !closed {
+                return Err("Popup close not confirmed; ownership retained".into());
+            }
+        }
+        popups.remove(&lease.target_id);
+        Ok(())
+    }
     pub async fn release(&self, lease: &Lease) -> Result<(), String> {
+        if lease.is_popup() {
+            return self.release_popup(lease).await;
+        }
         let mut held = self.held.lock().await;
         let current = held
             .get(&lease.tab_id)
@@ -215,6 +359,6 @@ impl LeasePool {
         self.extension.call(method, args).await
     }
     pub async fn held_count(&self) -> usize {
-        self.held.lock().await.len()
+        self.held.lock().await.len() + self.popups.lock().await.len()
     }
 }

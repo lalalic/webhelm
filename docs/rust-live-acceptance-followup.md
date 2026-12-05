@@ -48,3 +48,37 @@ long-duration Keep Alive soak, production supervisor/install/update
 integration, signed top-up/payment, authenticated home98 MVP. The
 production Node runtime was restored after the test: PID 82546,
 Chrome PID 45286, healthy, empty queue; no permanent Rust activation.
+
+## Popup ownership fix and subsequent acceptance
+
+Rust now reconciles live page targets whose CDP opener belongs to the
+current Session, including nested children, against the target baseline
+captured before the pool lease is navigated. Pre-existing targets are
+excluded. The pool checks the opener and target identity under its
+ownership locks, attaches only the verified child, and keeps popup
+ownership distinct from reusable Extension slots. Popup children close
+through the existing broker after draining effects; pooled roots return
+to their original idle URLs. Stop receipts distinguish closed and
+returned tabs. Reconciliation runs on target-oriented helpers and before
+Session release, so a popup opened by the final Action is not missed
+when its opener ancestry is still available. It does not yet cover all
+transient opener-loss races or browser-created tabs which navigate
+before reconciliation. No arbitrary target-ID adoption is exposed.
+
+The real isolated Chrome regression now passes nested child ownership,
+cross-Session denial, and release of children even without a prior
+list_tabs call. Extension recovery also protects blank popup descendants
+of an active same-workspace opener; a fixture clock test verifies the
+grace-period behavior. The updated Extension was tested in isolation,
+not permanently installed on the live browser.
+
+Neo Master temporary borrowed-browser acceptance passed on Chrome
+PID 45286 using two Sessions in a disposable Workspace. Each closed
+one popup and returned one pool tab; stopping the first did not stop
+the second. Both denied cross-Session target access. The Workspace was
+deleted and all leases drained. Initial live harness incorrectly
+treated the expected IPC rejection as a result object; the corrected
+no-send retest passed. Evidence:
+live-popup-20261204-193235/popup-live.json.
+No additional ChatGPT messages were sent. Node production was restored
+with original Chrome and empty queue (daemon PID 95329).

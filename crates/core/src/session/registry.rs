@@ -21,7 +21,7 @@ pub(super) struct Entry {
     pub(super) design: Mutex<super::design::DesignState>,
     stop_gate: Mutex<()>,
     local_file: Mutex<Option<String>>,
-    returned_tabs: Mutex<Option<usize>>,
+    returned_tabs: Mutex<Option<super::ReleaseCounts>>,
 }
 pub struct SessionRegistry {
     browser: CdpClient,
@@ -102,7 +102,7 @@ impl SessionRegistry {
         let returned = match *released {
             Some(n) => n,
             None => {
-                let n = e.session.stop(Duration::from_secs(60)).await?;
+                let n = e.session.stop_with_counts(Duration::from_secs(60)).await?;
                 *released = Some(n);
                 n
             }
@@ -118,7 +118,7 @@ impl SessionRegistry {
         self.sessions.lock().await.remove(id);
         Ok(
             json!({"session_id":id,"workspace":e.session.lease.workspace,
-            "target_id":e.session.lease.target_id,"closed_tabs":0,"returned_tabs":returned,
+            "target_id":e.session.lease.target_id,"closed_tabs":returned.closed,"returned_tabs":returned.returned,
             "returned_to_idle":true,"release_error":null}),
         )
     }

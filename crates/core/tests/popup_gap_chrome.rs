@@ -1,5 +1,4 @@
-// Explicit acceptance probe, rather than pretending the existing Workspace
-// grouping E2E proves Rust Session ownership of child browser targets.
+// Regression for Session-owned popup adoption and isolation on real Chrome.
 #[path = "support/chrome.rs"]
 mod support;
 use serde_json::{Value, json};
@@ -15,7 +14,7 @@ use webhelm_core::{
 };
 
 #[tokio::test]
-#[ignore = "manual popup acceptance gate; expected to fail until automatic ownership is implemented"]
+#[ignore = "requires real isolated Chrome and Node; popup ownership acceptance"]
 async fn popup_session_ownership_probe() {
     let (_chrome, port) = support::chrome().await;
     let mut connection = BrowserConnection::new(port);
@@ -38,6 +37,9 @@ async fn popup_session_ownership_probe() {
     let s=registry.handle(json!({"op":"start","url":"data:text/html,<title>Popup parent</title><button id='open' onclick=\"window.open('about:blank','_blank')\">Open</button>"})).await.unwrap();
     let sid = s["session_id"].as_str().unwrap();
     let parent = s["target_id"].as_str().unwrap();
+    let second=registry.handle(json!({"op":"start","url":"data:text/html,<title>Other Session</title><button id='open' onclick=\"window.open('about:blank','_blank')\">Open</button>"})).await.unwrap();
+    let other = second["session_id"].as_str().unwrap();
+    let other_root = second["target_id"].as_str().unwrap();
     registry.publish_heartbeat().await.unwrap();
     let before = pool.capacity("WebHelm").await.unwrap();
     let run=registry.handle(json!({"op":"exec","session_id":sid,"code":"await wait_for_load();\nawait click('#open')"})).await.unwrap();
@@ -74,6 +76,69 @@ async fn popup_session_ownership_probe() {
         a.iter()
             .any(|id| !before["tabIds"].as_array().unwrap().contains(id))
     });
+    // A second Session must neither see nor attach the first one's popup.
+    let other_list = registry
+        .handle(json!({"op":"exec","session_id":other,"code":"await list_tabs()"}))
+        .await
+        .unwrap();
+    assert!(
+        !other_list["value"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["targetId"] == target)
+    );
+    let denied=registry.handle(json!({"op":"exec","session_id":other,"code":format!("await switch_tab({})",json!(target))})).await.unwrap();
+    assert_eq!(denied["ok"], false, "{denied}");
+    let switched=registry.handle(json!({"op":"exec","session_id":sid,"code":format!("await switch_tab({})",json!(target))})).await.unwrap();
+    assert_eq!(switched["value"], target);
+    // A child can open a nested child. Both remain Session-owned even
+    // though neither has a reusable pool slot.
+    let nested=registry.handle(json!({"op":"exec","session_id":sid,"code":"await js(\"document.body.innerHTML='<button id=nest>Open nested</button>';document.querySelector('#nest').onclick=()=>window.open('about:blank','_blank');true\");\nawait click('#nest')"})).await.unwrap();
+    assert_eq!(nested["ok"], true, "{nested}");
+    let nested_target = timeout(Duration::from_secs(8), async {
+        loop {
+            let targets = c.send("Target.getTargets", json!({}), None).await.unwrap();
+            if let Some(t) = targets["targetInfos"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|t| t["type"] == "page" && t["openerId"] == target)
+            {
+                break t["targetId"].as_str().unwrap().to_owned();
+            }
+            sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap();
+    // Open a separate Popup in the other Session. Do not call list_tabs
+    // for it: release must discover children even after the last action.
+    let other_open=registry.handle(json!({"op":"exec","session_id":other,"code":"await wait_for_load();\nawait click('#open')"})).await.unwrap();
+    assert_eq!(other_open["ok"], true, "{other_open}");
+    let other_popup = timeout(Duration::from_secs(8), async {
+        loop {
+            let targets = c.send("Target.getTargets", json!({}), None).await.unwrap();
+            if let Some(t) = targets["targetInfos"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|t| t["type"] == "page" && t["openerId"] == other_root)
+            {
+                break t["targetId"].as_str().unwrap().to_owned();
+            }
+            sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let all = registry
+        .handle(json!({"op":"exec","session_id":sid,"code":"await list_tabs()"}))
+        .await
+        .unwrap();
+    let all = all["value"].as_array().unwrap();
+    assert!(all.iter().any(|t| t["targetId"] == nested_target));
+    assert!(!all.iter().any(|t| t["targetId"] == other_popup));
     let receipt = registry
         .handle(json!({"op":"stop","session_id":sid}))
         .await
@@ -95,8 +160,46 @@ async fn popup_session_ownership_probe() {
             .await;
     }
     assert_eq!(receipt["returned_to_idle"], true);
+    assert_eq!(receipt["closed_tabs"], 2);
+    assert_eq!(receipt["returned_tabs"], 1);
+    assert!(
+        c.send(
+            "Target.getTargetInfo",
+            json!({"targetId":nested_target}),
+            None
+        )
+        .await
+        .is_err()
+    );
+    assert!(
+        c.send(
+            "Target.getTargetInfo",
+            json!({"targetId":other_popup}),
+            None
+        )
+        .await
+        .is_ok()
+    );
+    let stop_other = registry
+        .handle(json!({"op":"stop","session_id":other}))
+        .await
+        .unwrap();
+    assert_eq!(stop_other["closed_tabs"], 1);
+    assert_eq!(stop_other["returned_tabs"], 1);
+    assert!(
+        c.send(
+            "Target.getTargetInfo",
+            json!({"targetId":other_popup}),
+            None
+        )
+        .await
+        .is_err()
+    );
+    assert_eq!(pool.held_count().await, 0);
     let result: Value = json!({"popup_created":true,"extension_grouped":grouped,"rust_session_owned":owned,"popup_released":released,"remaining_url":remaining_url,"pass":owned&&released});
-    println!("RUST POPUP ACCEPTANCE {result}");
+    println!(
+        "RUST POPUP CHROME PASS: nested children, cross-session isolation, last-action adoption and cleanup {result}"
+    );
     connection.close().await;
     assert!(
         owned && released,

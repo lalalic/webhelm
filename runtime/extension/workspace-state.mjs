@@ -76,6 +76,20 @@ export class WorkspaceState {
     await this.chrome.storage.session.set({[ORPHAN_OBSERVED_KEY]:Object.fromEntries(this.orphanObserved)});
   }
 
+  async hasLivePopupOpener(tab, groupId, ownedIds) {
+    if (this.tabUrl(tab) !== 'about:blank') return false;
+    const visited = new Set([tab?.id]);
+    let id = tab?.openerTabId;
+    while (Number.isInteger(id) && !visited.has(id)) {
+      visited.add(id);
+      const opener = await this.chrome.tabs.get(id).catch(()=>null);
+      if (!opener || opener.groupId !== groupId) return false;
+      if (ownedIds.has(id)) return true;
+      id = opener.openerTabId;
+    }
+    return false;
+  }
+
   async recoverOrphanedLeases(name, { sessions = null, graceMs = this.orphanGraceMs } = {}) {
     await this.loadOrphanObservations();
     const normalizedName = normalizeWorkspaceName(name);
@@ -105,7 +119,8 @@ export class WorkspaceState {
     const recovered = [];
     for (const candidate of candidates) {
       const key = `${normalizedName}\0${candidate.id}`;
-      if (ownedTabIds.has(candidate.id) || this.inFlightTabIds.has(candidate.id)) {
+      if (ownedTabIds.has(candidate.id) || this.inFlightTabIds.has(candidate.id) ||
+          await this.hasLivePopupOpener(candidate, group.id, ownedTabIds)) {
         this.orphanObserved.delete(key);
         continue;
       }
@@ -123,9 +138,11 @@ export class WorkspaceState {
         (currentMeta?.workspace === normalizedName && currentMeta.role === 'lease' && currentMeta.tabId === String(current.id)));
       const latestSessions = await this.getDaemonSessions();
       if (!Array.isArray(latestSessions)) continue;
-      if (!stillCandidate || latestSessions.some(session =>
-          Number(session.tabId) === candidate.id || (session.tabIds || []).some(tabId => Number(tabId) === candidate.id)) ||
-          this.inFlightTabIds.has(candidate.id)) {
+      const latestOwnedIds = new Set(latestSessions.flatMap(session =>
+        [session.tabId, ...(session.tabIds || [])]).map(Number).filter(Number.isInteger));
+      if (!stillCandidate || latestOwnedIds.has(candidate.id) ||
+          this.inFlightTabIds.has(candidate.id) ||
+          await this.hasLivePopupOpener(current, group.id, latestOwnedIds)) {
         if (!stillCandidate) this.orphanObserved.delete(key);
         continue;
       }
