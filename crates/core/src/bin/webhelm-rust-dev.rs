@@ -402,8 +402,9 @@ async fn run(mut config: Config) -> Result<(), String> {
     } else {
         None
     };
+    // A Runtime restored through a previous handoff must be able to hand off
+    // again on every subsequent upgrade. Old startup receipt is not relevant.
     let handoff_requested = *upgrade_rx.borrow()
-        && handoff.is_none()
         && config.managed.is_some()
         && config.runtime.dir.join("session-handoff.json").exists();
     let cleanup = if handoff_requested {

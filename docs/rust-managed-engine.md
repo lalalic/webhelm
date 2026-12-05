@@ -356,3 +356,15 @@ reconciliation can create a replacement if a group was actually destroyed.
 Track `chrome.tabs.onActivated`, `chrome.windows.onFocusChanged`,
 foreground focus/visibility, Tab IDs, Group IDs and URLs to establish the
 observed effect. Do not automatically activate any user tab afterward.
+
+
+### Repeated handoff regression (v3.0.12)
+
+The previous shutdown condition incorrectly required that the exiting Core
+had **not** itself been restored from a prior handoff. It caused the next
+ordinary upgrade to run `stop-all`, navigate a WeChat Session back to Idle,
+and activate the Tab. Every normal upgrade must instead rely on the *current*
+upgrade-commit signal and fresh session-handoff receipt. The isolated
+`scripts/test-session-handoff.mjs` test now performs **two consecutive**
+Runtime swaps and verifies the same resident Session ID, Tab ID, Chrome PID,
+Group identity, and uninterrupted foreground focus.

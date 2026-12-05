@@ -51,7 +51,11 @@ try{
  const otherPath=path.join(home,'identical-runtime-release');
  await fs.cp(first.release,otherPath,{recursive:true});
  const second=await candidate(otherPath,hash);
+ const thirdPath=path.join(home,'third-runtime-release');
+ await fs.cp(first.release,thirdPath,{recursive:true});
+ const third=await candidate(thirdPath,hash);
  assert.notEqual(first.release,second.release);
+ assert.notEqual(second.release,third.release);
  await installSelected(first,request);
  const initial=await call('ping');
  await extension(initial,`chrome.tabs.create({url:${JSON.stringify(url)},active:true}).then(t=>t.id)`);
@@ -87,7 +91,25 @@ try{
   assert.equal(probe.result.value.focused,true);
   assert.equal(probe.result.value.visible,'visible');
   assert.equal(after.version,first.version);
-  console.log('ZERO_FOCUS_RESIDENT_HANDOFF_PASS',JSON.stringify({oldRuntime:initial.pid,newRuntime:next.pid,chrome:next.managed_chrome.pid,sessionId:sid,tabId:before.tabs.find(t=>t.url?.startsWith('data:text/html'))?.id,extension:after.version,foregroundEvents:probe.result.value.events}));
+  // The intermediate Runtime itself started from a handoff; a second
+  // replacement must not revert to stop-all and destroy the live page.
+  const nextResult=await switchEngine(third,{request,nodeEntry:null});
+  assert.equal(nextResult.changed,true,JSON.stringify(nextResult));
+  const latest=await call('ping');
+  assert.equal(latest.session_count,1);
+  assert.equal(latest.managed_chrome.pid,initial.managed_chrome.pid);
+  const continued=await call('list');
+  assert.deepEqual(continued.sessions.map(s=>s.session_id),[sid]);
+  assert.equal(continued.sessions[0].target_id,started.target_id);
+  const afterSecond=await snapshot(latest);
+  assert.deepEqual(afterSecond,before,'Second handoff changed Chrome Tab/Group/active identity');
+  const probeSecond=await send('Runtime.evaluate',{expression:'({events:window.events,visible:document.visibilityState,focused:document.hasFocus()})',returnByValue:true},focusSid);
+  assert.deepEqual(probeSecond.result.value.events,[],'Foreground changed during repeated handoff');
+  assert.equal(probeSecond.result.value.visible,'visible');
+  assert.equal(probeSecond.result.value.focused,true);
+  const afterExec=await call('exec',{session_id:sid,code:'await page_info()'});
+  assert.equal(afterExec.ok,true,JSON.stringify(afterExec));
+  console.log('ZERO_FOCUS_RESIDENT_DOUBLE_HANDOFF_PASS',JSON.stringify({runtimes:[initial.pid,next.pid,latest.pid],chrome:latest.managed_chrome.pid,sessionId:sid,tabId:before.tabs.find(t=>t.url?.startsWith('data:text/html'))?.id,foregroundEvents:probeSecond.result.value.events}));
  }finally{await send('Target.detachFromTarget',{sessionId:focusSid}).catch(()=>{});ws.close()}
  pass=true;
 }finally{
