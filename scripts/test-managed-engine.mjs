@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import net from 'node:net';
-import {spawn} from 'node:child_process';
-import {fileURLToPath} from 'node:url';
+import {spawn,execFileSync} from 'node:child_process';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {DatabaseSync} from 'node:sqlite';
 import {once} from 'node:events';
@@ -17,6 +17,7 @@ const scratch=await fs.realpath(await fs.mkdtemp('/tmp/wh-managed-'));
 process.env.HOME=scratch;
 for(const k of ['WEBHELM_RUNTIME_DIR','WEBHELM_SOCKET','WEBHELM_LOCK','WEBHELM_CDP_URL','WEBHELM_CONFIG_ROOT','WEBHELM_LOCAL_ROOT','WEBHELM_PLATFORM_DIR','WEBHELM_ACTIONS_HOME','WEBHELM_PACKS_HOME','WEBHELM_RUST_ONLY','BU_CDP_URL','WEBHELM_MANAGED_PREPARED','WEBHELM_QUEUE_PAUSED'])delete process.env[k];
 process.env.WEBHELM_STATS_DISABLED='1';
+process.env.WEBHELM_MANAGED_HEADLESS='1';
 const config=path.join(scratch,'.config/webhelm'),runtime=path.join(config,'runtime');
 const local=path.join(scratch,'.local/webhelm'),profile=path.join(local,'chrome');
 await fs.mkdir(runtime,{recursive:true,mode:0o700});
@@ -42,6 +43,10 @@ const ready=async(engine)=>wait(async()=>{
  const p=await call('ping');
  return p.chrome_guard?.status==='healthy'&&((engine==='rust')===(p.implementation==='rust-production'))?p:null;
 },'daemon healthy '+engine);
+const siteFile=path.join(scratch,'cold-fixture.html');
+await fs.writeFile(siteFile,'<title>Cold startup proof</title>');
+const siteUrl=pathToFileURL(siteFile).href;
+let coldPid;
 let success=false;
 try{
  await wait(async()=>{const r=await fetch(`http://127.0.0.1:${port}/json/version`);return r.ok;},'Chrome ready');
@@ -77,12 +82,46 @@ try{
  const b=await call('queue-enqueue',{platform:'proof',queue:'delivery',config:{...cfg,idempotency_key:'after-switch',message:'Rust',ready_file:readyFile}});
  await wait(async()=>{const r=await call('queue-receipt',{queue_id:b.queue_id});return r.state==='SENT'?r:null;},'Rust queue send');
  assert.equal(JSON.parse((await fs.readFile(cfg.output_file,'utf8')).trim()).message,'Rust');
+ // Inject a real Core crash while an Action Worker is CPU-bound.
+ const crashSession=await call('start',{url:'data:text/html,<title>Crash fixture</title>'});
+ const stale=crashSession.session_id;
+ const oldCore=await call('ping');
+ assert.ok(oldCore.supervisor_pid>1);
+ assert.notEqual(oldCore.supervisor_pid,oldCore.pid);
+ const competing=spawn(path.join(release,'bin/webhelm-rust-dev'),['--supervise','--managed',release],{stdio:'ignore'});
+ const [competingCode]=await once(competing,'exit');
+ assert.notEqual(competingCode,0,'Second supervisor must not acquire managed ownership');
+ assert.equal((await call('ping')).pid,oldCore.pid);
+ const workerRun=call('exec',{session_id:stale,code:'await Promise.resolve();\nwhile(true){}'}).catch(e=>({error:e.message}));
+ const workers=pid=>execFileSync('ps',['-axo','pid=,pgid=,stat=,command='],{encoding:'utf8'}).split('\n').filter(line=>{
+  const f=line.trim().split(/\s+/);
+  return Number(f[1])===pid&&!f[2]?.startsWith('Z')&&/action-worker\/session-process\.mjs|service-worker\/bridge\.mjs/.test(line);
+ });
+ await wait(()=>workers(oldCore.pid).length===2,'actual worker and policy');
+ process.kill(oldCore.pid,'SIGKILL');
+ const recovered=await wait(async()=>{
+  const p=await call('ping');
+  return p.implementation==='rust-production'&&p.pid!==oldCore.pid&&p.chrome_guard?.status==='healthy'?p:null;
+ },'managed supervisor crash recovery',30000);
+ assert.equal(recovered.supervisor_pid,oldCore.supervisor_pid);
+ assert.equal(recovered.managed_chrome.pid,chrome.pid);
+ assert.equal(workers(oldCore.pid).length,0);
+ assert.ok((await workerRun).error);
+ assert.equal((await call('list')).session_count,0);
+ await assert.rejects(call('heartbeat',{session_id:stale}),/unknown session_id/);
+ assert.equal((await call('credits-status')).balance,2);
+ assert.equal((await call('queue-receipt',{queue_id:b.queue_id})).state,'SENT');
+ const fresh=await call('start',{url:'data:text/html,<title>Recovered fixture</title>'});
+ try{assert.equal((await call('exec',{session_id:fresh.session_id,code:'await wait_for_load();\nawait title()'})).value,'Recovered fixture');}
+ finally{await call('stop',{session_id:fresh.session_id});}
+ console.log('MANAGED_SUPERVISOR_RECOVERY',JSON.stringify({old_core:oldCore.pid,new_core:recovered.pid,supervisor:recovered.supervisor_pid,chrome_pid:chrome.pid,old_workers:0}));
  // A normal CLI call after clean shutdown must start the selected
  // Rust release, not silently spawn Node or restart Chrome.
  const oldRust=await call('ping');
  await wait(async()=>{const r=await call('upgrade-prepare');return r.ready?r:null;},'prepare Rust clean restart');
  await call('upgrade-commit');
- await wait(async()=>{try{await fs.lstat(path.join(runtime,'session-node.lock'));return false;}catch(e){return e.code==='ENOENT';}},'clean Rust shutdown');
+ await wait(async()=>{try{await fs.lstat(path.join(runtime,'session-node.lock'));return false;}catch(e){if(e.code!=='ENOENT')throw e;}
+  try{process.kill(oldRust.supervisor_pid,0);return false;}catch(e){return e.code==='ESRCH';}},'clean Rust shutdown');
  const restarted=await ensureDaemon();
  assert.equal(restarted.implementation,'rust-production');
  assert.notEqual(restarted.pid,oldRust.pid);
@@ -114,15 +153,55 @@ try{
  assert.equal((await call('queue-list')).items.length,0);
  assert.equal(selection().engine,'node');
  const lines=(await fs.readFile(cfg.output_file,'utf8')).trim().split('\n');assert.equal(lines.length,1);
- console.log(JSON.stringify({pass:true,same_chrome_pid:chrome.pid,queue_aliases_preserved:true,credits_before:3,credits_after:2,rollback:true,delivery_count:lines.length,old_wallet_present:Boolean(oldWallet)}));
+ // Cleanly stop selected Rust, then stop only the fixture Chrome.
+ // The next ordinary CLI call must start a new Chrome with the same
+ // persistent profile, independently of the Core process group.
+ const selected=await switchEngine(choice,{request,nodeEntry});
+ assert.equal(selected.engine,'rust');
+ const stored=await call('start',{url:siteUrl});
+ try{
+  const r=await call('exec',{session_id:stored.session_id,code:'await wait_for_load();\nawait js("localStorage.setItem(\'wh-cold-proof\',\'retained\');localStorage.getItem(\'wh-cold-proof\')")'});
+  assert.equal(r.value,'retained');
+ }finally{await call('stop',{session_id:stored.session_id});}
+ await sleep(3000);
+ const prior=await call('ping');
+ await wait(async()=>{const p=await call('upgrade-prepare');return p.ready?p:null;},'prepare cold startup');
+ await call('upgrade-commit');
+ await wait(async()=>{try{await fs.lstat(path.join(runtime,'session-node.lock'));return false;}catch(e){if(e.code!=='ENOENT')throw e;}
+  try{process.kill(prior.supervisor_pid,0);return false;}catch(e){return e.code==='ESRCH';}},'cold fixture Rust stopped');
+ chrome.kill('SIGTERM');await chromeDone;
+ await wait(()=>!execFileSync('ps',['-axo','stat=,command='],{encoding:'utf8'}).split('\n').some(l=>!l.trimStart().startsWith('Z')&&l.includes('--user-data-dir='+profile)),'old Chrome Profile fully stopped',20000);
+ process.env.BROWSER_WORKSPACE_CDP_PORT=String(port);
+ process.env.WEBHELM_CHROME_PATH=chromePath;
+ const cold=await ensureDaemon();coldPid=cold.managed_chrome.pid;
+ assert.equal(cold.implementation,'rust-production');assert.notEqual(coldPid,chrome.pid);
+ assert.equal(cold.managed_chrome.profile_dir,profile);
+ const read=await call('start',{url:siteUrl});
+ try{assert.equal((await call('exec',{session_id:read.session_id,code:'await wait_for_load();\nawait js("localStorage.getItem(\'wh-cold-proof\')")'})).value,'retained');}
+ finally{await call('stop',{session_id:read.session_id});}
+ assert.equal((await call('credits-status')).balance,2);
+ assert.equal((await call('queue-receipt',{queue_id:b.queue_id})).state,'SENT');
+ console.log('MANAGED_COLD_START',JSON.stringify({old_chrome:chrome.pid,new_chrome:coldPid,same_profile:true,persistent_local_storage:true}));
+ console.log(JSON.stringify({pass:true,same_chrome_pid:chrome.pid,queue_aliases_preserved:true,credits_before:3,credits_after:2,rollback:true,crash_recovery:true,cold_start:true,delivery_count:lines.length,old_wallet_present:Boolean(oldWallet)}));
  success=true;
 }finally{
  // The dedicated fixture socket is the only daemon we address.
  try{
   const p=await call('ping');if(p?.ok){await call('stop-all');process.kill(p.pid,'SIGTERM');await wait(async()=>{try{await fs.lstat(path.join(runtime,'session-node.lock'));return false;}catch(e){return e.code==='ENOENT';}},'fixture daemon stopped',20000);}
- }catch(e){console.error('Fixture cleanup:',e.message);}
+ }catch(e){success=false;console.error('Fixture cleanup:',e.message);}
+ // A cold Chrome is independently detached. Validate the state and
+ // exact fixture profile before signaling it, even on test failure.
+ try{
+  const state=JSON.parse(await fs.readFile(path.join(config,'managed-chrome.json'),'utf8'));
+  if(state.pid!==chrome.pid&&state.profile_dir===profile){
+   const cmd=execFileSync('ps',['-p',String(state.pid),'-o','command='],{encoding:'utf8'});
+   if(!cmd.includes('--user-data-dir='+profile)||!cmd.includes('--remote-debugging-port='+state.port))throw Error('Cold Chrome identity mismatch');
+   process.kill(state.pid,'SIGTERM');
+   await wait(()=>!execFileSync('ps',['-axo','stat=,command='],{encoding:'utf8'}).split('\n').some(l=>!l.trimStart().startsWith('Z')&&l.includes('--user-data-dir='+profile)),'cold fixture Chrome stopped',20000);
+  }
+ }catch(e){success=false;console.error('Cold fixture cleanup:',e.message);}
  if(chrome.exitCode===null&&chrome.signalCode===null)chrome.kill('SIGTERM');
  await Promise.race([chromeDone,sleep(10000,undefined,{ref:false})]);
  if(success)await fs.rm(scratch,{recursive:true,force:true});
- else console.error('Fixture diagnostics preserved at',scratch);
+ else {console.error('Fixture diagnostics preserved at',scratch);process.exitCode=1;}
 }

@@ -103,17 +103,38 @@ fn runtime_path(args: &[OsString]) -> Result<PathBuf, String> {
 }
 
 pub async fn run(mut args: Vec<OsString>) -> Result<(), String> {
-    let dir = runtime_path(&args)?;
+    let managed = args.first().is_some_and(|a| a == "--managed");
+    let dir = if managed {
+        if args.len() != 2 {
+            return Err("Managed supervisor requires one release root".into());
+        }
+        let home = PathBuf::from(std::env::var_os("HOME").ok_or("HOME required")?)
+            .canonicalize()
+            .map_err(|e| e.to_string())?;
+        home.join(".config/webhelm/runtime")
+    } else {
+        runtime_path(&args)?
+    };
+    // Own a separate, persistent supervisor flock for the entire recovery
+    // window; a second supervisor cannot intervene between generations.
+    let _supervisor = if managed {
+        Some(super::runtime::supervisor_lock(&dir)?)
+    } else {
+        None
+    };
     let mut term = signal(SignalKind::terminate()).map_err(|e| e.to_string())?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(|e| e.to_string())?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut restarted = false;
     loop {
-        let mut child = Command::new(&exe)
-            .args(&args)
-            .process_group(0)
-            .spawn()
-            .map_err(|e| e.to_string())?;
+        let mut command = Command::new(&exe);
+        command.args(&args).process_group(0);
+        // Recovery after an approved switch must not inherit its one-time
+        // activation hold. A crash DURING a switch is fenced below.
+        if managed && restarted {
+            command.env_remove("WEBHELM_MANAGED_PREPARED");
+        }
+        let mut child = command.spawn().map_err(|e| e.to_string())?;
         let pid = child.id();
         let mut waiter = tokio::task::spawn_blocking(move || wait_unreaped(pid));
         println!(
@@ -147,9 +168,50 @@ pub async fn run(mut args: Vec<OsString>) -> Result<(), String> {
         {
             return Err(error.to_string());
         }
+        // Check the process group while its leader is still unreaped.
+        timeout(Duration::from_secs(10), async {
+            loop {
+                if group_quiet(pid, None)? {
+                    return Ok::<_, String>(());
+                }
+                sleep(Duration::from_millis(100)).await;
+            }
+        })
+        .await
+        .map_err(|_| "Old process group still alive; refusing recovery")??;
         let status = child.wait().map_err(|e| e.to_string())?;
         if status.success() {
             return Ok(());
+        }
+        if managed {
+            if stopped || restarted {
+                return Err(format!(
+                    "Managed supervisor stopped with unresolved crash: {status}"
+                ));
+            }
+            match std::fs::symlink_metadata(
+                dir.parent()
+                    .ok_or("Missing config root")?
+                    .join("engine-switch.lock"),
+            ) {
+                Ok(_) => {
+                    return Err(
+                        "Managed crash during unresolved engine switch; refusing restart".into(),
+                    );
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.to_string()),
+            }
+            let chrome = Runtime::managed_crash(&dir, pid)?;
+            super::managed::Managed::verify_recovery_chrome(&dir, &chrome, pid)?;
+            Runtime::record_recovered_mode(&dir, pid, true)?;
+            println!(
+                "{}",
+                serde_json::json!({"managed_crash_recovered":true,"child_pid":pid,"chrome":chrome,"will_restart":true})
+            );
+            restarted = true;
+            args[0] = "--managed-recover".into();
+            continue;
         }
         let profile = Runtime::crash_profile(&dir, pid)?;
         timeout(Duration::from_secs(10), async {

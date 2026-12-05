@@ -79,7 +79,7 @@ async fn start_chrome(config: &Config) -> Result<(Child, u16), String> {
     Ok((child, result?))
 }
 
-async fn run(config: Config) -> Result<(), String> {
+async fn run(mut config: Config) -> Result<(), String> {
     let mut term = signal(SignalKind::terminate()).map_err(|e| e.to_string())?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(|e| e.to_string())?;
     let endpoint = IpcEndpoint::bind(
@@ -94,6 +94,14 @@ async fn run(config: Config) -> Result<(), String> {
         Some(live) => Some(live.fence()?),
         None => None,
     };
+    let cold = config.managed.is_some() && config.managed_browser.is_none();
+    if cold {
+        let managed = config
+            .managed
+            .as_mut()
+            .ok_or("Missing managed configuration")?;
+        config.managed_browser = Some(managed.cold_start(&config.node, &config.repo).await?);
+    }
     let (mut chrome, port) = match config.live.as_ref().or(config.managed_browser.as_ref()) {
         Some(live) => (None, live.port),
         None => {
@@ -109,6 +117,24 @@ async fn run(config: Config) -> Result<(), String> {
             .load(&config.repo.join("runtime/extension"))
             .await?;
     }
+    if cold {
+        // Modern Chrome loads the staged Extension through our single CDP
+        // owner; old Chrome uses its verified startup flags.
+        let m = config.managed.as_ref().unwrap();
+        let v = browser
+            .send("Browser.getVersion", json!({}), None)
+            .await
+            .map_err(|e| e.to_string())?;
+        let major = v["product"]
+            .as_str()
+            .and_then(|v| v.split('/').nth(1))
+            .and_then(|v| v.split('.').next())
+            .and_then(|v| v.parse::<u64>().ok())
+            .ok_or("Cannot determine cold Chrome version")?;
+        if major > 138 {
+            extension.load(&m.local.join("extension")).await?;
+        }
+    }
     if let Some(managed) = &config.managed {
         extension.verify_version(&managed.version).await?;
     } else {
@@ -116,7 +142,11 @@ async fn run(config: Config) -> Result<(), String> {
     }
     let pool = Arc::new(LeasePool::new(browser.clone(), extension));
     if config.runtime.recovered {
-        pool.recover_isolated_leases().await?;
+        if config.managed.is_some() {
+            pool.recover_managed_leases().await?;
+        } else {
+            pool.recover_isolated_leases().await?;
+        }
     }
     if config.live.is_some() {
         pool.capacity("WebHelm").await?;
@@ -136,8 +166,8 @@ async fn run(config: Config) -> Result<(), String> {
     } else {
         config.runtime.dir.join("services")
     };
-    if config.managed.is_some() {
-        config.runtime.mark_running()?;
+    if let Some(m) = &config.managed {
+        config.runtime.mark_managed_running(&m.identity())?;
     }
     let service = PolicyService::start(
         ServicePaths {
@@ -187,7 +217,7 @@ async fn run(config: Config) -> Result<(), String> {
     };
     println!(
         "{}",
-        json!({"ready":true,"implementation":implementation,"socket":config.runtime.dir.join("session-node.sock"),"chrome_pid":chrome.as_ref().and_then(|c|c.id()).or_else(||config.live.as_ref().map(|l|l.pid)),"borrowed_chrome":config.live.is_some(),"cdp_port":port,"generation":config.runtime.generation})
+        json!({"ready":true,"implementation":implementation,"socket":config.runtime.dir.join("session-node.sock"),"chrome_pid":chrome.as_ref().and_then(|c|c.id()).or_else(||config.live.as_ref().or(config.managed_browser.as_ref()).map(|l|l.pid)),"borrowed_chrome":config.live.is_some(),"cdp_port":port,"generation":config.runtime.generation})
     );
     let mut handlers = JoinSet::new();
     let outcome = loop {
@@ -229,6 +259,7 @@ async fn run(config: Config) -> Result<(), String> {
                                 if let Some(m)=&managed{
                                     v["implementation"]=json!("rust-production");
                                     v["release_root"]=json!(release);
+                                    v["supervisor_pid"]=json!(unsafe{libc::getppid()});
                                     v["managed_chrome"]=m.chrome.clone();
                                     v["chrome_guard"]=m.health(&browser,&pool).await.unwrap_or_else(|error|json!({"status":"degraded","error":error}));
                                 }

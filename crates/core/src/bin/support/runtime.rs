@@ -53,6 +53,13 @@ pub fn create_private(path: &Path) -> Result<(), String> {
 }
 
 fn lifetime_lock(dir: &Path) -> Result<File, String> {
+    owned_lock(dir, "runtime-owner.lock")
+}
+pub fn supervisor_lock(dir: &Path) -> Result<File, String> {
+    private_dir(dir)?;
+    owned_lock(dir, "managed-supervisor.lock")
+}
+fn owned_lock(dir: &Path, name: &str) -> Result<File, String> {
     // Keep one stable inode across clean restarts. Never unlink this file.
     let file = OpenOptions::new()
         .read(true)
@@ -61,7 +68,7 @@ fn lifetime_lock(dir: &Path) -> Result<File, String> {
         .truncate(false)
         .mode(0o600)
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(dir.join("runtime-owner.lock"))
+        .open(dir.join(name))
         .map_err(|e| e.to_string())?;
     let m = file.metadata().map_err(|e| e.to_string())?;
     if !m.is_file()
@@ -87,24 +94,66 @@ pub struct Runtime {
 impl Runtime {
     // Explicit managed mode uses the legacy runtime directory and never
     // removes a stale owner record. A crash requires supervised recovery.
-    pub fn prepare_managed(dir: PathBuf, platforms: PathBuf) -> Result<Self, String> {
+    pub fn prepare_managed(
+        dir: PathBuf,
+        platforms: PathBuf,
+        recover: bool,
+        chrome: &Value,
+    ) -> Result<Self, String> {
         private_dir(&dir)?;
         let owner = lifetime_lock(&dir)?;
-        for file in [RUNNING, CRASH, MARKER] {
+        for file in [RUNNING, MARKER] {
             match fs::symlink_metadata(dir.join(file)) {
                 Ok(_) => return Err(format!("Managed runtime has unresolved receipt: {file}")),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => return Err(e.to_string()),
             }
         }
+        let generation = if recover {
+            let v = read_receipt(&dir.join(CRASH))?;
+            if v["schema"] != 1
+                || v["mode"] != "managed"
+                || v["recovered"] != true
+                || v["supervisor_pid"] != unsafe { libc::getppid() }
+                || v["platforms"] != json!(platforms)
+                || v["chrome"] != *chrome
+            {
+                return Err("Managed recovery receipt identity mismatch".into());
+            }
+            v["generation"]
+                .as_u64()
+                .and_then(|g| g.checked_add(1))
+                .ok_or("Invalid generation")?
+        } else {
+            match fs::symlink_metadata(dir.join(CRASH)) {
+                Ok(_) => {
+                    return Err("Managed recovery receipt requires its original supervisor".into());
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.to_string()),
+            }
+            1
+        };
         Ok(Self {
             dir,
             platforms,
-            generation: 1,
+            generation,
             profile_generation: 1,
-            recovered: false,
+            recovered: recover,
             _owner: owner,
         })
+    }
+    pub fn mark_managed_running(&self, chrome: &Value) -> Result<(), String> {
+        write_receipt(
+            &self.dir.join(RUNNING),
+            &json!({"schema":1,"mode":"managed","pid":std::process::id(),
+            "generation":self.generation,"platforms":self.platforms,"chrome":chrome,
+            "supervisor_pid":unsafe{libc::getppid()}}),
+        )?;
+        if self.recovered {
+            fs::remove_file(self.dir.join(CRASH)).map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
     pub fn mark_managed_clean(&self) -> Result<(), String> {
         fs::remove_file(self.dir.join(RUNNING)).map_err(|e| e.to_string())
@@ -243,10 +292,26 @@ impl Runtime {
     }
     // Only the supervisor calls this after killing its own child group
     // and proving no matching profile process remains.
+    pub fn managed_crash(dir: &Path, pid: u32) -> Result<Value, String> {
+        let v = Self::crash_record(dir, pid)?;
+        if v["mode"] != "managed" || v["supervisor_pid"] != std::process::id() {
+            return Err("Managed receipt does not belong to this supervisor".into());
+        }
+        Ok(v["chrome"].clone())
+    }
     pub fn record_recovered(dir: &Path, pid: u32) -> Result<(), String> {
+        Self::record_recovered_mode(dir, pid, false)
+    }
+    pub fn record_recovered_mode(dir: &Path, pid: u32, managed: bool) -> Result<(), String> {
         private_dir(dir)?;
         let _owner = lifetime_lock(dir)?;
         let mut v = Self::crash_record(dir, pid)?;
+        if managed && (v["mode"] != "managed" || v["supervisor_pid"] != std::process::id()) {
+            return Err("Managed recovery owner mismatch".into());
+        }
+        if !managed && v["mode"] == "managed" {
+            return Err("Wrong recovery mode".into());
+        }
         let lock = dir.join("session-node.lock");
         let socket = dir.join("session-node.sock");
         let m = fs::symlink_metadata(&lock).map_err(|e| e.to_string())?;
@@ -265,11 +330,13 @@ impl Runtime {
         {
             return Err("IPC socket is not confirmed stale".into());
         }
+        // Publish the recovery fence before removing the running receipt;
+        // there is never a gap where a CLI can see an unfenced runtime.
+        v["recovered"] = json!(true);
+        write_receipt(&dir.join(CRASH), &v)?;
         fs::remove_file(&socket).map_err(|e| e.to_string())?;
         fs::remove_file(&lock).map_err(|e| e.to_string())?;
-        fs::remove_file(dir.join(RUNNING)).map_err(|e| e.to_string())?;
-        v["recovered"] = json!(true);
-        write_receipt(&dir.join(CRASH), &v)
+        fs::remove_file(dir.join(RUNNING)).map_err(|e| e.to_string())
     }
 }
 

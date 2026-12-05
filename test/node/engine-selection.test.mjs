@@ -35,6 +35,9 @@ test('unresolved engine journal and Rust ownership receipt prevent automatic dae
  await fs.unlink(journal);
  await fs.writeFile(path.join(runtime,'running-generation.json'),'{}',{mode:0o600});
  await assert.rejects(run(code),/Unresolved Rust owner receipt/);
+ await fs.unlink(path.join(runtime,'running-generation.json'));
+ await fs.writeFile(path.join(runtime,'crash-recovery.json'),'{}',{mode:0o600});
+ await assert.rejects(run(code),/Unresolved Rust owner receipt/);
  await assert.rejects(fs.lstat(path.join(runtime,'session-node.lock')),e=>e.code==='ENOENT');
 });
 test('selected Rust bundle with missing files fails closed without Node fallback',async t=>{

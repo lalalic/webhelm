@@ -86,3 +86,73 @@ Manifest SHA-256:
 `0c5ebd40ddb2e26a21f41c251c03dc5fd9da43c12e52ec384ff9f073ab5b7059`.
 The actual production Node PID 95329 and Chrome PID 45286 remained
 healthy, production Queue empty, WeChat Session unchanged.
+
+## Managed Supervisor and clean cold startup
+
+The selected Rust launcher now starts `--supervise --managed RELEASE`.
+An independent supervisor flock covers the lifetime of both Core
+generations. The managed browser must be outside the Core process
+group. On a Core crash the supervisor kills and checks its own child
+group while its leader PID remains reserved, then verifies that the
+original browser still has the same PID, profile and listening port.
+It validates the old private owner receipt and stale IPC socket, writes
+a recovery fence before removing the old running receipt, and attempts
+one new Core generation. The new generation consumes the recovery
+receipt only after verifying its supervisor and Chrome identity. It
+reclaims the Extension-managed workspace tabs before starting the
+policy service. Old Session IDs and JS VM state do not survive.
+A second supervisor is refused. An unresolved engine switch, a changed
+Chrome identity, outstanding native Design Mode bindings, incomplete
+recovery evidence or a second crash fail closed. General escaped
+descendant and orphaned-popup cleanup, and Supervisor SIGKILL recovery,
+are not proven. The active browser is not killed to recover Core.
+
+A normally stopped selected Rust runtime may cold-launch Chrome when
+its saved browser PID is gone and no process is using the same Profile.
+The established Node Chrome-launch and extension-staging functions run
+under the exclusive Rust IPC lock, with no browser debugger connection
+in the bootstrap helper. The launched Chrome is detached from the
+Core group. Rust verifies its PID, port, Profile and loaded Extension;
+modern Chrome loads the staged Extension through the existing browser
+CDP connection, and Chrome 138 uses the startup flags. The initial
+profile directory must already exist. An ambiguous live Chrome PID,
+incompatible profile state or failed launch is not bypassed. Engine
+switch and crash recovery still require the original browser; they
+cannot substitute a new one. The Chrome-138 cold path has not been
+tested on home98. The test-only headless bootstrap flag is opt-in.
+
+The isolated managed-layout E2E injects SIGKILL into an actual Core
+with a CPU-bound Action Worker and a Policy child, verifies the old
+group is empty, the supervisor and Chrome unchanged, the old Session
+rejected, durable queue receipts and wallet retained, and a new
+Session works. It then cleanly switches engines and exercises rollback.
+After another successful Rust selection, the fixture cleanly stops
+the daemon and Chrome, starts the selected runtime via the ordinary
+CLI, and verifies that the new Chrome uses the same Profile and reads
+localStorage previously written to a disposable file-origin document.
+The earlier HTTP-origin navigation timed out before reaching cold
+startup; the local-file fixture provides a repeatable browser-storage
+check, not an authentication-restoration test. No production Profile
+or Credits database is used in the fault injection.
+
+The first recovery test exposed inherited activation-pause state.
+Restart now drops that one-time environment flag only if the previous
+engine-switch journal is absent. A successful follow-up test used
+Core 79886 -> 79931, Supervisor 79884, Chrome 79848 unchanged.
+The cold-start follow-up used Chrome 83354 -> 83744 with the same
+profile and retained localStorage. Production deployment remains a
+separate gate: integrate the selection-aware CLI and login launchers,
+handle managed Supervisor/browser failure beyond the verified cases,
+and test authenticated production/profile and cross-version updates.
+
+Final regression: 18 Rust unit tests, 11 real Chrome E2E, and 274
+tests each under Node 22 and Node 25 passed. The combined managed
+fixture also rejected a competing supervisor, recovered Core
+88436 -> 88481 with Supervisor 88435 and Chrome 88408 unchanged,
+performed clean Rust restart and verified Node rollback, then
+cold-started Chrome 88787 on the original Profile with retained
+localStorage. The fixture cleaned its daemon and Chrome before
+removing its private HOME. The staged arm64 candidate contains 348
+files, bundled Node 22.23.5, and manifest SHA-256
+`89550a9bdd10b41e0f205f693ab4395688f4d2a40768111fabfc12cf527b0a91`.
+Staging does not activate it.

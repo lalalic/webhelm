@@ -43,6 +43,19 @@ impl LeasePool {
     // Called only for the supervised disposable Chrome profile after all
     // previous Core/Node processes are confirmed dead. Reclaim physical
     // tabs; do not pretend old VM or Session ids are recoverable.
+    pub async fn recover_managed_leases(&self) -> Result<(), String> {
+        // Do not release user-owned split companions through a broad
+        // workspace reset when the old design binding cannot be reconciled.
+        let designs = self
+            .control("workspace.control.design.sessions", json!({}))
+            .await?;
+        if !designs.as_array().is_some_and(|v| v.is_empty()) {
+            return Err(
+                "Managed crash has unresolved Design Mode ownership; refusing recovery".into(),
+            );
+        }
+        self.recover_isolated_leases().await
+    }
     pub async fn recover_isolated_leases(&self) -> Result<(), String> {
         let held = self.held.lock().await;
         if !held.is_empty() || !self.popups.lock().await.is_empty() {

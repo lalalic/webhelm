@@ -151,7 +151,9 @@ export async function ensureManagedChrome(){
     const log=fs.openSync(path.join(ROOT,'managed-chrome.log'),'a');
     let child;
     try{
-      child=spawn(chrome,chromeLaunchArgs(PROFILE,port,extension.path,major),
+      const args=chromeLaunchArgs(PROFILE,port,extension.path,major);
+      if(process.env.WEBHELM_MANAGED_BOOTSTRAP==='1'&&process.env.WEBHELM_MANAGED_HEADLESS==='1')args.splice(-1,0,'--headless=new','--disable-gpu');
+      child=spawn(chrome,args,
         {detached:true,stdio:['ignore',log,log]});
       child.unref();
     }finally{fs.closeSync(log);}

@@ -1,6 +1,6 @@
 //! Managed mode borrows an existing, positively identified Chrome and uses
-//! the same IPC/SQLite paths as the Node incumbent. No Chrome launch or
-//! reload occurs inside this mode; no automatic stale lock removal.
+//! the same IPC/SQLite paths as the Node incumbent. Clean cold startup
+//! uses the established managed Chrome launcher under exclusive IPC ownership.
 use super::{
     live_test::LiveTest,
     runtime::{Runtime, private_dir},
@@ -18,9 +18,14 @@ pub struct Managed {
     pub local: PathBuf,
     pub chrome: Value,
     pub version: String,
+    profile: PathBuf,
 }
 impl Managed {
-    pub fn prepare(repo: &Path, node: &Path) -> Result<(Self, Runtime, LiveTest), String> {
+    pub fn prepare(
+        repo: &Path,
+        node: &Path,
+        recover: bool,
+    ) -> Result<(Self, Runtime, Option<LiveTest>), String> {
         let home = PathBuf::from(std::env::var_os("HOME").ok_or("HOME required")?)
             .canonicalize()
             .map_err(|e| e.to_string())?;
@@ -64,7 +69,59 @@ impl Managed {
             }
             serde_json::from_slice(&bytes).map_err(|e| e.to_string())
         };
-        let mut chrome = read(&config.join("managed-chrome.json"))?;
+        let state = config.join("managed-chrome.json");
+        let mut chrome = match std::fs::symlink_metadata(&state) {
+            Ok(m) if m.is_file() => read(&state)?,
+            Ok(_) => return Err("Invalid Chrome state file".into()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Value::Null,
+            Err(e) => return Err(e.to_string()),
+        };
+        let mut browser = None;
+        if !chrome.is_null() {
+            let candidate = Self::browser_from(&dir, &profile, &chrome)?;
+            match candidate.verify() {
+                Ok(()) => {
+                    Self::independent(&candidate)?;
+                    chrome["profile_dir"] = json!(profile);
+                    chrome["mode"] = json!("managed");
+                    chrome["reused"] = json!(true);
+                    chrome["endpoint"] = json!(format!("http://127.0.0.1:{}", candidate.port));
+                    browser = Some(candidate);
+                }
+                Err(e) => {
+                    // A running or recycled PID is not proof that Chrome
+                    // is stopped. Never launch in this ambiguous state.
+                    if unsafe { libc::kill(candidate.pid as i32, 0) } == 0
+                        || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+                    {
+                        return Err(e);
+                    }
+                }
+            }
+        }
+        if browser.is_none() {
+            if recover || std::env::var("WEBHELM_MANAGED_PREPARED").as_deref() == Ok("1") {
+                return Err("Switch/recovery requires the original managed Chrome".into());
+            }
+            Self::assert_profile_stopped(&profile)?;
+            chrome = Value::Null;
+        }
+        let pkg = read(&repo.join("package.json"))?;
+        let version = pkg["version"].as_str().ok_or("Missing version")?.to_owned();
+        if version != env!("CARGO_PKG_VERSION") {
+            return Err("Rust binary/release version mismatch".into());
+        }
+        let managed = Self {
+            config,
+            local,
+            chrome,
+            version,
+            profile,
+        };
+        let runtime = Runtime::prepare_managed(dir, platforms, recover, &managed.identity())?;
+        Ok((managed, runtime, browser))
+    }
+    fn browser_from(dir: &Path, profile: &Path, chrome: &Value) -> Result<LiveTest, String> {
         let port = chrome["port"]
             .as_u64()
             .and_then(|p| u16::try_from(p).ok())
@@ -73,42 +130,112 @@ impl Managed {
         let pid = chrome["pid"]
             .as_u64()
             .and_then(|p| u32::try_from(p).ok())
+            .filter(|p| *p > 1 && *p <= i32::MAX as u32)
             .ok_or("Invalid managed PID")?;
         if chrome["profile_dir"]
             .as_str()
             .map(Path::new)
             .and_then(|p| p.canonicalize().ok())
-            .as_ref()
-            != Some(&profile)
+            .as_deref()
+            != Some(profile)
         {
             return Err("Managed Chrome profile mismatch".into());
         }
-        let browser = LiveTest {
-            owner_dir: dir.clone(),
+        Ok(LiveTest {
+            owner_dir: dir.to_owned(),
             port,
             pid,
+            profile: profile.to_owned(),
+        })
+    }
+    fn independent(browser: &LiveTest) -> Result<(), String> {
+        let group = unsafe { libc::getpgid(browser.pid as i32) };
+        if group <= 0 || group == unsafe { libc::getpgrp() } {
+            return Err("Managed Chrome must be outside the Core process group".into());
+        }
+        Ok(())
+    }
+    fn assert_profile_stopped(profile: &Path) -> Result<(), String> {
+        let result = std::process::Command::new("ps")
+            .args(["-axo", "stat=,command="])
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !result.status.success() {
+            return Err("Cannot inspect Chrome Profile processes".into());
+        }
+        let needle = format!("--user-data-dir={}", profile.display());
+        if String::from_utf8_lossy(&result.stdout)
+            .lines()
+            .any(|line| !line.trim_start().starts_with('Z') && line.contains(&needle))
+        {
+            return Err("Managed Profile has a live process; refusing cold launch".into());
+        }
+        Ok(())
+    }
+    pub async fn cold_start(&mut self, node: &Path, repo: &Path) -> Result<LiveTest, String> {
+        Self::assert_profile_stopped(&self.profile)?;
+        let output = tokio::time::timeout(
+            std::time::Duration::from_secs(60),
+            tokio::process::Command::new(node)
+                .arg(repo.join("runtime/managed-chrome-start.mjs"))
+                .env("WEBHELM_MANAGED_BOOTSTRAP", "1")
+                .env("WEBHELM_CONFIG_ROOT", &self.config)
+                .env("WEBHELM_LOCAL_ROOT", &self.local)
+                .env_remove("WEBHELM_CDP_URL")
+                .env_remove("BU_CDP_URL")
+                .env_remove("WEBHELM_EXTENSION_HOME")
+                .env("WEBHELM_SOURCE_MODE", "0")
+                .kill_on_drop(true)
+                .output(),
+        )
+        .await
+        .map_err(|_| "Managed Chrome startup timed out")?
+        .map_err(|e| e.to_string())?;
+        if !output.status.success() {
+            return Err(format!(
+                "Managed Chrome launch failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            ));
+        }
+        let chrome: Value = serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())?;
+        if chrome["mode"] != "managed" || chrome["reused"] != false {
+            return Err("Cold startup did not launch the expected managed Chrome".into());
+        }
+        let browser = Self::browser_from(&self.config.join("runtime"), &self.profile, &chrome)?;
+        browser.verify()?;
+        Self::independent(&browser)?;
+        self.chrome = chrome;
+        Ok(browser)
+    }
+    pub fn identity(&self) -> Value {
+        json!({"pid":self.chrome["pid"],"port":self.chrome["port"],"profile_dir":self.chrome["profile_dir"]})
+    }
+    pub fn verify_recovery_chrome(dir: &Path, identity: &Value, group: u32) -> Result<(), String> {
+        let pid = identity["pid"]
+            .as_u64()
+            .and_then(|p| u32::try_from(p).ok())
+            .ok_or("Missing crash Chrome PID")?;
+        let port = identity["port"]
+            .as_u64()
+            .and_then(|p| u16::try_from(p).ok())
+            .ok_or("Missing crash Chrome port")?;
+        let profile = PathBuf::from(
+            identity["profile_dir"]
+                .as_str()
+                .ok_or("Missing crash Chrome profile")?,
+        );
+        let browser = LiveTest {
+            owner_dir: dir.to_owned(),
+            pid,
+            port,
             profile,
         };
         browser.verify()?;
-        chrome["mode"] = json!("managed");
-        chrome["reused"] = json!(true);
-        chrome["endpoint"] = json!(format!("http://127.0.0.1:{port}"));
-        let pkg = read(&repo.join("package.json"))?;
-        let version = pkg["version"].as_str().ok_or("Missing version")?.to_owned();
-        if version != env!("CARGO_PKG_VERSION") {
-            return Err("Rust binary/release version mismatch".into());
+        let pgid = unsafe { libc::getpgid(pid as i32) };
+        if pgid <= 0 || pgid == group as i32 {
+            return Err("Managed Chrome is not independent of the crashed group".into());
         }
-        let runtime = Runtime::prepare_managed(dir, platforms)?;
-        Ok((
-            Self {
-                config,
-                local,
-                chrome,
-                version,
-            },
-            runtime,
-            browser,
-        ))
+        Ok(())
     }
     pub async fn health(
         &self,

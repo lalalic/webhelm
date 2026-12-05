@@ -13,7 +13,10 @@ pub(super) struct Config {
 pub(super) fn config() -> Result<Config, String> {
     let mut args = std::env::args_os().skip(1);
     let mode = args.next();
-    if mode.as_deref() == Some(std::ffi::OsStr::new("--managed")) {
+    if mode.as_deref() == Some(std::ffi::OsStr::new("--managed"))
+        || mode.as_deref() == Some(std::ffi::OsStr::new("--managed-recover"))
+    {
+        let recover = mode.as_deref() == Some(std::ffi::OsStr::new("--managed-recover"));
         let repo = PathBuf::from(args.next().ok_or("Managed release root required")?)
             .canonicalize()
             .map_err(|e| e.to_string())?;
@@ -21,7 +24,7 @@ pub(super) fn config() -> Result<Config, String> {
             return Err("Unexpected managed arguments".into());
         }
         let node = repo.join("bin/node");
-        let (managed, runtime, browser) = super::managed::Managed::prepare(&repo, &node)?;
+        let (managed, runtime, browser) = super::managed::Managed::prepare(&repo, &node, recover)?;
         let platforms = runtime.platforms.clone();
         return Ok(Config {
             runtime,
@@ -31,7 +34,7 @@ pub(super) fn config() -> Result<Config, String> {
             platforms,
             live: None,
             managed: Some(managed),
-            managed_browser: Some(browser),
+            managed_browser: browser,
         });
     }
     if mode.as_deref() != Some(std::ffi::OsStr::new("--isolated")) {

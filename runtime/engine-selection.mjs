@@ -37,7 +37,7 @@ export function matches(choice,p){
  return p.implementation==='rust-production'&&p.version===choice.version&&p.release_root===choice.release;
 }
 export function assertNoUnresolvedOwner(){
- if(present(running))throw Error('Unresolved Rust owner receipt; refusing automatic startup');
+ if(present(running)||present(path.join(RUNTIME_DIR,'crash-recovery.json')))throw Error('Unresolved Rust owner receipt; refusing automatic startup');
 }
 function assertDefaultLayout(){
  for(const k of ['WEBHELM_RUNTIME_DIR','WEBHELM_SOCKET','WEBHELM_LOCK','WEBHELM_CDP_URL','WEBHELM_CONFIG_ROOT','WEBHELM_LOCAL_ROOT','WEBHELM_PLATFORM_DIR','WEBHELM_ACTIONS_HOME','WEBHELM_PACKS_HOME','WEBHELM_RUST_ONLY','BU_CDP_URL']){
@@ -65,7 +65,7 @@ async function launch(choice,nodeEntry,{prepared=false}={}){
  assertDefaultLayout();assertVacant();
  if(choice.engine==='rust')await verifyRelease(choice.release,choice.sha256);
  const exe=choice.engine==='rust'?path.join(choice.release,'bin/webhelm-rust-dev'):process.execPath;
- const args=choice.engine==='rust'?['--managed',choice.release]:[nodeEntry,'daemon'];
+ const args=choice.engine==='rust'?['--supervise','--managed',choice.release]:[nodeEntry,'daemon'];
  const env={...process.env};
  delete env.WEBHELM_MANAGED_PREPARED;
  if(prepared&&choice.engine==='rust')env.WEBHELM_MANAGED_PREPARED='1';
@@ -95,9 +95,9 @@ async function awaitHealthy(choice,request,chromePid,attempt){
  throw Error('Selected daemon failed health verification: '+last);
 }
 function alive(pid){if(!pid)return false;try{process.kill(pid,0);return true;}catch(e){if(e.code==="ESRCH")return false;throw e;}}
-async function waitVacant(pid){
+async function waitVacant(pid,supervisorPid){
  for(let i=0;i<240;i++){
-  if(!present(lock)&&!present(socket)&&!present(running)&&!alive(pid))return;
+  if(!present(lock)&&!present(socket)&&!present(running)&&!alive(pid)&&!alive(supervisorPid)&&!present(path.join(RUNTIME_DIR,'crash-recovery.json')))return;
   await sleep(250);
  }
  throw Error('Previous daemon did not relinquish IPC/receipt; refusing takeover');
@@ -165,7 +165,7 @@ export async function switchEngine(next,{request,nodeEntry}){
   const stopped=await request({op:'upgrade-commit'},false);
   if(!stopped.stopping||stopped.pid!==incumbent.pid)throw Error('Invalid commit receipt');
   committed=true;prepared=false;
-  await waitVacant(incumbent.pid);
+  await waitVacant(incumbent.pid,incumbent.implementation==='rust-production'?incumbent.supervisor_pid:undefined);
   try{
    await writeChoice(next);
    attempt=await launch(next,nodeEntry,{prepared:true});
