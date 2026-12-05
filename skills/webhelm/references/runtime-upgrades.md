@@ -33,16 +33,21 @@ Runtime-only path does not modify it.
 
 ```sh
 WEBHELM_EXTENSION_UPDATE_APPROVED=1   node scripts/rust-engine.mjs extension RELEASE SHA256
-# --force bypasses Session/Queue restart readiness, not identity or
-# exclusive ownership checks. It may interrupt active Sessions.
+# Extension-only updates never stop the Runtime or its active Sessions.
+# --force is unnecessary for bypassing Runtime Session readiness.
 node scripts/rust-engine.mjs extension RELEASE SHA256 --force
 ```
 
-An ordinary Extension update stages the files and calls
-`chrome.runtime.reload()` directly, without inspecting Idle URL roles,
-temporarily navigating any Tab, or invoking `Extensions.loadUnpacked`.
-Chrome may itself close extension-origin pages; verify Tab activation,
-focus and any missing Workspace group after the reload.
+A normal Extension update stages verified files and calls
+`chrome.runtime.reload()` directly, with **no** `Extensions.loadUnpacked`
+refresh and no parking. **One-time v3.0.14 migration only:** verified,
+non-active Extension-origin Idle Tabs are navigated to the stable Rust
+loopback HTTP origin (`127.0.0.1:19481`), retaining Tab and Group IDs;
+subsequent reloads do not touch them. The Worker reload may still close
+other Extension-origin pages. Check activation/focus, Tab and Group IDs,
+Session continuity, and the HTTP ad-message bridge. A disposable Chrome
+profile must have Developer Mode explicitly enabled; default OFF can
+disable an unpacked Extension on its next reload.
 For full implementation and E2E test instructions, read
 `docs/rust-managed-engine.md` in the development repository.
 

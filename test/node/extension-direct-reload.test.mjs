@@ -26,3 +26,9 @@ test('independent Extension update does not invoke Runtime hot replacement',()=>
  assert.match(body,/reloadAndVerify/);
  assert.match(body,/writeExtensionChoice/);
 });
+
+test('Extension updates use direct reload without manifest refresh or browser Tab creation',()=>{
+ const helper=src('../../runtime/extension-direct-update.mjs');
+ assert.match(helper,/chrome\.runtime\.reload\(\)/);
+ assert.doesNotMatch(helper,/Extensions\.loadUnpacked|Target\.createTarget|Target\.activateTarget|ServiceWorker\.startWorker/);
+});

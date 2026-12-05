@@ -299,11 +299,10 @@ unchanged by Extension updates.
 
 Resident Session readiness follows the existing per-Workspace
 `blockRuntimeRestart: false` policy, including WeChat. The upgrade
-admission fence rechecks it before stopping the old Runtime. Until a
-no-navigation lease handoff is implemented, normal Rust shutdown can
-return even permitted resident Sessions to their idle pages; therefore
-**restart-tolerant is not equivalent to preserving the active browser URL**
-and must not be advertised as a perfect silent upgrade.
+admission fence rechecks it before stopping the old Runtime. Starting
+with v3.0.9, eligible quiescent single-tab Sessions retain their original
+Session, native Tab, and URL via the explicit handoff receipt. Unsafe or
+non-quiescent ownership is deferred; `--force` may still interrupt it.
 
 `webhelm upgrade --force`, `webhelm engine switch rust RELEASE SHA256 --force`,
 and `rust-engine.mjs rust RELEASE SHA256 --force`
@@ -387,3 +386,40 @@ private journal for manual recovery.
 Chrome may independently unload extension-owned pages during reload;
 this is distinct from WebHelm actively navigating them. Live acceptance
 must check focus/activation events and the actual Tab/Group state.
+
+
+### Persistent Idle Pages (v3.0.14)
+
+The Rust managed Runtime serves a strict allowlist of Idle/Lease HTML, JS,
+SVG and locale resources at the fixed loopback origin
+`http://127.0.0.1:19481`. It exposes no Chrome-management RPC endpoint;
+HTTP methods other than GET/HEAD are rejected, static assets are no-store,
+and cross-origin framing/scripts are restricted. Runtime handoff preserves
+this URL; transient listener restarts do not navigate a Chrome Tab.
+
+The **first** explicit Extension update from a legacy
+`chrome-extension://.../helm.html?role=idle` page migrates each verified,
+**inactive** Idle Tab to the new HTTP origin without changing Tab ID or Group
+ID. It refuses active/loading/ambiguous tabs, records the old URL, and can
+roll the migration back if the Extension transaction fails. Subsequent
+Extension reloads neither park nor navigate Chrome tabs and never rebuild
+an intact Workspace. Lease identity URLs use the same independent origin;
+Workspace URL parsing accepts both URL formats during migration.
+
+The HTTP page's advertising functionality talks to the Extension via
+`externally_connectable`. The Extension's `onMessageExternal` authorizes the
+exact sender URL, Tab ID, configured Workspace and Group title before
+handling only the allowlisted ad messages and remote commerce requests.
+No general browser-control API is exposed. The browser profile must allow
+unpacked extensions (Chrome Developer Mode ON): a fresh headless profile
+with Developer Mode OFF can temporarily load an unpacked Extension but
+**disable** it on a subsequent reload (`unsupportedDeveloperExtension`).
+The isolated E2E explicitly configures Chrome Developer Mode via its
+`chrome://extensions` control before testing reloads.
+
+Acceptance: `scripts/test-silent-upgrade.mjs` checks the one-time Idle URL
+migration, stable foreground focus/Tab/Group identities, HTTP page assets,
+functional authenticated ad-message bridge, and **two successive** direct
+`chrome.runtime.reload()` calls without `Extensions.loadUnpacked`, parking,
+or browser Tab activation. `scripts/test-session-handoff.mjs` separately
+verifies two consecutive Runtime swaps with the same resident Session.

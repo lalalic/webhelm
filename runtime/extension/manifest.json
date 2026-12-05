@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "WebHelm",
-  "version": "3.0.13",
+  "version": "3.0.14",
   "description": "__MSG_extension_description__",
   "default_locale": "en",
   "permissions": [
@@ -12,6 +12,7 @@
     "contextMenus",
     "alarms"
   ],
+  "externally_connectable": {"matches": ["http://127.0.0.1/*"]},
   "host_permissions": [
     "http://*/*",
     "https://*/*"

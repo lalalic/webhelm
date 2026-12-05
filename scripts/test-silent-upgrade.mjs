@@ -56,13 +56,61 @@ async function extensionEval(p,expression){
   return r.result.value;
  }finally{ws.close()}
 }
-const snapshot=p=>extensionEval(p,`(async()=>({version:chrome.runtime.getManifest().version,active:(await chrome.tabs.query({active:true})).map(t=>({id:t.id,url:t.url,windowId:t.windowId})),groups:(await chrome.tabGroups.query({})).map(g=>({id:g.id,title:g.title,collapsed:g.collapsed,windowId:g.windowId})),tabs:(await chrome.tabs.query({})).filter(t=>t.url===${JSON.stringify(url)}||t.url?.startsWith('chrome-extension://kkkpgmhpoeceojalkpfdidffdfnlgdog/')).map(t=>({id:t.id,groupId:t.groupId,url:t.url,active:t.active,windowId:t.windowId,index:t.index}))}))()`);
+// Tests use a fresh Chrome profile. Unpacked extensions require Chrome's
+// Developer mode to remain enabled across successive MV3 reloads.
+// Configure this in the fixture ONLY, before foreground focus monitoring.
+async function enableFixtureDeveloperMode(endpoint){
+ const meta=await (await fetch(endpoint+'/json/version')).json();
+ const ws=new WebSocket(meta.webSocketDebuggerUrl);
+ await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject});
+ let id=0;const pending=new Map();
+ ws.onmessage=event=>{const x=JSON.parse(event.data),p=pending.get(x.id);
+  if(p){pending.delete(x.id);x.error?p.reject(Error(x.error.message)):p.resolve(x.result)}
+ };
+ const send=(method,params={},sessionId)=>new Promise((resolve,reject)=>{
+  const serial=++id;pending.set(serial,{resolve,reject});
+  ws.send(JSON.stringify({id:serial,method,params,...(sessionId?{sessionId}:{})}));
+ });
+ let tab,sessionId;
+ try{
+  tab=(await send('Target.createTarget',{url:'chrome://extensions/',background:true})).targetId;
+  sessionId=(await send('Target.attachToTarget',{targetId:tab,flatten:true})).sessionId;
+  await send('Runtime.enable',{},sessionId);
+  const script=`(async()=>{
+   let manager,toolbar,toggle;
+   for(let i=0;i<50;i++){
+    manager=document.querySelector('extensions-manager');
+    toolbar=manager?.shadowRoot?.querySelector('extensions-toolbar');
+    toggle=toolbar?.shadowRoot?.querySelector('#devMode');
+    if(toggle)break;
+    await new Promise(resolve=>setTimeout(resolve,50));
+   }
+   if(!toggle)throw Error('Chrome Developer mode control missing');
+   if(!toggle.checked)toggle.click();
+   for(let i=0;i<50;i++){
+    if(manager.inDevMode&&toggle.checked)return {enabled:true};
+    await new Promise(resolve=>setTimeout(resolve,50));
+   }
+   throw Error('Chrome Developer mode did not persist');
+  })()`;
+  const r=await send('Runtime.evaluate',{expression:script,returnByValue:true,awaitPromise:true},sessionId);
+  assert.ok(!r.exceptionDetails,'Cannot enable Developer mode: '+JSON.stringify(r.exceptionDetails));
+  assert.equal(r.result.value?.enabled,true,'Fixture Developer mode must be on');
+  console.log('FIXTURE_DEVELOPER_MODE_ON');
+ }finally{
+  if(sessionId)await send('Target.detachFromTarget',{sessionId}).catch(()=>{});
+  if(tab)await send('Target.closeTarget',{targetId:tab}).catch(()=>{});
+  ws.close();
+ }
+}
+const snapshot=p=>extensionEval(p,`(async()=>({version:chrome.runtime.getManifest().version,active:(await chrome.tabs.query({active:true})).map(t=>({id:t.id,url:t.url,windowId:t.windowId})),groups:(await chrome.tabGroups.query({})).map(g=>({id:g.id,title:g.title,collapsed:g.collapsed,windowId:g.windowId})),tabs:(await chrome.tabs.query({})).filter(t=>t.url===${JSON.stringify(url)}||t.url?.startsWith('chrome-extension://kkkpgmhpoeceojalkpfdidffdfnlgdog/')||t.url?.startsWith('http://127.0.0.1:19481/')).map(t=>({id:t.id,groupId:t.groupId,url:t.url,active:t.active,windowId:t.windowId,index:t.index}))}))()`);
 let pass=false;
 try{
  const old=await candidate(oldPath,oldSha),next=await candidate(newPath,newSha);
  assert.notEqual(old.version,next.version);
  await installSelected(old,request);
  const first=await call('ping');
+ await enableFixtureDeveloperMode(first.managed_chrome.endpoint);
  await extensionEval(first,`(async()=>{const w=await chrome.windows.getLastFocused({windowTypes:['normal']});const t=await chrome.tabs.create({windowId:w.id,url:${JSON.stringify(url)},active:true});const g=await chrome.tabs.group({tabIds:[t.id]});await chrome.tabGroups.update(g,{title:'Fixture user group',collapsed:false});return t.id})()`);
  const before=await wait(async()=>{const s=await snapshot(first);return s.tabs.length&&s.active.some(t=>t.url===url)?s:null},'foreground fixture');
  const watchFocus=async()=>{
@@ -131,11 +179,9 @@ try{
  assert.deepEqual(rollbackFocus.events,[],'Foreground Tab changed focus during rollback');
  assert.equal(rollbackFocus.focused,true);assert.equal(rollbackFocus.visible,'visible');
  console.log('RUNTIME_ONLY_ROLLBACK_PASS',JSON.stringify({chrome:restored.managed_chrome.pid,core:restored.pid,extension:observed.version}));
- // A separate, explicitly approved Extension operation must enforce its own
- // preflight; the inactive Advance page blocks it but did not block Runtime.
+ // The direct Extension operation must preserve active foreground, native
+ // Group and Tab IDs, with a ONE-TIME URL migration to the HTTP Idle origin.
  process.env.WEBHELM_EXTENSION_UPDATE_APPROVED='1';
- await assert.rejects(updateExtension(next,{request,nodeEntry:null}),/Non-idle WebHelm|silent upgrade deferred/);
- assert.equal((await call('ping')).pid,restored.pid);
  await extensionEval(restored,`chrome.tabs.remove(${advance}).then(()=>true)`);
  const beforeExtension=await snapshot(restored);
  const extensionFocusProbe=await watchFocus();
@@ -145,18 +191,73 @@ try{
  assert.equal(selection().release,next.release);
  assert.equal(extensionSelection().release,next.release);
  const updated=await call('ping');
- assert.notEqual(updated.pid,restored.pid);
- assert.equal(updated.version,next.version);
+ assert.equal(updated.pid,restored.pid,'Extension reload must not stop Runtime');
  assert.equal(updated.managed_chrome.pid,first.managed_chrome.pid);
  const extObserved=await snapshot(updated);
  assert.equal(extObserved.version,next.version);
  assert.deepEqual(extObserved.active,beforeExtension.active);
- assert.deepEqual(extObserved.groups,beforeExtension.groups);
- assert.deepEqual(extObserved.tabs,beforeExtension.tabs);
+ assert.deepEqual(extObserved.groups,beforeExtension.groups,'Extension reload must retain Group identity');
+ const beforeTabs=beforeExtension.tabs.map(t=>({...t,url:t.url?.replace(
+  /^chrome-extension:\/\/kkkpgmhpoeceojalkpfdidffdfnlgdog\/helm.html\?(?=.*role=idle)/,
+  'http://127.0.0.1:19481/helm.html?'
+ )}));
+ assert.deepEqual(extObserved.tabs,beforeTabs,'Only first-time Idle URL migration is allowed');
+ // Prove the migrated page actually executes scripts and can communicate
+ // through its allowlisted external Extension channel (not just retain an ID).
+ const idleTab=extObserved.tabs.find(t=>t.url?.startsWith('http://127.0.0.1:19481/helm.html?'));
+ assert.ok(idleTab,'Persistent HTTP Idle tab missing');
+ const htmlResponse=await fetch('http://127.0.0.1:19481/helm.html');
+ assert.equal(htmlResponse.status,200);
+ assert.match(await htmlResponse.text(),/id="sponsor-area"/);
+ assert.equal((await fetch('http://127.0.0.1:19481/service-worker.mjs')).status,404);
+ const meta=await(await fetch(updated.managed_chrome.endpoint+'/json/version')).json();
+ const ws=new WebSocket(meta.webSocketDebuggerUrl);
+ await new Promise((res,rej)=>{ws.onopen=res;ws.onerror=rej});
+ let seq=0;const pending=new Map();
+ ws.onmessage=event=>{const x=JSON.parse(event.data),p=pending.get(x.id);
+  if(p){pending.delete(x.id);x.error?p.reject(Error(x.error.message)):p.resolve(x.result)}
+ };
+ const cdpSend=(method,params={},sessionId)=>new Promise((resolve,reject)=>{
+  const id=++seq;pending.set(id,{resolve,reject});
+  ws.send(JSON.stringify({id,method,params,...(sessionId?{sessionId}:{})}));
+ });
+ let idleSid;
+ try{
+  const target=(await cdpSend('Target.getTargets')).targetInfos.find(t=>t.type==='page'&&t.url===idleTab.url);
+  assert.ok(target,'HTTP Idle CDP page missing');
+  idleSid=(await cdpSend('Target.attachToTarget',{targetId:target.targetId,flatten:true})).sessionId;
+  const expression=`Promise.race([
+   (async()=>{
+    const bridge=await import('/idle-bridge.mjs');
+    const response=await bridge.idleMessage('ads.identity');
+    return {title:document.title,status:document.getElementById('status-label')?.textContent,reply:response};
+   })(),new Promise((_,reject)=>setTimeout(()=>reject(Error('Idle bridge timed out')),4000))
+  ])`;
+  const reply=await cdpSend('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true},idleSid);
+  assert.ok(!reply.exceptionDetails,JSON.stringify(reply.exceptionDetails));
+  assert.equal(reply.result.value.title,'WebHelm · Idle');
+  assert.equal(reply.result.value.reply?.ok,true,'HTTP Idle advertisement bridge failed');
+  console.log('PERSISTENT_IDLE_HTTP_BRIDGE_PASS',JSON.stringify({tabId:idleTab.id,groupId:idleTab.groupId,bridge:reply.result.value.reply.ok}));
+ }finally{
+  if(idleSid)await cdpSend('Target.detachFromTarget',{sessionId:idleSid}).catch(()=>{});
+  ws.close();
+ }
  const extensionFocus=await extensionFocusProbe();
  assert.deepEqual(extensionFocus.events,[]);
  assert.equal(extensionFocus.focused,true);
- console.log('EXPLICIT_EXTENSION_UPDATE_PASS',JSON.stringify({chrome:updated.managed_chrome.pid,core:updated.pid,extension:extObserved.version}));
+ const {reloadAndVerify}=await import('../runtime/extension-direct-update.mjs');
+ for(let i=0;i<2;i++){
+  const repeatedFocusProbe=await watchFocus();
+  await reloadAndVerify(updated.managed_chrome.endpoint,next.version);
+  const afterReload=await snapshot(updated);
+  assert.deepEqual(afterReload.tabs,extObserved.tabs,'Repeat reload changed Tab IDs or URLs');
+  assert.deepEqual(afterReload.groups,extObserved.groups,'Repeat reload rebuilt Workspace group');
+  assert.deepEqual(afterReload.active,extObserved.active,'Repeat reload activated another tab');
+  const repeatFocus=await repeatedFocusProbe();
+  assert.deepEqual(repeatFocus.events,[]);
+  assert.equal(repeatFocus.focused,true);
+ }
+ console.log('PERSISTENT_IDLE_DOUBLE_EXTENSION_RELOAD_PASS',JSON.stringify({chrome:updated.managed_chrome.pid,core:updated.pid,extension:extObserved.version,groupIds:extObserved.groups.map(g=>g.id),tabIds:extObserved.tabs.map(t=>t.id)}));
  pass=true;
 }finally{
  try{await stop()}catch(e){pass=false;console.error('Fixture stop:',e.message)}

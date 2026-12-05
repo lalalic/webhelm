@@ -21,7 +21,7 @@ function evaluate(query) {
     },
   };
   const location = new URL('chrome-extension://kkkpgmhpoeceojalkpfdidffdfnlgdog/helm.html' + query);
-  vm.runInNewContext(page, {document, location, URLSearchParams,t,localizePage:()=>{}}, {timeout: 1000});
+  vm.runInNewContext(page, {document, location, URLSearchParams,t,localizePage:()=>{},initializeIdleLocale:()=>Promise.resolve()}, {timeout: 1000});
   return {title: document.title, values: Object.fromEntries([...elements].map(([key, value]) => [key, value.textContent]))};
 }
 
@@ -89,6 +89,6 @@ test('legacy workspace.html still preserves existing lease identity',()=>{
   const elements = new Map(ids.map(id=>[id,{textContent:''}]));
   const document = {title:'',getElementById:id=>elements.get(id)};
   const location = new URL('chrome-extension://kkkpgmhpoeceojalkpfdidffdfnlgdog/workspace.html?workspace=Harness&role=lease&tabId=75');
-  vm.runInNewContext(page,{document,location,URLSearchParams,t,localizePage:()=>{}},{timeout:1000});
+  vm.runInNewContext(page,{document,location,URLSearchParams,t,localizePage:()=>{},initializeIdleLocale:()=>Promise.resolve()},{timeout:1000});
   assert.equal(document.title,'__BW_TAB_75__');
 });

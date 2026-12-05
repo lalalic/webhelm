@@ -3,7 +3,7 @@
 import {setTimeout as sleep} from 'node:timers/promises';
 const PREFIX='chrome-extension://kkkpgmhpoeceojalkpfdidffdfnlgdog/';
 
-async function connect(endpoint){
+export async function connect(endpoint){
  const url=new URL(endpoint);
  if(url.protocol!=='http:'||url.hostname!=='127.0.0.1'||!url.port)
   throw Error('Extension update requires a managed loopback Chrome endpoint');
@@ -34,12 +34,11 @@ async function connect(endpoint){
   ws.send(JSON.stringify({id:serial,method,params,...(sessionId?{sessionId}:{})}));
  });
  async function evaluate(expression){
-  let targets=(await send('Target.getTargets')).targetInfos;
-  let worker=targets.find(t=>t.type==='service_worker'&&t.url?.startsWith(PREFIX));
-  if(!worker){
-   await send('ServiceWorker.startWorker',{scopeURL:PREFIX});
-   targets=(await send('Target.getTargets')).targetInfos;
+  let worker=null;
+  for(let attempt=0;attempt<30&&!worker;attempt++){
+   const targets=(await send('Target.getTargets')).targetInfos;
    worker=targets.find(t=>t.type==='service_worker'&&t.url?.startsWith(PREFIX));
+   if(!worker)await sleep(150);
   }
   if(!worker)throw Error('WebHelm Extension worker unavailable');
   const attached=await send('Target.attachToTarget',{targetId:worker.targetId,flatten:true});

@@ -1,4 +1,6 @@
-import {t,localizeError} from "./i18n.mjs";
+import {t,localizeError,initializeIdleLocale} from "./i18n.mjs";
+void initializeIdleLocale();
+import {idleMessage} from "./idle-bridge.mjs";
 import {api,ads,publicStats} from "./commerce-config.mjs";
 import {httpsUrl,loadAdImage,validateAdUpload,encodeAdUpload,decodeAdPreview,campaignQuote} from "./ad-creative.mjs";
 const params=new URLSearchParams(location.search);
@@ -17,7 +19,7 @@ if(params.get("role")==="idle"&&params.get("workspace")){
   for(const id of ["days","persons","start-day","destination","upload-ad","use-url","image-file","preview-url","image-url","cancel-url","close-reserve"])$(id).disabled=submitting;
  }
  for(const id of ["days","persons","start-day","destination"])$(id).oninput=updateBudget;
- async function localAds(method,args={}){const r=await chrome.runtime.sendMessage({method,args});return r?.ok?r.result:null}
+ async function localAds(method,args={}){const r=await idleMessage(method,args);return r?.ok?r.result:null}
  function scheduleView(sponsor,request){
   if(!sponsor.token||visibleEvents.has(sponsor.token))return;
   const eventId=crypto.randomUUID();
@@ -31,7 +33,7 @@ if(params.get("role")==="idle"&&params.get("workspace")){
  function clearImage(){if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null}}
  function stopRefresh(){generation++;clearTimeout(timer);clearTimeout(viewTimer)}
  function showPlaceholder(){
-  clearImage();link.dataset.empty="true";link.dataset.preview="false";link.href="#upload";image.src=chrome.runtime.getURL(t("placeholder_asset","ad-placeholder.svg"));image.alt=t("reserve_ad_alt","Reserve advertising space");area.hidden=link.hidden=false;
+  clearImage();link.dataset.empty="true";link.dataset.preview="false";link.href="#upload";image.src=new URL(t("placeholder_asset","ad-placeholder.svg"),import.meta.url).href;image.alt=t("reserve_ad_alt","Reserve advertising space");area.hidden=link.hidden=false;
  }
  function showSponsor(url,destination){
   clearImage();objectUrl=url;link.dataset.empty="false";link.dataset.preview="false";link.href=destination;image.src=url;image.alt=t("sponsor_alt","Sponsored advertisement");area.hidden=link.hidden=false;

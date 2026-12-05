@@ -10,6 +10,7 @@ import {CONFIG_ROOT,RUNTIME_DIR,LOCAL_ROOT} from './config-paths.mjs';
 import {releaseNode} from './device-node.mjs';
 import {verifyRelease} from './release-integrity.mjs';
 import {installedVersion,reloadAndVerify} from './extension-direct-update.mjs';
+import {migrateIdleTabs,restoreIdleTabs} from './idle-migration.mjs';
 import {pathToFileURL} from 'node:url';
 
 const selectionPath=path.join(CONFIG_ROOT,'engine-selection.json');
@@ -256,7 +257,7 @@ export async function updateExtension(target,{request,force=false}){
  const updateLock=path.join(RUNTIME_DIR,'auto-upgrade.lock');
  const journal=path.join(CONFIG_ROOT,'extension-update.lock');
  const updater=await fsp.open(updateLock,'wx',0o600);
- let receipt,staged=false,chromePid,uncertain=false;
+ let receipt,staged=false,chromePid,uncertain=false,migration=null;
  try{
   if(present(switchPath))throw Error('Runtime upgrade already in progress');
   receipt=await fsp.open(journal,'wx',0o600);
@@ -277,6 +278,7 @@ export async function updateExtension(target,{request,force=false}){
    return stageExtension(destination);
   };
   try{
+   migration=await migrateIdleTabs(endpoint);
    const result=await stage(target);staged=result.updated||before!==target.version;
    if(staged||before!==target.version)await reloadAndVerify(endpoint,target.version);
    if(await installedVersion(endpoint)!==target.version)throw Error('Extension version verification failed');
@@ -286,10 +288,12 @@ export async function updateExtension(target,{request,force=false}){
    await writeExtensionChoice(target);
    return {changed:false,extension_updated:true,engine:'rust',pid:after.pid,chrome_pid:chromePid,version:target.version,reloaded:staged||before!==target.version};
   }catch(error){
-   if(!staged)throw error;
    try{
-    await stage(previous);
-    await reloadAndVerify(endpoint,previous.version);
+    if(staged){
+     await stage(previous);
+     await reloadAndVerify(endpoint,previous.version);
+    }
+    if(migration)await restoreIdleTabs(endpoint,migration);
     if(await installedVersion(endpoint)!==previous.version)throw Error('Rollback version not verified');
     await writeExtensionChoice(previous);
     return {changed:false,rolled_back:true,extension_updated:false,chrome_pid:chromePid,error:String(error.message)};

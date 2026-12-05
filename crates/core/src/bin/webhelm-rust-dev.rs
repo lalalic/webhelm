@@ -1,5 +1,4 @@
 //! Rust daemon: explicit isolated development or supervised managed mode.
-//! Managed ownership is never inferred from an unverified remote endpoint.
 use serde_json::json;
 #[path = "support/abandoned.rs"]
 mod abandoned;
@@ -7,6 +6,8 @@ mod abandoned;
 mod config;
 #[path = "support/extension_upgrade.rs"]
 mod extension_upgrade;
+#[path = "support/idle_host.rs"]
+mod idle_host;
 #[path = "support/managed.rs"]
 mod managed;
 #[path = "support/runtime.rs"]
@@ -122,6 +123,7 @@ async fn run(mut config: Config) -> Result<(), String> {
     };
     let mut connection = BrowserConnection::new(port);
     let browser = connection.get().await.map_err(|e| e.to_string())?;
+    let _idle_host = idle_host::managed(&config.repo, config.managed.is_some()).await?;
     let extension = Arc::new(ExtensionRpc::new(browser.clone()));
     if config.live.is_none() && config.managed.is_none() {
         extension
