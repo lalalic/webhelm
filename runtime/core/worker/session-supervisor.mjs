@@ -70,6 +70,7 @@ export function createSessionSupervisor({entry=ENTRY}={}) {
       try{
         active=current(msg.run);
         if(!Array.isArray(msg.args))throw Error('Invalid Action helper arguments');
+        if(session.healing&&['new_tab','close_tab','switch_tab','activate_tab'].includes(msg.name))throw Error('HealAgent cannot change Tab ownership');
         let fn,args=msg.args;
         if(msg.name==='webmcp.tools')fn=active.helpers.webmcp.tools;
         else if(msg.name==='webmcp.tool'){

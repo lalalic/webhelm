@@ -17,6 +17,10 @@ and engine migration/upgrade strategy are verified.
 Human-action ask/resume is implemented in Node Core, CLI and control mailbox.
 Local regression tests cover callback success/failure, duplicate requests and
 normal idle expiry; real Chrome acceptance is still pending.
-Remaining Core work includes scoped HealAgent handoff and verification,
-and silent upgrade/lease recovery. Do not deploy this branch as a
+HealAgent reuses the original Session ID with no new token in Node Core.
+The Action lock is released before the provider runs; Session/Tab ownership
+changes are refused during recovery, and output is independently verified.
+Local integration covers a real provider and CLI over isolated IPC with
+fixture browser helpers; real Chrome and model acceptance remain pending.
+Remaining Core work includes silent upgrade/lease recovery. Do not deploy this branch as a
 drop-in 3.0.14 replacement before equivalent live acceptance.

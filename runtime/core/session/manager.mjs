@@ -197,6 +197,7 @@ async function reconcileWorkspaceSessions(workspace){
 async function stopSession(sid){
   const s=sessions.get(sid);
   if(!s)throw Error(`unknown session_id: ${sid}`);
+  if(s.healing)throw Error('Session is borrowed by HealAgent; retry after recovery');
   s.closing=true;
   // A timeout does not cancel a queued mutex callback. Fence this stop
   // attempt before it can touch a Session whose close request failed.

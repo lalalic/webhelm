@@ -26,7 +26,7 @@ function runCommand(args){
 export function createUserActions({sessions,heartbeatSession,execute=runCommand}){
   function get(id){
     const s=sessions.get(id);
-    if(!s||s.closing||s.poisoned)throw Error('Unknown or expired Session');
+    if(!s||s.closing||s.poisoned||s.healing)throw Error('Unknown or expired Session');
     if(s.resumeRunning)throw Error('Resume already running');
     return s;
   }
