@@ -8,6 +8,7 @@ import {randomUUID} from 'node:crypto';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {CONFIG_ROOT,RUNTIME_DIR} from './config-paths.mjs';
 import {releaseNode} from './device-node.mjs';
+import {preflightSilentUpgrade} from './extension-upgrade-preflight.mjs';
 import {verifyRelease} from './release-integrity.mjs';
 
 const selectionPath=path.join(CONFIG_ROOT,'engine-selection.json');
@@ -245,7 +246,7 @@ export async function switchEngine(next,{request,nodeEntry}){
   if(versionChange&&(old.engine!=='rust'||next.engine!=='rust'))throw Error('Cross-version engine migration requires two verified Rust releases');
   if(versionChange&&next.engine==='rust'&&next.version.split('.').map(Number)[0]<incumbent.version.split('.').map(Number)[0])throw Error('Refusing major version downgrade');
   if(JSON.stringify(old)===JSON.stringify(next)){clear=true;return {changed:false,engine:old.engine,pid:incumbent.pid};}
-  const refreshOwner=refreshCapable(old)?old:refreshCapable(next)?next:null;
+  const refreshOwner=refreshCapable(next)?next:refreshCapable(old)?old:null;
   if(versionChange&&!refreshOwner)throw Error('Silent Extension upgrade requires a capable release; Chrome will not be restarted');
   // Same-version legacy engine switches retain the original contract. A
   // refresh-capable Rust pair also handles changed files at the same version.
@@ -259,6 +260,7 @@ export async function switchEngine(next,{request,nodeEntry}){
   if(!Number.isSafeInteger(incumbent.pid)||incumbent.pid<=1||Number(fs.readFileSync(lock,'utf8').trim())!==incumbent.pid)throw Error('Incumbent IPC lock identity mismatch');
   const p=await prepare(request);prepared=true;
   if(p.pid!==incumbent.pid)throw Error('Incumbent changed during prepare');
+  if(refresh)await preflightSilentUpgrade(incumbent.managed_chrome.endpoint);
   const stopped=await request({op:'upgrade-commit'},false);
   if(!stopped.stopping||stopped.pid!==incumbent.pid)throw Error('Invalid commit receipt');
   committed=true;prepared=false;
@@ -283,7 +285,15 @@ export async function switchEngine(next,{request,nodeEntry}){
     if(!done)throw Error('Activation child did not exit; journal retained: '+error.message);
    }
    await waitVacant();
-   if(refresh)refreshExtension(refreshOwner,old,incumbent.managed_chrome.pid);
+   if(refresh){
+    try{refreshExtension(refreshOwner,old,incumbent.managed_chrome.pid)}
+    catch(restoreError){
+     // A new candidate may be verified on disk yet fail to launch its
+     // helper. The incumbent remains trusted and must own restoration.
+     if(refreshOwner?.release===old.release||!refreshCapable(old))throw restoreError;
+     refreshExtension(old,old,incumbent.managed_chrome.pid);
+    }
+   }
    await writeChoice(old);
    const restoredAttempt=await launch(old,nodeEntry,{prepared:old.engine==='rust'});
 

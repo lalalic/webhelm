@@ -152,7 +152,9 @@ export async function ensureManagedChrome(){
     let child;
     try{
       const args=chromeLaunchArgs(PROFILE,port,extension.path,major);
-      if(process.env.WEBHELM_MANAGED_BOOTSTRAP==='1'&&process.env.WEBHELM_MANAGED_HEADLESS==='1')args.splice(-1,0,'--headless=new','--disable-gpu');
+      if(process.env.WEBHELM_MANAGED_BOOTSTRAP==='1'&&process.env.WEBHELM_MANAGED_HEADLESS==='1')
+        // Disposable E2E Chrome must not touch the user's login Keychain.
+        args.splice(-1,0,'--headless=new','--disable-gpu','--password-store=basic','--use-mock-keychain');
       child=spawn(chrome,args,
         {detached:true,stdio:['ignore',log,log]});
       child.unref();

@@ -1,6 +1,7 @@
 //! Exclusive, short-lived browser owner during a verified engine transaction.
 //! Use the legacy Node staging implementation, but keep all CDP in Rust.
 use super::{
+    extension_parking::Parking,
     managed::Managed,
     runtime::{read_receipt, supervisor_lock},
 };
@@ -73,8 +74,20 @@ pub async fn run(args: Vec<OsString>) -> Result<(), String> {
             Err(CdpError::Remote{code,message,..}) if code == -32601 || message.to_lowercase().contains("method not available") =>None,
             Err(e)=>return Err(e.to_string())
         };
-        // Verify legacy worker before modifying its files. Never start Chrome.
-        if installed.is_none(){extension.wait_ready().await?;}
+        // Verify existing worker before modifying its files. Never start Chrome.
+        extension.wait_ready_silent().await?;
+        // Preserve original inactive Tab IDs and Group IDs by parking
+        // extension idle pages on a loopback-only neutral document before
+        // Chrome unloads the Extension. The page must not inherit the
+        // Extension origin and no browser foreground operation is allowed.
+        // An interrupted prior refresh retains a private parking journal.
+        // A previous failed refresh may have left parked Tabs. Restore
+        // them first, then start a fresh fenced park for this transaction.
+        if let Some(saved)=Parking::pending(&config,live.pid)? {
+            saved.restore(&extension).await?;
+            saved.complete()?;
+        }
+        let parking=Parking::begin(&extension,&config,live.pid).await?;
         let stage=tokio::time::timeout(Duration::from_secs(20),tokio::process::Command::new(&node)
             .args(["--input-type=module","-e","import {pathToFileURL} from 'node:url';const {stageExtension}=await import(pathToFileURL(process.argv[1]).href);console.log(JSON.stringify(stageExtension(process.argv[2])));"])
             .arg(target.join("runtime/extension-manager.mjs")).arg(managed.local.join("extension"))
@@ -90,8 +103,11 @@ pub async fn run(args: Vec<OsString>) -> Result<(), String> {
             if receipt["updated"]==true || !correct {extension.load(&dir).await?;}
         }else if receipt["updated"]==true || extension.verify_reloaded(expected).await.is_err() {extension.reload_installed().await?;}
         extension.verify_reloaded(expected).await?;
+        parking.restore(&extension).await?;
+        let preserved=parking.len();
+        parking.complete()?;
         live.verify()?;
-        println!("{}",json!({"version":expected,"chrome_pid":live.pid,"reloaded":true}));
+        println!("{}",json!({"version":expected,"chrome_pid":live.pid,"reloaded":true,"preserved_tabs":preserved}));
         Ok(())
     }.await;
     connection.close().await;

@@ -18,7 +18,7 @@ const config=path.join(home,'.config/webhelm'),runtime=path.join(config,'runtime
 const local=path.join(home,'.local/webhelm'),profile=path.join(local,'chrome');
 await fs.mkdir(runtime,{recursive:true,mode:0o700});
 await fs.cp(path.join(root,'crates/core/tests/fixtures/policy-platforms'),path.join(local,'platforms'),{recursive:true});
-const file=path.join(home,'proof.html');await fs.writeFile(file,'<title>Foreground proof</title>');
+const file=path.join(home,'proof.html');await fs.writeFile(file,`<title>Foreground proof</title><script>window.focusEvents=[];for(const e of ['focus','blur','visibilitychange','pagehide','pageshow'])(e==='visibilitychange'?document:window).addEventListener(e,()=>window.focusEvents.push({event:e,visibility:document.visibilityState,focused:document.hasFocus(),time:Date.now()}));</script>`);
 const url=pathToFileURL(file).href;
 const {request}=await import('../runtime/core/ipc/client.mjs');
 const {candidate,installSelected,switchEngine,selection}=await import('../runtime/engine-selection.mjs');
@@ -56,7 +56,7 @@ async function extensionEval(p,expression){
   return r.result.value;
  }finally{ws.close()}
 }
-const snapshot=p=>extensionEval(p,`(async()=>({version:chrome.runtime.getManifest().version,active:(await chrome.tabs.query({active:true})).map(t=>({id:t.id,url:t.url,windowId:t.windowId})),groups:(await chrome.tabGroups.query({})).filter(g=>g.title==='Fixture user group').map(g=>({id:g.id,collapsed:g.collapsed})),tabs:(await chrome.tabs.query({})).filter(t=>t.url===${JSON.stringify(url)}).map(t=>({id:t.id,groupId:t.groupId,url:t.url}))}))()`);
+const snapshot=p=>extensionEval(p,`(async()=>({version:chrome.runtime.getManifest().version,active:(await chrome.tabs.query({active:true})).map(t=>({id:t.id,url:t.url,windowId:t.windowId})),groups:(await chrome.tabGroups.query({})).map(g=>({id:g.id,title:g.title,collapsed:g.collapsed,windowId:g.windowId})),tabs:(await chrome.tabs.query({})).filter(t=>t.url===${JSON.stringify(url)}||t.url?.startsWith('chrome-extension://kkkpgmhpoeceojalkpfdidffdfnlgdog/helm.html?')).map(t=>({id:t.id,groupId:t.groupId,url:t.url,active:t.active,windowId:t.windowId,index:t.index}))}))()`);
 let pass=false;
 try{
  const old=await candidate(oldPath,oldSha),next=await candidate(newPath,newSha);
@@ -65,6 +65,24 @@ try{
  const first=await call('ping');
  await extensionEval(first,`(async()=>{const w=await chrome.windows.getLastFocused({windowTypes:['normal']});const t=await chrome.tabs.create({windowId:w.id,url:${JSON.stringify(url)},active:true});const g=await chrome.tabs.group({tabIds:[t.id]});await chrome.tabGroups.update(g,{title:'Fixture user group',collapsed:false});return t.id})()`);
  const before=await wait(async()=>{const s=await snapshot(first);return s.tabs.length&&s.active.some(t=>t.url===url)?s:null},'foreground fixture');
+ const watchFocus=async()=>{
+  const endpoint=first.managed_chrome.endpoint;
+  const metadata=await (await fetch(endpoint+'/json/version')).json();
+  const ws=new WebSocket(metadata.webSocketDebuggerUrl);
+  await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject});
+  let id=0;const pending=new Map();
+  ws.onmessage=e=>{const v=JSON.parse(e.data),p=pending.get(v.id);if(p){pending.delete(v.id);v.error?p.reject(Error(v.error.message)):p.resolve(v.result)}};
+  const send=(method,params={},sessionId)=>new Promise((resolve,reject)=>{const current=++id;pending.set(current,{resolve,reject});ws.send(JSON.stringify({id:current,method,params,...(sessionId?{sessionId}:{})}));});
+  const target=(await send('Target.getTargets')).targetInfos.find(t=>t.type==='page'&&t.url===url);
+  const {sessionId}=await send('Target.attachToTarget',{targetId:target.targetId,flatten:true});
+  await send('Runtime.evaluate',{expression:'window.focusEvents=[];true',returnByValue:true},sessionId);
+  return async()=>{const r=await send('Runtime.evaluate',{expression:'({events:window.focusEvents,visible:document.visibilityState,focused:document.hasFocus()})',returnByValue:true},sessionId);await send('Target.detachFromTarget',{sessionId});ws.close();return r.result.value};
+ };
+ const focusProbe=await watchFocus();
+ const advance=await extensionEval(first,"chrome.tabs.create({url:chrome.runtime.getURL('actions.html'),active:false}).then(t=>t.id)");
+ await assert.rejects(switchEngine(next,{request,nodeEntry:null}),/Non-idle WebHelm|silent upgrade deferred/);
+ await extensionEval(first,`chrome.tabs.remove(${advance}).then(()=>true)`);
+ assert.equal((await call('ping')).pid,first.pid,'Preflight must not restart the Runtime');
  const blocked=await call('start',{url:'about:blank'});
  await assert.rejects(switchEngine(next,{request,nodeEntry:null}),/Active Sessions/);
  await call('stop',{session_id:blocked.session_id});
@@ -75,6 +93,9 @@ try{
  const observed=await snapshot(after);
  assert.equal(observed.version,next.version);
  assert.deepEqual(observed.active,before.active);assert.deepEqual(observed.groups,before.groups);assert.deepEqual(observed.tabs,before.tabs);
+ const focus=await focusProbe();
+ assert.deepEqual(focus.events,[],'Foreground tab changed focus or visibility DURING upgrade');
+ assert.equal(focus.visible,'visible');assert.equal(focus.focused,true);
  console.log('SILENT_CROSS_VERSION_PASS',JSON.stringify({old:old.version,new:next.version,chrome:after.managed_chrome.pid,oldCore:first.pid,newCore:after.pid,active:observed.active,groups:observed.groups}));
  // A verified but unstartable newer candidate must roll back the Extension
  // and Core on that same Chrome, without changing the selected user tab.
@@ -86,9 +107,13 @@ try{
  }
  await fs.writeFile(path.join(broken,'bin/webhelm-rust-dev'),'#!/bin/sh\nexit 17\n',{mode:0o755});
  const sealed=await sealRelease(broken),bad=await candidate(broken,sealed.sha256);
+ const rollbackFocusProbe=await watchFocus();
  const rolled=await switchEngine(bad,{request,nodeEntry:null});assert.equal(rolled.rolled_back,true,JSON.stringify(rolled));
  const restored=await call('ping');assert.equal(restored.version,next.version);assert.equal(restored.managed_chrome.pid,first.managed_chrome.pid);
  assert.deepEqual(await snapshot(restored),observed);assert.equal(selection().release,next.release);
+ const rollbackFocus=await rollbackFocusProbe();
+ assert.deepEqual(rollbackFocus.events,[],'Foreground Tab changed focus during rollback');
+ assert.equal(rollbackFocus.focused,true);assert.equal(rollbackFocus.visible,'visible');
  console.log('SILENT_ROLLBACK_PASS',JSON.stringify({chrome:restored.managed_chrome.pid,core:restored.pid,extension:next.version}));
  pass=true;
 }finally{

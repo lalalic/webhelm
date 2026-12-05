@@ -5,6 +5,8 @@ use serde_json::json;
 mod abandoned;
 #[path = "support/config.rs"]
 mod config;
+#[path = "support/extension_parking.rs"]
+mod extension_parking;
 #[path = "support/extension_upgrade.rs"]
 mod extension_upgrade;
 #[path = "support/managed.rs"]
@@ -54,6 +56,8 @@ async fn start_chrome(config: &Config) -> Result<(Child, u16), String> {
             "--headless=new",
             "--enable-features=WebMCP",
             "--disable-gpu",
+            "--password-store=basic",
+            "--use-mock-keychain",
             "--no-first-run",
             "--no-default-browser-check",
             "--remote-debugging-port=0",
@@ -145,7 +149,11 @@ async fn run(mut config: Config) -> Result<(), String> {
         }
     }
     if let Some(managed) = &config.managed {
-        extension.verify_version(&managed.version).await?;
+        if std::env::var("WEBHELM_MANAGED_PREPARED").as_deref() == Ok("1") {
+            extension.verify_version_silent(&managed.version).await?;
+        } else {
+            extension.verify_version(&managed.version).await?;
+        }
     } else {
         extension.wait_ready().await?;
     }

@@ -249,5 +249,21 @@ previous verified release or retains the journal, never restarts Chrome.
 The new Core verifies the live Extension version and Chrome health before
 releasing admission. Same-version content changes are covered too.
 A legacy updater must be migrated using the new release's CLI, not its old
-installed upgrade command. Cold startup remains available for a truly stopped
+installed upgrade command.
+
+In v3.0.7, the new verified helper is selected for Extension refresh. Before
+committing the old Core, an independent read-only Chrome preflight rejects
+active, loading, or non-idle WebHelm Extension pages. During a permitted
+cutover, the exclusive helper temporarily navigates background WebHelm idle
+tabs to a loopback-only neutral page, preventing Chrome's unpacked Extension
+reload from destroying their native Tab and Group identities. It restores
+their original URLs without activating any tab; a private journal covers
+failed refresh and rollback. If the candidate helper is unstartable, the
+verified incumbent helper performs the rollback. The new Core wakes a
+sleeping Service Worker through CDP without creating an Extension Tab.
+Real isolated Chrome E2E now asserts uninterrupted foreground focus,
+visibility, original Tab IDs, Group IDs, tab ordering, and rollback. A
+potentially visible Extension page causes a safe defer, not a reload.
+Headless-only tests use mock-keychain/basic password store to avoid
+macOS Keychain dialogs; production Chrome flags are unchanged. Cold startup remains available for a truly stopped
 browser. Workspace restoration preserves the user's group expansion state.
