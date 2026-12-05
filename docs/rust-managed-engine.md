@@ -392,7 +392,7 @@ must check focus/activation events and the actual Tab/Group state.
 
 The Rust managed Runtime serves a strict allowlist of Idle/Lease HTML, JS,
 SVG and locale resources at the fixed loopback origin
-`http://127.0.0.1:19481`. It exposes no Chrome-management RPC endpoint;
+the configured loopback origin (legacy Profiles retain port 19481). It exposes no Chrome-management RPC endpoint;
 HTTP methods other than GET/HEAD are rejected, static assets are no-store,
 and cross-origin framing/scripts are restricted. Runtime handoff preserves
 this URL; transient listener restarts do not navigate a Chrome Tab.

@@ -41,8 +41,8 @@ node scripts/rust-engine.mjs extension RELEASE SHA256 --force
 A normal Extension update stages verified files and calls
 `chrome.runtime.reload()` directly, with **no** `Extensions.loadUnpacked`
 refresh and no parking. **One-time v3.0.14 migration only:** verified,
-non-active Extension-origin Idle Tabs are navigated to the stable Rust
-loopback HTTP origin (`127.0.0.1:19481`), retaining Tab and Group IDs;
+non-active Extension-origin Idle Tabs are navigated to the stable per-Profile
+loopback HTTP origin (configured by `idlePort` in `settings.json`; legacy Profiles retain 19481), retaining Tab and Group IDs;
 subsequent reloads do not touch them. The Worker reload may still close
 other Extension-origin pages. Check activation/focus, Tab and Group IDs,
 Session continuity, and the HTTP ad-message bridge. A disposable Chrome
