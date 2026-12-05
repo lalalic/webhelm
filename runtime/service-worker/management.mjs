@@ -1,4 +1,5 @@
 // Policy-only management. All browser ownership remains in Rust.
+import {readSettings,writeSettings} from '../webhelm-settings.mjs';
 import {syncActions} from '../actions-repo.mjs';
 import {createOfficialActionsUpdater} from '../official-auto-update.mjs';
 import {installationStats} from '../installation-stats.mjs';
@@ -6,7 +7,7 @@ import {listActionCatalog,localPlatformCatalog,removeLocalPlatform} from '../pla
 import {listRegistryCatalog,installMarketplacePack,installOfficialPlatform,removeRegistryPack,installedRegistryCatalog,installRegistryPack,rollbackRegistryPack,installAllOfficialActions} from '../registry-packs.mjs';
 import {listPublicCatalog,installPublicPack,removePublicPack,installedPublicCatalog} from '../public-packs.mjs';
 
-export function createManagement({wallet,registry,core,managed}){
+export function createManagement({wallet,registry,core,managed,settingsRoot}){
  let adViewAck=[];
  const stats=installationStats();
  const idle=()=>!registry.activeCount()&&!registry.list().items.length;
@@ -79,6 +80,8 @@ export function createManagement({wallet,registry,core,managed}){
    case 'management-control':{
     let data;
     switch(args.action){
+     case 'setup-status':data=readSettings(settingsRoot);break;
+     case 'setup-improve-enable':case 'setup-improve-disable':data=writeSettings(settingsRoot,args.action==='setup-improve-enable');break;
      case 'actions-catalog':data=await catalog();break;
      case 'pack-install':case 'pack-remove':data=await packMutation(args.action,args);break;
      case 'stats-status':data=stats.status();break;

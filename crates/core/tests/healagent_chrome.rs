@@ -10,6 +10,7 @@ use tokio::{
     process::Command,
     time::{sleep, timeout},
 };
+use webhelm_core::browser::{BrowserConnection, CdpClient};
 
 struct Scratch(PathBuf);
 impl Drop for Scratch {
@@ -36,6 +37,26 @@ async fn call(socket: &Path, value: Value) -> Value {
         .await
         .expect("IPC timeout")
         .unwrap()
+}
+async fn eval(c: &CdpClient, page: &str, expression: &str) -> Value {
+    let r = c
+        .send(
+            "Runtime.evaluate",
+            json!({"expression":expression,"returnByValue":true,"awaitPromise":true}),
+            Some(page),
+        )
+        .await
+        .unwrap();
+    assert!(r.get("exceptionDetails").is_none(), "{r}");
+    r["result"]["value"].clone()
+}
+async fn ready_switch(c: &CdpClient, page: &str, wanted: bool) {
+    timeout(Duration::from_secs(45),async {
+        loop{
+            if eval(c,page,&format!("(()=>{{const e=document.getElementById('help-improve-actions');return Boolean(e&&!e.disabled&&e.checked==={wanted});}})()")).await==true {break}
+            sleep(Duration::from_millis(200)).await;
+        }
+    }).await.expect("Setup switch did not confirm persisted state");
 }
 #[tokio::test]
 #[ignore = "requires local Chrome and Node; isolated profile, no external messages"]
@@ -119,6 +140,93 @@ async fn healagent_reuses_session_and_verifies_action() {
             .as_str()
             .unwrap()
             .contains("not configured")
+    );
+    // Without opt-in recovery succeeds, but even an unsolicited proposal is discarded.
+    let off = call(
+        &socket,
+        run(
+            json!({"message":"default-off","improvement_off":true}),
+            argv.clone(),
+        ),
+    )
+    .await;
+    assert_eq!(off["result"]["healed"], true, "{off}");
+    assert!(!scratch.0.join("healagent-fixes").exists());
+    let port: u16 = std::fs::read_to_string(runtime.join("chrome/DevToolsActivePort"))
+        .unwrap()
+        .lines()
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let c = BrowserConnection::new(port).get().await.unwrap();
+    let created = c
+        .send(
+            "Target.createTarget",
+            json!({"url":"chrome-extension://kkkpgmhpoeceojalkpfdidffdfnlgdog/actions.html"}),
+            None,
+        )
+        .await
+        .unwrap();
+    let advance_target = created["targetId"].as_str().unwrap();
+    let attach = c
+        .send(
+            "Target.attachToTarget",
+            json!({"targetId":advance_target,"flatten":true}),
+            None,
+        )
+        .await
+        .unwrap();
+    let page = attach["sessionId"].as_str().unwrap();
+    timeout(Duration::from_secs(15), async {
+        loop {
+            if eval(
+                &c,
+                page,
+                "Boolean(document.getElementById('setup-tab')?.onclick)",
+            )
+            .await
+                == true
+            {
+                break;
+            }
+            sleep(Duration::from_millis(150)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        eval(
+            &c,
+            page,
+            "Array.from(document.querySelectorAll('.main-tabs [role=tab]'),e=>e.id)"
+        )
+        .await,
+        json!(["actions-tab", "usage-tab", "setup-tab"])
+    );
+    eval(
+        &c,
+        page,
+        "document.getElementById('setup-tab').click();true",
+    )
+    .await;
+    ready_switch(&c, page, false).await;
+    assert_eq!(
+        eval(&c, page, "document.getElementById('setup-panel').hidden").await,
+        false
+    );
+    eval(
+        &c,
+        page,
+        "document.getElementById('help-improve-actions').click();true",
+    )
+    .await;
+    ready_switch(&c, page, true).await;
+    let config_file = scratch.0.join("settings.json");
+    let config: Value = serde_json::from_slice(&std::fs::read(&config_file).unwrap()).unwrap();
+    assert_eq!(config["helpImproveActions"], true);
+    println!(
+        "SETUP UI PASS: third/last tab, default off, switch persisted on via actual Extension RPC"
     );
     // Exercise actual native invocation flag, not just private service IPC.
     let cfg = scratch.0.join("input.json");
@@ -254,6 +362,31 @@ async fn healagent_reuses_session_and_verifies_action() {
                 && fix.get("session_id").is_none()
         );
     }
+    eval(
+        &c,
+        page,
+        "document.getElementById('help-improve-actions').click();true",
+    )
+    .await;
+    ready_switch(&c, page, false).await;
+    let config: Value = serde_json::from_slice(&std::fs::read(&config_file).unwrap()).unwrap();
+    assert_eq!(config["helpImproveActions"], false);
+    let off=call(&socket,json!({"op":"platform-run","platform":"proof","action":"heal","auto_session":true,"url":"data:text/html,<body>off</body>","config":{"message":"opted-out","improvement_off":true},"healagent":argv})).await;
+    assert_eq!(off["result"]["healed"], true, "{off}");
+    assert_eq!(
+        std::fs::read_dir(scratch.0.join("healagent-fixes"))
+            .unwrap()
+            .count(),
+        5
+    );
+    c.send(
+        "Target.closeTarget",
+        json!({"targetId":advance_target}),
+        None,
+    )
+    .await
+    .unwrap();
+    println!("SETUP OPT-OUT PASS: no new proposals, earlier records preserved");
     println!(
         "HEALAGENT CHROME PASS: native CLI, original Session/Tab, forbidden operations, independent verifier/schema rejection, caller and auto cleanup"
     );

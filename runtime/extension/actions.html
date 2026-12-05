@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title data-i18n="advance_title">Advance · WebHelm</title><link rel="stylesheet" href="actions.css"></head>
 <body><header>
 <span class="brand">WebHelm</span>
-<nav class="main-tabs" aria-label="Advance" data-i18n-aria-label="advance"><button type="button" id="actions-tab" aria-selected="true" role="tab" aria-controls="actions-panel" data-i18n="actions">Actions</button><button type="button" id="usage-tab" aria-selected="false" role="tab" aria-controls="usage-panel" data-i18n="usage">Usage</button></nav>
+<nav class="main-tabs" aria-label="Advance" data-i18n-aria-label="advance"><button type="button" id="actions-tab" aria-selected="true" role="tab" aria-controls="actions-panel" data-i18n="actions">Actions</button><button type="button" id="usage-tab" aria-selected="false" role="tab" aria-controls="usage-panel" data-i18n="usage">Usage</button><button type="button" id="setup-tab" aria-selected="false" role="tab" aria-controls="setup-panel" data-i18n="setup_tab">Setup</button></nav>
 <div class="wallet"><span><strong id="balance">—</strong> <span data-i18n="credits_unit">credits</span></span><button id="topup" type="button" disabled title="USD 5 · 500 test credits · Stripe Sandbox" data-i18n-title="topup_price" data-i18n="top_up">Top up</button></div>
 </header>
 <main>
@@ -20,6 +20,11 @@
 <p class="statistics-note" id="statistics-note" data-i18n="statistics_notice">Anonymous statistics are uploaded every 15 minutes by default. See the privacy policy for reporting controls.</p>
 <h2 data-i18n="recent_activity">Recent activity</h2><div class="history-wrap"><table><thead><tr><th scope="col" data-i18n="action">Action</th><th scope="col" data-i18n="date_utc">Date (UTC)</th><th scope="col" data-i18n="status">Status</th><th scope="col" data-i18n="credits">Credits</th></tr></thead><tbody id="history"></tbody></table></div>
 <p id="usage-empty" class="empty" hidden data-i18n="no_usage">No local usage yet.</p>
+</section>
+<section id="setup-panel" role="tabpanel" aria-labelledby="setup-tab" hidden>
+<div class="usage-heading"><div><h1 data-i18n="setup_tab">Setup</h1><p data-i18n="setup_subtitle">WebHelm configuration · This device</p></div><button id="setup-refresh" data-i18n="refresh">Refresh</button></div>
+<div class="setting-row"><div><label for="help-improve-actions" data-i18n="help_improve_actions">Help improve Actions</label><p id="improve-description" data-i18n="improve_description">Let HealAgent save local fix suggestions after recovery. No automatic code changes or uploads. Off by default.</p></div><input id="help-improve-actions" type="checkbox" role="switch" aria-describedby="improve-description" disabled></div>
+<p id="setup-status" role="status" aria-live="polite"></p>
 </section>
 <p id="status" role="status" aria-live="polite"></p>
 <p class="payment-note" id="payment-note" data-i18n="payment_note">Sandbox payments only · No live charges.</p>

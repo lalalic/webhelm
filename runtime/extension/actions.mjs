@@ -7,6 +7,7 @@ const $=id=>document.getElementById(id);
 let items=[],packs=[],selectedTag="",busy=false,billingEnabled=false,balanceLoaded=false,pendingTopups=false,lastReceiptCheck=0;
 let openedPlatform=null;
 const CACHE_KEY="advance.cache.v1";
+let setupLoaded=false,setupBusy=false,setupValue=false;
 let catalogLoaded=false,catalogFresh=false,cacheShown=false,operation="";
 async function readCache(){
  try{
@@ -33,7 +34,13 @@ function syncLoading(){
 }
 async function rpc(method,args={}){const r=await chrome.runtime.sendMessage({method,args});if(!r?.ok)throw Error(r?.error?.message||t("runtime_unavailable","Local Runtime unavailable"));return r.result}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-async function request(action,args={}){
+let requestTail=Promise.resolve();
+function request(action,args={}){
+ const task=requestTail.then(()=>requestOne(action,args));
+ requestTail=task.catch(()=>{});
+ return task;
+}
+async function requestOne(action,args={}){
  // A closed Advance tab may have left a read request in the daemon mailbox.
  // Wait only for definite mailbox-busy responses; never resubmit an accepted
  // or ambiguous write such as a Stripe Checkout or pack installation.
@@ -241,12 +248,38 @@ async function refreshStats(){
  const data=await request("stats-status");
  $("statistics-note").textContent=data.enabled&&data.adsEnabled?t("statistics_notice","Anonymous Action and ad statistics are uploaded every 15 minutes. Use webhelm stats disable to stop reporting."):t("statistics_notice_partial","Reporting follows existing preferences. Use webhelm stats enable or disable to manage both statistics.");
 }
-function selectTab(usage){
- $("actions-panel").hidden=usage;$("usage-panel").hidden=!usage;
- $("actions-tab").setAttribute("aria-selected",String(!usage));$("usage-tab").setAttribute("aria-selected",String(usage));
- if(usage&&!busy)work(async()=>{await refreshWallet(true);await refreshStats()});
+function renderSetup(){
+ $("help-improve-actions").checked=setupValue;
+ $("help-improve-actions").disabled=setupBusy||!setupLoaded;
+ $("setup-refresh").disabled=setupBusy;
 }
-$("actions-tab").onclick=()=>selectTab(false);$("usage-tab").onclick=()=>selectTab(true);
+async function setupRequest(action){
+ if(setupBusy)return;
+ setupBusy=true;renderSetup();
+ $("setup-status").textContent=t("loading","Loading…");
+ try{
+  const data=await request(action);
+  if(typeof data?.helpImproveActions!=="boolean")throw Error(t("settings_unavailable","Configuration unavailable. Refresh to verify."));
+  setupValue=data.helpImproveActions;setupLoaded=true;
+  $("setup-status").textContent=action==="setup-status"?"":t("settings_saved","Settings saved.");
+ }catch(e){
+  setupLoaded=false;
+  $("setup-status").textContent=localizeError(e.message);
+ }finally{setupBusy=false;renderSetup()}
+}
+function selectTab(tab){
+ for(const name of ["actions","usage","setup"]){
+  $(name+"-panel").hidden=name!==tab;
+  $(name+"-tab").setAttribute("aria-selected",String(name===tab));
+ }
+ if(tab==="usage"&&!busy)work(async()=>{await refreshWallet(true);await refreshStats()});
+ if(tab==="setup")setupRequest("setup-status");
+}
+$("actions-tab").onclick=()=>selectTab("actions");
+$("usage-tab").onclick=()=>selectTab("usage");
+$("setup-tab").onclick=()=>selectTab("setup");
+$("setup-refresh").onclick=()=>setupRequest("setup-status");
+$("help-improve-actions").onchange=e=>setupRequest(e.target.checked?"setup-improve-enable":"setup-improve-disable");
 $("search").addEventListener("input",render);$("reload").onclick=()=>work(async()=>{await refresh();await refreshWallet(true)});
 $("usage-refresh").onclick=()=>work(async()=>{await refreshWallet(true);await refreshStats()});
 $("topup").onclick=()=>work(async()=>{

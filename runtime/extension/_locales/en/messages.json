@@ -217,5 +217,11 @@
   "resume_agent": {"message": "Resume agent"},
   "agent_resumed": {"message": "User action acknowledged"},
   "badge_waiting_user": {"message": " · $ARG1$ waiting for user", "placeholders": {"arg1": {"content": "$1"}}},
-  "waiting_user": {"message": "Waiting for user"}
+  "waiting_user": {"message": "Waiting for user"},
+  "setup_tab": {"message": "Setup"},
+  "setup_subtitle": {"message": "WebHelm configuration · This device"},
+  "help_improve_actions": {"message": "Help improve Actions"},
+  "improve_description": {"message": "Let HealAgent save local fix suggestions after recovery. No automatic code changes or uploads. Off by default."},
+  "settings_unavailable": {"message": "Configuration unavailable. Refresh to verify."},
+  "settings_saved": {"message": "Settings saved."}
 }

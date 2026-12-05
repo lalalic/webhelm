@@ -105,7 +105,7 @@ webhelm Skill as needed and use its browser helpers as the primary operation gui
 The borrowed-Session contract overrides ordinary setup/start/stop and
 other Action/human-handoff procedures. Treat the supplied Action source
 as read-only diagnostic context. Suggested permanent fixes must not change
-the Action result. The optional fix proposal file and durable local records
+the Action result. The optional fix proposal file (opt-in via Advance → Setup → Help improve Actions) and durable local records
 are documented in the [HealAgent reference](../skills/webhelm/references/healagent.md). Use only
 `webhelm session exec`, `snapshot` or `tools` with the borrowed ID; never
 stop it or invoke another Action. These are capability and cooperative

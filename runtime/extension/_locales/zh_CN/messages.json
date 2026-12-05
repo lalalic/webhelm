@@ -217,5 +217,11 @@
   "resume_agent": {"message": "恢复 Agent"},
   "agent_resumed": {"message": "已确认人工操作"},
   "badge_waiting_user": {"message": " · $ARG1$ 个会话等待人工操作", "placeholders": {"arg1": {"content": "$1"}}},
-  "waiting_user": {"message": "等待人工操作"}
+  "waiting_user": {"message": "等待人工操作"},
+  "setup_tab": {"message": "设置"},
+  "setup_subtitle": {"message": "WebHelm 配置 · 仅本设备"},
+  "help_improve_actions": {"message": "帮助改进 Actions"},
+  "improve_description": {"message": "允许 HealAgent 在恢复后保存本地修复建议。不自动修改代码或上传。默认关闭。"},
+  "settings_unavailable": {"message": "无法读取配置，请刷新确认。"},
+  "settings_saved": {"message": "设置已保存。"}
 }

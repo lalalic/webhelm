@@ -6,7 +6,7 @@ import {randomUUID} from 'node:crypto';
 import {PlatformQueueRegistry} from '../queue-registry.mjs';
 import {resolveAction,resolveAutomaticAction,validateConfig,queueForAction,contractFor} from '../platforms.mjs';
 import {LocalCredits,actionSucceeded,CREDIT_DB} from '../local-credits.mjs';
-import {join} from 'node:path';
+import {join,dirname} from 'node:path';
 import {validateOutputSchema,validateOutput,healagentCommand} from '../action-output.mjs';
 import {startLocalFileServer} from '../local-file-server.mjs';
 import {createSiteKeepaliveScheduler,heartbeatPageTitle} from '../site-keepalive.mjs';
@@ -104,7 +104,7 @@ const registry=new PlatformQueueRegistry({platformsRoot:platforms,persistenceRoo
  paused:true,failClosedSends:true,startSession:args=>core('start',args),stopSession:session_id=>core('stop',{session_id}),
  runAction:req=>runAction(req,true),logger:entry=>console.error(JSON.stringify(entry))});
 await registry.start();
-const management=createManagement({wallet,registry,core,managed});
+const management=createManagement({wallet,registry,core,managed,settingsRoot:process.env.WEBHELM_SERVICE_SOCKET?dirname(dirname(process.env.WEBHELM_SERVICE_SOCKET)):root});
 const demo=createDemoService({core,serialSession});
 let closing=false;
 const keepalive=createSiteKeepaliveScheduler({
