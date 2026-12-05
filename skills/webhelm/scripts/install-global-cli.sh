@@ -11,8 +11,7 @@ skill=$(CDPATH= cd -- "$(dirname -- "$script")/.." && pwd -P)
 source="$skill/bin/webhelm"
 bin="$HOME/.local/bin"
 cli="$bin/webhelm"
-node -e 'const [maj,min]=process.versions.node.split(".").map(Number);if(maj<22||(maj===22&&min<5))process.exit(1)' || { echo 'WebHelm requires Node >=22.5' >&2; exit 4; }
-command -v npx >/dev/null || { echo 'npx is required' >&2; exit 4; }
+node --input-type=module -e 'import {DatabaseSync} from "node:sqlite";new DatabaseSync(":memory:").close()' || { echo 'WebHelm requires a device Node with SQLite support' >&2; exit 4; }
 test -f "$skill/SKILL.md" && test -x "$source" || { echo 'Invalid WebHelm Skill directory' >&2; exit 2; }
 mkdir -p "$bin"
 if [ -L "$cli" ]; then

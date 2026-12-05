@@ -22,7 +22,8 @@
     "test:interop:worker": "cargo run --locked --manifest-path test/interop/worker-wire/Cargo.toml -- node \"$PWD/runtime/action-worker/session-process.mjs\"",
     "test:package": "npm pack --dry-run --json",
     "test:e2e:extension": "node test/e2e/extension-control.e2e.mjs",
-    "test:e2e:chatgpt-mvps": "node scripts/chatgpt-three-mvps.mjs"
+    "test:e2e:chatgpt-mvps": "node scripts/chatgpt-three-mvps.mjs",
+    "test:e2e:node-handoff": "node test/e2e/node-handoff.e2e.mjs"
   },
   "license": "MIT",
   "repository": {
@@ -36,5 +37,6 @@
   "dependencies": {
     "yaml": "^2.9.1"
   },
-  "private": true
+  "private": true,
+  "webhelmEngine": "node"
 }

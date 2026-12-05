@@ -3,7 +3,7 @@ import {startLocalFileServer} from '../../local-file-server.mjs';
 import {sameIdleUrl,staleSession,withinDeadline,SessionDeadlineError} from '../../session-lifecycle.mjs';
 export function createSessionManager({state,sessions,targets,pendingLeaseTabIds,connectBrowser,defaultWorkspaceName,Mutex,extensionSupported,acquireIdentityLease,attach,sidFor,makeExtendedHelpers,extensionCall,visibleSessions,removeInitScripts,leaseMutex,delay,disposeSessionWorker}) {
 async function createSession(req={}) {
-  if(state.upgradePending||state.actionsActivating)throw Error('WebHelm Runtime or Actions are updating; retry Session start');
+  if(state.upgradePending||state.extensionUpdating||state.actionsActivating)throw Error('WebHelm Runtime or Actions are updating; retry Session start');
   state.pendingSessionStarts++;
   try {
   const browser=await connectBrowser();

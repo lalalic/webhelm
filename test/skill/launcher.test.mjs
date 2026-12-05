@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 
 const launcher = resolve(import.meta.dirname, '../../skills/webhelm/bin/webhelm');
 
-test('installed Skill launcher invokes published npm runtime with inherited npm package settings', () => {
+test('installed Node Skill refuses public latest channel when Runtime is missing', () => {
   const dir = mkdtempSync(join(tmpdir(), 'webhelm-launcher-test-'));
   try {
     const installedSkill=join(dir,'agents/skills/webhelm');
@@ -20,10 +20,9 @@ test('installed Skill launcher invokes published npm runtime with inherited npm 
       encoding: 'utf8',
       env: { ...process.env, HOME:dir, PATH: `${dir}:${process.env.PATH}`, npm_config_package: 'unrelated@latest', npm_lifecycle_event: 'test' },
     });
-    assert.equal(child.status, 0, child.stderr);
-    assert.deepEqual(child.stdout.trim().split('\n'), [
-      'exec', '--yes', '--package=webhelm@latest', '--', 'webhelm', 'capacity',
-    ]);
+    assert.equal(child.status, 1, child.stderr);
+    assert.match(child.stderr,/Node.js Runtime is not installed/);
+    assert.equal(child.stdout,'');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

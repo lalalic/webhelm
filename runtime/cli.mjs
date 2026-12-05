@@ -4,6 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
+import {execFileSync} from 'node:child_process';
 import { ensureDaemon, request, SOCKET } from './node-daemon.mjs';
 import { PLATFORMS, listPlatforms, platformProfile, actionProfile, actionPath, resolveAction, validateConfig, queueForAction } from './platforms.mjs';
 import { ACTIONS_DIR, ensureActions, syncActions, publishActions } from './actions-repo.mjs';
@@ -11,6 +12,7 @@ import { activateRuntime, currentRuntimePath, installLoginGuard, installRuntimeU
 import { upgradeRuntime } from './auto-update.mjs';
 import { candidate,selection,switchEngine,assertNoSwitch } from './engine-selection.mjs';
 import { stageRelease } from './release-integrity.mjs';
+import {deviceNode} from './device-node.mjs';
 import {healagentCommand} from './action-output.mjs';
 import { cliHelp } from './cli-help.mjs';
 import { installRegistryPack, rollbackRegistryPack, installAllOfficialActions } from './registry-packs.mjs';
@@ -149,22 +151,42 @@ async function main(args = process.argv.slice(2)) {
   }
   if (group === 'setup') {
     assertNoSwitch();
+    if(selection().engine!=='node')throw Error('Rust is selected; use an explicit verified engine switch first');
+    const device=deviceNode();
     const repo=await ensureActions();
-    const chrome=await ensureDaemon();
     const sourceMode=process.env.WEBHELM_SOURCE_MODE==='1';
-    if(!sourceMode)activateRuntime(stageRuntimeForLoginGuard().path);
     const cliPath=sourceMode
       ? fileURLToPath(new URL('../bin/webhelm.mjs',import.meta.url))
       : path.join(currentRuntimePath(),'bin/webhelm.mjs');
+    if(!sourceMode){
+      const candidate=stageRuntimeForLoginGuard().path;
+      let running;
+      try{running=await request({op:'ping'},false);}catch{}
+      if(fs.existsSync(cliPath)&&fs.realpathSync(cliPath)!==fs.realpathSync(path.join(candidate,'bin/webhelm.mjs')))
+        throw Error('An installed Runtime already exists; use the gated upgrade operation');
+      if(running&&(!fs.existsSync(cliPath)||running.version!==JSON.parse(fs.readFileSync(path.join(candidate,'package.json'),'utf8')).version))
+        throw Error('Existing daemon must be upgraded through the gated upgrade operation');
+      activateRuntime(candidate);
+    }
+    if(sourceMode){await ensureDaemon();await request({op:'guard-check'},false);}
+    else execFileSync(device,[cliPath,'ensure'],{encoding:'utf8',timeout:90000,stdio:['ignore','pipe','pipe']});
+    const chrome=sourceMode?await ensureDaemon():JSON.parse(execFileSync(device,[cliPath,'status'],{encoding:'utf8',timeout:90000,stdio:['ignore','pipe','pipe']}));
     const global_cli=sourceMode?{status:'source_checkout'}:migrateLegacyRuntimeCli();
-    const login_guard=installLoginGuard({cliPath,nodePath:process.execPath,sourceMode});
-    const auto_update=installRuntimeUpdate({cliPath,nodePath:process.execPath,sourceMode});
-    return emit({status:'ready',...repo,engine:chrome.implementation==='rust-production'?'rust':'node',daemon_pid:chrome.pid,managed_chrome:chrome.managed_chrome,global_cli,login_guard,auto_update});
+    const login_guard=installLoginGuard({cliPath,nodePath:device,sourceMode});
+    const auto_update=installRuntimeUpdate({cliPath,nodePath:device,sourceMode});
+    return emit({status:'ready',...repo,engine:chrome.implementation==='rust-production'?'rust':'node',daemon_pid:chrome.pid??chrome.daemon?.pid,managed_chrome:chrome.managed_chrome,global_cli,login_guard,auto_update});
   }
   if (group === 'upgrade') {
-    if(args.some(value=>value!=='upgrade'&&value!=='--force'))
-      throw Error('upgrade supports only --force');
-    return emit(await upgradeRuntime({force:has(args,'--force')}));
+    const options=args.slice(1),force=has(options,'--force');
+    const remaining=options.filter(x=>x!=='--force');
+    if(remaining.length===0)return emit(await upgradeRuntime({force}));
+    if(remaining.length===2&&remaining[0]==='--from'){
+      const source=path.resolve(remaining[1]);
+      const pkg=JSON.parse(fs.readFileSync(path.join(source,'package.json'),'utf8'));
+      if(pkg.webhelmEngine!=='node'||!fs.existsSync(path.join(source,'runtime/node-daemon.mjs')))throw Error('Expected a reviewed Node.js Runtime checkout');
+      return emit(await upgradeRuntime({force,source,latest:async()=>pkg.version,localCandidate:true}));
+    }
+    throw Error('upgrade [--force] [--from NODE_CHECKOUT]');
   }
   if (group === 'ensure') {
     const daemon=await ensureDaemon();
@@ -197,6 +219,8 @@ async function main(args = process.argv.slice(2)) {
       managed_chrome:daemon.managed_chrome, chrome_guard:daemon.chrome_guard,
       daemon:{running:true, pid:daemon.pid, session_count:daemon.session_count, queue_paused:daemon.queue_paused, socket:SOCKET}});
   }
+  if(group==='extension'&&command==='upgrade'&&args.length===2)return emit(await request({op:'extension-upgrade'}));
+  if(group==='restart-state')return emit(await request({op:'restart-state'}));
   if (group === 'capacity') {
     rejectWorkspaceOverride(args);
     const payload={op:'capacity',workspace:CLI_WORKSPACE};

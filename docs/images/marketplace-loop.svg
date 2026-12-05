@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="270" viewBox="0 0 960 270" role="img" aria-labelledby="title desc">
+<title id="title">Marketplace Actions improvement loop</title><desc id="desc">Install trusted reusable Actions, run and verify, recover with HealAgent when supported, optionally record a local fix proposal, review and test it, and publish only with authorization.</desc>
+<rect x="1" y="1" width="958" height="268" rx="22" fill="#ffffff" stroke="#d6e2e9"/>
+<text x="32" y="40" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#665098" text-anchor="start">ACTIONS MARKETPLACE / GET BETTER WITH EACH REVIEWED FIX</text>
+<text x="32" y="65" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="400" fill="#476071" text-anchor="start">Reusable capabilities make the next mission easier to complete.</text>
+<rect x="32" y="92" width="212" height="82" rx="10" fill="#f4f0fc" stroke="#d8ccef"/>
+<text x="138.0" y="117" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#665098" text-anchor="middle">Install</text>
+<text x="138.0" y="137" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">Trusted Actions</text>
+<rect x="260" y="92" width="212" height="82" rx="10" fill="#f4f0fc" stroke="#d8ccef"/>
+<text x="366.0" y="117" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#665098" text-anchor="middle">Run + verify</text>
+<text x="366.0" y="137" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">If the workflow fails →</text>
+<rect x="488" y="92" width="212" height="82" rx="10" fill="#f4f0fc" stroke="#d8ccef"/>
+<text x="594.0" y="117" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#665098" text-anchor="middle">Recover</text>
+<text x="594.0" y="137" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">If recovery is supported</text>
+<rect x="716" y="92" width="212" height="82" rx="10" fill="#f4f0fc" stroke="#d8ccef"/>
+<text x="822.0" y="117" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#665098" text-anchor="middle">Propose a fix</text>
+<text x="822.0" y="137" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">Optional, local record</text>
+<path d="M244 133 L260 133" fill="none" stroke="#665098" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M254 128 L260 133 L254 138" fill="none" stroke="#665098" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M472 133 L488 133" fill="none" stroke="#665098" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M482 128 L488 133 L482 138" fill="none" stroke="#665098" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M700 133 L716 133" fill="none" stroke="#665098" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M710 128 L716 133 L710 138" fill="none" stroke="#665098" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="480" y="190" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="400" fill="#476071" text-anchor="middle">Successful Actions are reused. Recovery can reveal improvements for the next mission.</text>
+<rect x="260" y="204" width="440" height="43" rx="10" fill="#e9f7ef" stroke="#b7d5c5"/>
+<text x="480" y="231" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#087b58" text-anchor="middle">Review + test → Update → Publish if authorized</text>
+<path d="M822 174 V225 H700" fill="none" stroke="#665098" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M260 225 H138 V174" fill="none" stroke="#665098" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

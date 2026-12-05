@@ -3,6 +3,11 @@ import net from 'node:net';
 import {createIpcServer} from './protocol/server.mjs';
 import {createBrowserHelpers} from './core/browser/helpers.mjs';
 import {createSessionDemo} from './core/demo/session-demo.mjs';
+import {restartPlan,writeHandoff,readHandoff,restoreStartupHandoff} from './core/session/handoff.mjs';
+import {connectInstalledExtension,updateInstalledExtension} from './core/control/extension-release.mjs';
+import {acquireMaintenanceLock} from './maintenance-lock.mjs';
+import {startIdleHost} from './idle-host.mjs';
+import {workspaceOperation} from './core/control/workspace-operation.mjs';
 import {createSessionManager} from './core/session/manager.mjs';
 import {createUserActions,userActionView} from './core/session/user-action.mjs';
 import {createSessionExecution} from './core/session/execution.mjs';
@@ -11,7 +16,6 @@ import {createActionRunner} from './core/session/action-runner.mjs';
 import {createExtensionControl} from './core/control/extension-control.mjs';
 import {request,ensureDaemon,ipcTimeoutMs,SOCKET,RUNTIME,LOCK} from './core/ipc/client.mjs';
 export {ensureDaemon,ipcTimeoutMs};
-
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveAutomaticAction } from './platforms.mjs';
@@ -24,10 +28,8 @@ import { PlatformQueueRegistry } from './queue-registry.mjs';
 import { idleUrlFromIdentity } from './session-lifecycle.mjs';
 import { stopMatchingSessions } from './session-control.mjs';
 import { ensureManagedChrome } from './chrome.mjs';
-import { ensureExtensionLoaded } from './extension-manager.mjs';
 import { createManagedChromeGuard } from './managed-chrome-guard.mjs';
 import { PROFILE_DIR } from './config-paths.mjs';
-
 const PACKAGE_VERSION=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
 export { PROFILE_DIR };
 const sessions = new Map();
@@ -43,29 +45,34 @@ const pending = new Map();
 let socket, nextId = 1, browserWs, reconnecting = false, shuttingDown = false;
 let queueRegistry, queueRegistryInit, managedChrome;
 let upgradePending=false, upgradeTimeout=null, activeRequests=0, pendingSessionStarts=0;
-let actionsActivating=false;
+let actionsActivating=false,upgradeCommitted=false,startupHandoff=null,idleHost,extensionUpdating=false;
 function releaseUpgrade() {
   clearTimeout(upgradeTimeout); upgradeTimeout=null;
-  if(!upgradePending)return;
+  if(!upgradePending||upgradeCommitted)return;
   upgradePending=false;
   if(queueRegistry && process.env.WEBHELM_QUEUE_PAUSED!=='1')queueRegistry.setPaused(false);
 }
+async function restartState(){
+  const mock=process.env.WEBHELM_CDP_URL&&process.env.WEBHELM_NO_PROFILE_EXTENSION_PROBE==='1'&&sessions.size===0;
+  const {workspaces}=mock?{workspaces:[]}:await extensionCall(null,'workspace.list');
+  const design=mock?[]:await extensionCall(null,'workspace.control.design.records');
+  return restartPlan(sessions,workspaces,design);
+}
 async function prepareUpgrade() {
-  if(upgradePending||actionsActivating)return {ok:true,deferred:true,reason:'already_preparing'};
-  // The test and gate run within one event-loop turn, before any awaited work.
-  if(activeRequests!==1 || sessions.size || pendingSessionStarts || pendingLeaseTabIds.size ||
-      controlPollActive || (queueRegistry?.activeCount()||0))
+  if(upgradePending||actionsActivating||extensionUpdating)return {ok:true,deferred:true,reason:'already_preparing'};
+  if(activeRequests!==1||pendingSessionStarts||pendingLeaseTabIds.size||controlPollActive||managedChromeGuard.busy()||(queueRegistry?.activeCount()||0))
     return {ok:true,deferred:true,reason:'daemon_busy',session_count:sessions.size};
   upgradePending=true;
-  if(queueRegistry)await queueRegistry.stopScheduler(); // No worker may cross this gate.
-  upgradeTimeout=setTimeout(releaseUpgrade,60000);
-  upgradeTimeout.unref?.();
-  return {ok:true,ready:true,pid:process.pid,version:PACKAGE_VERSION};
+  try{
+    if(queueRegistry)await queueRegistry.stopScheduler();
+    const plan=await restartState();
+    if(!plan.restart_allowed){releaseUpgrade();return {ok:true,deferred:true,reason:'daemon_busy',...plan,records:undefined};}
+    upgradeTimeout=setTimeout(releaseUpgrade,60000);upgradeTimeout.unref?.();
+    return {ok:true,ready:true,pid:process.pid,version:PACKAGE_VERSION,resident_sessions:plan.records.length};
+  }catch(error){releaseUpgrade();return {ok:true,deferred:true,reason:'ownership_uncertain',detail:error.message};}
 }
-
 let connectingBrowser=null;
 const delay = ms => new Promise(r => setTimeout(r, ms));
-
 class Mutex { constructor(){this.tail=Promise.resolve()} async run(fn){let release;const gate=new Promise(r=>release=r);const prev=this.tail;this.tail=prev.then(()=>gate);await prev;try{return await fn()}finally{release()}} }
 class Cdp {
   constructor(url){this.url=url;this.events=new Map();this.closed=false;}
@@ -107,13 +114,13 @@ async function acquireIdentityLease(session) {
     return {lease,targetId};
   });
 }
-
 async function connectBrowser() {
   // Never expose a CDP connection before Extension initialization finishes.
   if(connectingBrowser)return connectingBrowser;
   if(browserWs && !browserWs.closed)return browserWs;
   connectingBrowser=(async()=>{
-    managedChrome=await ensureManagedChrome();
+    managedChrome=await ensureManagedChrome({requireExisting:!!startupHandoff});
+    if(startupHandoff&&(managedChrome.endpoint!==startupHandoff.chrome.endpoint||(startupHandoff.chrome.pid&&managedChrome.pid!==startupHandoff.chrome.pid)))throw Error('Chrome identity changed during handoff');
     const endpoint=managedChrome.endpoint;
     let version;
     try{version=await (await fetch(`${endpoint}/json/version`)).json();}
@@ -141,7 +148,7 @@ async function connectBrowser() {
       }
     });
     await browser.send('Target.setDiscoverTargets',{discover:true});
-    try{await ensureExtensionLoaded(browser,{skip:process.env.WEBHELM_NO_PROFILE_EXTENSION_PROBE==='1',allowUpdate:sessions.size===0});}
+    try{await connectInstalledExtension(browser,managedChrome,{skip:process.env.WEBHELM_NO_PROFILE_EXTENSION_PROBE==='1'});}
     catch(error){browserWs=null;browser.ws?.close();throw error;}
     if(!reconnecting){
       reconnecting=true;
@@ -174,7 +181,7 @@ async function defaultWorkspaceName() {
   });
 }
 async function guardManagedChrome(){
-  if(shuttingDown || process.env.WEBHELM_CDP_URL || process.env.WEBHELM_NO_PROFILE_EXTENSION_PROBE==='1')
+  if(shuttingDown || upgradePending || extensionUpdating || process.env.WEBHELM_CDP_URL || process.env.WEBHELM_NO_PROFILE_EXTENSION_PROBE==='1')
     return {skipped:true};
   const actual=await ensureManagedChrome();
   if(!browserWs || browserWs.closed || managedChrome?.pid!==actual.pid || managedChrome?.endpoint!==actual.endpoint){
@@ -193,7 +200,7 @@ async function guardManagedChrome(){
     catch(error){
       if(sessions.size)throw error; // Never hot reload an Extension used by active Sessions.
       const browser=await connectBrowser();
-      await ensureExtensionLoaded(browser);
+      await connectInstalledExtension(browser,managedChrome);
       current=await extensionCall(null,'workspace.status',{name});
     }
     if(!current?.initialized || !Number.isInteger(current.physicalTabs) || current.physicalTabs<1)
@@ -206,7 +213,6 @@ const managedChromeGuard=createManagedChromeGuard(guardManagedChrome,{
   intervalMs:Number(process.env.WEBHELM_CHROME_GUARD_INTERVAL_MS||15000),
   onError:error=>console.warn(`WebHelm managed Chrome health check: ${error.message}`),
 });
-
 function adoptPopup(info){if(info?.type!=='page'||!info.openerId)return;const owner=targets.get(info.openerId);if(owner){owner.targets.add(info.targetId);targets.set(info.targetId,owner)}}
 async function attach(s,targetId,b=null){b ||= await connectBrowser();const {sessionId}=await b.send('Target.attachToTarget',{targetId,flatten:true});s.targets.add(targetId);s.attachments.set(targetId,sessionId);targets.set(targetId,s);for(const d of ['Page','DOM','Runtime','Network'])await b.send(`${d}.enable`,{},sessionId);for(const dispose of s.eventDisposers?.get(targetId)||[])dispose();const removers=[];for(const method of ['Page.loadEventFired','Page.domContentEventFired','Page.javascriptDialogOpening','Page.javascriptDialogClosed','Runtime.exceptionThrown','Network.requestWillBeSent','Network.responseReceived','Network.loadingFailed','Network.loadingFinished'])removers.push(b.on(method,(params,owner)=>{if(owner===sessionId){if(s.events.length>=500)s.events.shift();const safe=diagnosticEvent(method,params);if(safe)s.events.push({method,params:safe,target_id:targetId})}}));s.eventDisposers?.set(targetId,removers);return sessionId}
 function sidFor(s,targetId=s.targetId){const sid=s.attachments.get(targetId);if(!sid)throw new Error(`target ${targetId} is not attached to this session`);return sid}
@@ -262,6 +268,7 @@ async function extensionCallSerialized(_session,method,args={}) {
   // operation directly in the worker over daemon-owned CDP.
   const page=targetInfos.find(t=>t.type==='page'&&t.url.startsWith(EXTENSION_PREFIX)&&
     (t.url.includes('/workspace.html')||t.url.includes('/helm.html')));
+  if(!page&&(upgradePending||startupHandoff))throw Error('Extension worker unavailable during fenced upgrade; refusing to open tabs');
   if(!page && !extensionConfigured())
     throw Error('WebHelm workspace extension is not installed or enabled');
   const wakeTarget=page?.targetId||(await browser.send('Target.createTarget',{
@@ -300,7 +307,6 @@ async function extensionCallSerialized(_session,method,args={}) {
   }
   throw Error('WebHelm Extension Service Worker did not become available after wake');
 }
-
 async function targetForUrl(url){for(let i=0;i<100;i++){const {targetInfos=[]}=await connectBrowser().then(b=>b.send('Target.getTargets'));const match=targetInfos.find(t=>t.type==='page'&&t.url===url);if(match)return match.targetId;await delay(50)}return null}
 async function extensionSupported() {
   const browser=await connectBrowser();
@@ -317,19 +323,6 @@ async function extensionSupported() {
 
 // Applications (Relay, Neo, etc.) provision Workspaces through the daemon IPC,
 // never through the agent-facing CLI or its session JavaScript namespace.
-async function workspaceOp(req) {
-  if (typeof req.name !== 'string' || !req.name.trim()) throw Error('workspace name required');
-  if (req.op === 'workspace-create')
-    return extensionCall(null,'workspace.create',{name:req.name,poolSize:req.pool_size ?? 8,
-      showInMenu:req.show_in_menu});
-  if (req.op === 'workspace-configure')
-    return extensionCall(null,'workspace.configure',{name:req.name,showInMenu:req.show_in_menu});
-  if (req.op === 'workspace-resize')
-    return extensionCall(null,'workspace.resize',{name:req.name,poolSize:req.pool_size});
-  if (req.op === 'workspace-delete')
-    return extensionCall(null,'workspace.delete',{name:req.name,force:Boolean(req.force)});
-  throw Error(`unknown workspace operation: ${req.op}`);
-}
 async function getQueueRegistry() {
   if(queueRegistry) return queueRegistry;
   if(!queueRegistryInit){
@@ -347,7 +340,6 @@ async function getQueueRegistry() {
   }
   return queueRegistryInit;
 }
-
 async function workspaceCapacity(req={}) {
   const name=typeof req.workspace==='string'&&req.workspace.trim()?req.workspace.trim():await defaultWorkspaceName();
   const observedAt=new Date().toISOString();
@@ -384,11 +376,11 @@ function stopWorkspaceSessions(workspace) {
 function stopAllSessions() {
   return stopMatchingSessions(sessions, () => true, stopSession);
 }
-
 const state = {
   get controlPollActive() { return controlPollActive; }, set controlPollActive(value) { controlPollActive=value; },
   get shuttingDown() { return shuttingDown; }, set shuttingDown(value) { shuttingDown=value; },
   get actionsActivating() { return actionsActivating; }, set actionsActivating(value) { actionsActivating=value; },
+  get extensionUpdating() { return extensionUpdating; },
   get upgradePending() { return upgradePending; }, set upgradePending(value) { upgradePending=value; },
   get pendingSessionStarts() { return pendingSessionStarts; }, set pendingSessionStarts(value) { pendingSessionStarts=value; },
   get queueRegistry() { return queueRegistry; }, set queueRegistry(value) { queueRegistry=value; },
@@ -412,12 +404,11 @@ const {pollExtensionControl}=createExtensionControl({
   state,sessions,pendingLeaseTabIds,extensionCall,heartbeatSession,stopSession,visibleSessions,getQueueRegistry,
   stopAllSessions,stopWorkspaceSessions,syncInstallationStats,resumeUser,
 });
-
 const siteKeepalive = createSiteKeepaliveScheduler({
   listSites:() => extensionCall(null,'workspace.control.site.list'),
   report:result => extensionCall(null,'workspace.control.site.report',result),
   canRun:async() => {
-    if (shuttingDown || upgradePending || actionsActivating) return false; // Low priority: use idle browser capacity only.
+    if (shuttingDown || upgradePending || actionsActivating || extensionUpdating) return false; // Low priority: use idle browser capacity only.
     const capacity=await workspaceCapacity();
     return Number.isInteger(capacity.available) && capacity.available > 0;
   },
@@ -440,9 +431,9 @@ const siteKeepalive = createSiteKeepaliveScheduler({
     return {...outcome.result.value,title};
   },
 });
-
 export async function handle(req){
   if(sessions.get(req.session_id)?.healing&&!['exec','heartbeat'].includes(req.op))throw Error('Session is borrowed by HealAgent');
+  if(extensionUpdating&&['start','start-local-file','design-start','design-start-local-file','design-attach','workspace-create','workspace-configure','workspace-resize','workspace-delete'].includes(req.op))throw Error('Extension update in progress; retry request');
   if(actionsActivating && !['ping','list','queue-list'].includes(req.op))throw Error('Official Actions are updating; retry request');
   if(upgradePending && !['ping','upgrade-release','upgrade-commit',
     'queue-enqueue','queue-list','queue-cancel'].includes(req.op))
@@ -450,23 +441,36 @@ export async function handle(req){
   switch(req.op){
   case'ask-user':return askUser(req);
   case'resume-user':return resumeUser(req);
+  case'extension-upgrade':{
+    if(extensionUpdating||upgradePending||actionsActivating||pendingSessionStarts||pendingLeaseTabIds.size||controlPollActive||managedChromeGuard.busy())throw Error('Another maintenance operation is running');
+    const unlock=acquireMaintenanceLock(RUNTIME);if(!unlock)throw Error('Another Runtime maintenance operation is running');
+    extensionUpdating=true;
+    try{await connectBrowser();return await updateInstalledExtension(managedChrome.endpoint);}
+    finally{extensionUpdating=false;unlock();}
+  }
+  case'restart-state':{const {records,...result}=await restartState();return result;}
   case'upgrade-prepare':return prepareUpgrade();
   case'upgrade-release':releaseUpgrade();return {ok:true,released:true};
   case'upgrade-commit':{
-    if(!upgradePending)throw Error('Runtime upgrade has not been prepared');
+    if(!upgradePending||upgradeCommitted)throw Error('Runtime upgrade has not been prepared');
+    const plan=await restartState();
+    if(!upgradePending||!plan.restart_allowed)throw Error('Runtime handoff no longer safe');
+    writeHandoff(RUNTIME,plan.records,managedChrome);upgradeCommitted=true;
     clearTimeout(upgradeTimeout);upgradeTimeout=null;
     setTimeout(()=>process.kill(process.pid,'SIGTERM'),150).unref();
     return {ok:true,stopping:true,pid:process.pid};
   }
-  case'ping':return {ok:true,pid:process.pid,version:PACKAGE_VERSION,queue_paused:process.env.WEBHELM_QUEUE_PAUSED==='1',session_count:sessions.size,managed_chrome:managedChrome||{profile_dir:PROFILE_DIR, endpoint:process.env.WEBHELM_CDP_URL||'http://127.0.0.1:9222',reused:true},chrome_guard:managedChromeGuard.status()};case'guard-check':{let status=await managedChromeGuard.tick();for(let retry=0;retry<6 && status.status!=='healthy' && !status.skipped;retry++){await delay(800);status=await managedChromeGuard.tick();}if(status.status!=='healthy' && !status.skipped)throw Error(`WebHelm Chrome health degraded: ${status.error||status.status}`);return {ok:true,chrome_guard:status};}case'heartbeat':return heartbeatSession(req.session_id);case'list':return {session_count:sessions.size,sessions:[...sessions.values()].map(s=>({session_id:s.session_id,workspace:s.workspace,target_id:s.targetId,last_used_at:s.last_used_at,user_action:userActionView(s)}))};case'start-local-file':if(typeof req.file!=='string')throw Error('--file required');return createSession(req);case'start':return createSession(req);case'exec':return execute(req);case'stop':return stopSession(req.session_id);case'stop-all':return stopAllSessions();case'stop-workspace':{if(typeof req.workspace!=='string'||!req.workspace.trim())throw Error('workspace required');return stopWorkspaceSessions(req.workspace)}case'capacity':return workspaceCapacity(req);case'workspace-create':case'workspace-configure':case'workspace-resize':case'workspace-delete':return workspaceOp(req);case'queue-enqueue':return (await getQueueRegistry()).enqueue(req);case'queue-list':return (await getQueueRegistry()).list();case'queue-cancel':return (await getQueueRegistry()).cancel(req.queue_id);case'design-start-local-file':if(typeof req.file!=='string')throw Error('--file required');return startDesignMode(req);case'design-start':return startDesignMode(req);case'design-attach':return attachDesignMode(req.session_id);case'design-stop':return stopDesignMode(req.session_id);case'design-status':return designStatus();case'demo':return demoRequest(req);case'stats-status':return installationStats().status();case'stats-settings':{if(typeof req.enabled!=='boolean')throw Error('Expected boolean statistics setting');const stats=installationStats();stats.setEnabled(req.enabled);const result=stats.setAdsEnabled(req.enabled);if(!req.enabled){adViewAck=[];await extensionCall(null,'ads.collect',{installationId:null,ack:[]}).catch(()=>{})}else syncInstallationStats();return result}case'credits-status':return localCredits().status();case'credits-topup':return localCredits().topup(req.cents);case'credits-refresh':return localCredits().refresh();case'credits-import':return localCredits().importReceipt(req.receipt);case'platform-run':return runPlatform(req);default:throw Error(`unknown op: ${req.op}`)}}
+  case'ping':return {ok:true,pid:process.pid,implementation:'node',release_root:path.dirname(path.dirname(new URL(import.meta.url).pathname)),version:PACKAGE_VERSION,queue_paused:process.env.WEBHELM_QUEUE_PAUSED==='1',session_count:sessions.size,managed_chrome:managedChrome||{profile_dir:PROFILE_DIR, endpoint:process.env.WEBHELM_CDP_URL||'http://127.0.0.1:9222',reused:true},chrome_guard:managedChromeGuard.status()};case'guard-check':{let status=await managedChromeGuard.tick();for(let retry=0;retry<6 && status.status!=='healthy' && !status.skipped;retry++){await delay(800);status=await managedChromeGuard.tick();}if(status.status!=='healthy' && !status.skipped)throw Error(`WebHelm Chrome health degraded: ${status.error||status.status}`);return {ok:true,chrome_guard:status};}case'heartbeat':return heartbeatSession(req.session_id);case'list':return {session_count:sessions.size,sessions:[...sessions.values()].map(s=>({session_id:s.session_id,workspace:s.workspace,target_id:s.targetId,last_used_at:s.last_used_at,user_action:userActionView(s)}))};case'start-local-file':if(typeof req.file!=='string')throw Error('--file required');return createSession(req);case'start':return createSession(req);case'exec':return execute(req);case'stop':return stopSession(req.session_id);case'stop-all':return stopAllSessions();case'stop-workspace':{if(typeof req.workspace!=='string'||!req.workspace.trim())throw Error('workspace required');return stopWorkspaceSessions(req.workspace)}case'capacity':return workspaceCapacity(req);case'workspace-create':case'workspace-configure':case'workspace-resize':case'workspace-delete':return workspaceOperation(req,extensionCall);case'queue-enqueue':return (await getQueueRegistry()).enqueue(req);case'queue-list':return (await getQueueRegistry()).list();case'queue-cancel':return (await getQueueRegistry()).cancel(req.queue_id);case'design-start-local-file':if(typeof req.file!=='string')throw Error('--file required');return startDesignMode(req);case'design-start':return startDesignMode(req);case'design-attach':return attachDesignMode(req.session_id);case'design-stop':return stopDesignMode(req.session_id);case'design-status':return designStatus();case'demo':return demoRequest(req);case'stats-status':return installationStats().status();case'stats-settings':{if(typeof req.enabled!=='boolean')throw Error('Expected boolean statistics setting');const stats=installationStats();stats.setEnabled(req.enabled);const result=stats.setAdsEnabled(req.enabled);if(!req.enabled){adViewAck=[];await extensionCall(null,'ads.collect',{installationId:null,ack:[]}).catch(()=>{})}else syncInstallationStats();return result}case'credits-status':return localCredits().status();case'credits-topup':return localCredits().topup(req.cents);case'credits-refresh':return localCredits().refresh();case'credits-import':return localCredits().importReceipt(req.receipt);case'platform-run':return runPlatform(req);default:throw Error(`unknown op: ${req.op}`)}}
 export const serve=createIpcServer({handle,onStart:()=>{activeRequests++},onFinish:()=>{activeRequests--}});
-
 function syncInstallationStats(){
  if(shuttingDown)return;
  try{installationStats().tick().catch(()=>{})}catch{/* Offline or unavailable stats cannot affect Runtime. */}
 }
 
-async function main(){fs.mkdirSync(RUNTIME,{recursive:true,mode:0o700});let lockfd;try{lockfd=fs.openSync(LOCK,'wx',0o600);fs.writeFileSync(lockfd,String(process.pid))}catch{throw Error(`Node pilot lock exists: ${LOCK}`)}if(fs.existsSync(SOCKET)){try{const c=net.createConnection(SOCKET);await new Promise((res,rej)=>{c.once('connect',res);c.once('error',rej)});c.destroy();fs.closeSync(lockfd);fs.unlinkSync(LOCK);throw Error(`Node daemon socket already active: ${SOCKET}`)}catch(e){if(e.message.includes('already active'))throw e;fs.unlinkSync(SOCKET)}}socket=net.createServer(serve);await new Promise((res,rej)=>socket.listen(SOCKET,res).once('error',rej));fs.chmodSync(SOCKET,0o600);connectBrowser().catch(()=>{});managedChromeGuard.start();await getQueueRegistry();
+async function main(){fs.mkdirSync(RUNTIME,{recursive:true,mode:0o700});let lockfd;try{lockfd=fs.openSync(LOCK,'wx',0o600);fs.writeFileSync(lockfd,String(process.pid))}catch{throw Error(`Node pilot lock exists: ${LOCK}`)}if(fs.existsSync(SOCKET)){try{const c=net.createConnection(SOCKET);await new Promise((res,rej)=>{c.once('connect',res);c.once('error',rej)});c.destroy();fs.closeSync(lockfd);fs.unlinkSync(LOCK);throw Error(`Node daemon socket already active: ${SOCKET}`)}catch(e){if(e.message.includes('already active'))throw e;fs.unlinkSync(SOCKET)}}startupHandoff=readHandoff(RUNTIME);
+  if(!process.env.WEBHELM_CDP_URL)idleHost=await startIdleHost();
+  if(startupHandoff){await restoreStartupHandoff({receipt:startupHandoff,sessions,connectBrowser,extensionCall,attach,makeExtendedHelpers,Mutex,visibleSessions,runtime:RUNTIME});startupHandoff=null;}
+  socket=net.createServer(serve);await new Promise((res,rej)=>socket.listen(SOCKET,res).once('error',rej));fs.chmodSync(SOCKET,0o600);connectBrowser().catch(()=>{});managedChromeGuard.start();await getQueueRegistry();
   const officialUpdater=createOfficialActionsUpdater({
     canActivate:()=>!shuttingDown&&!upgradePending&&!actionsActivating&&!activeRequests&&!sessions.size&&!pendingSessionStarts&&!pendingLeaseTabIds.size&&!controlPollActive&&!(queueRegistry?.activeCount()||0),
     beginActivation:()=>{actionsActivating=true;queueRegistry?.setPaused(true)},
@@ -483,6 +487,6 @@ async function main(){fs.mkdirSync(RUNTIME,{recursive:true,mode:0o700});let lock
   const siteTimer=setInterval(()=>siteKeepalive.tick().catch(e=>console.warn(`WebHelm site keep-alive: ${e.message}`)),Math.max(1000,Number(process.env.WEBHELM_SITE_HEARTBEAT_POLL_MS)||30000));
   pollExtensionControl().catch(()=>{});
   siteKeepalive.tick().catch(()=>{});
-  const cleanup=async()=>{if(shuttingDown)return;shuttingDown=true;clearInterval(controlTimer);clearInterval(siteTimer);clearInterval(actionsTimer);clearInterval(statsTimer);managedChromeGuard.stop();if(queueRegistry)await queueRegistry.shutdown().catch(()=>{});await handle({op:'stop-all'}).catch(()=>{});await workerSupervisor.disposeAll();socket?.close();try{if(fs.existsSync(SOCKET))fs.unlinkSync(SOCKET)}catch{}try{fs.closeSync(lockfd);fs.unlinkSync(LOCK)}catch{}process.exit(0)};process.on('SIGTERM',cleanup);process.on('SIGINT',cleanup);process.once('exit',()=>workerSupervisor.killAll())}
+  const cleanup=async()=>{if(shuttingDown)return;shuttingDown=true;clearInterval(controlTimer);clearInterval(siteTimer);clearInterval(actionsTimer);clearInterval(statsTimer);managedChromeGuard.stop();if(queueRegistry)await queueRegistry.shutdown().catch(()=>{});if(!upgradeCommitted)await stopAllSessions().catch(()=>{});await workerSupervisor.disposeAll();idleHost?.close();socket?.close();try{if(fs.existsSync(SOCKET))fs.unlinkSync(SOCKET)}catch{}try{fs.closeSync(lockfd);fs.unlinkSync(LOCK)}catch{}process.exit(0)};process.on('SIGTERM',cleanup);process.on('SIGINT',cleanup);process.once('exit',()=>workerSupervisor.killAll())}
 if(process.argv[2]==='daemon')main().catch(e=>{console.error(e);process.exit(1)});
 export {request,SOCKET,RUNTIME};

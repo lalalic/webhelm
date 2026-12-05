@@ -4,6 +4,7 @@ import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {request} from './node-daemon.mjs';
+import {acquireMaintenanceLock} from './maintenance-lock.mjs';
 import {activateRuntime,currentRuntimePath,installLoginGuard,installRuntimeUpdate,migrateLegacyRuntimeCli,stageRuntimeForLoginGuard} from './login-guard.mjs';
 
 const REGISTRY='https://registry.npmjs.org';
@@ -26,7 +27,7 @@ export function compareVersions(a,b) {
 export function npmLatest({run=execFileSync}={}) {
   const cache=fs.mkdtempSync(path.join(os.tmpdir(),'webhelm-npm-metadata-'));
   try{
-    const value=run('npm',['view','webhelm','version','--json','--registry='+REGISTRY,
+    const value=run('npm',['view','webhelm@nodejs','version','--json','--registry='+REGISTRY,
       '--cache='+cache,'--prefer-online','--fetch-retries=0','--fetch-timeout=8000'],
       {encoding:'utf8',timeout:15000,stdio:['ignore','pipe','pipe']});
     const version=JSON.parse(value);
@@ -43,7 +44,7 @@ export function downloadRuntime(version,{home=os.homedir(),run=execFileSync}={})
   try {
     const pkg=JSON.parse(fs.readFileSync(path.join(cached,'package.json'),'utf8'));
     const ext=JSON.parse(fs.readFileSync(path.join(cached,'runtime/extension/manifest.json'),'utf8'));
-    if(pkg.name==='webhelm' && pkg.version===version && ext.version===version &&
+    if(pkg.name==='webhelm' && pkg.webhelmEngine==='node' && pkg.version===version && ext.version===version &&
        fs.existsSync(path.join(cached,'node_modules/yaml/package.json')) &&
        fs.existsSync(path.join(cached,'runtime/auto-update.mjs')))
       return {path:cached,version,updated:false};
@@ -58,31 +59,13 @@ export function downloadRuntime(version,{home=os.homedir(),run=execFileSync}={})
     const source=path.join(temp,'node_modules/webhelm');
     const manifest=JSON.parse(fs.readFileSync(path.join(source,'package.json'),'utf8'));
     const extension=JSON.parse(fs.readFileSync(path.join(source,'runtime/extension/manifest.json'),'utf8'));
-    if(manifest.name!=='webhelm'||manifest.version!==version||extension.version!==version)
+    if(manifest.name!=='webhelm'||manifest.webhelmEngine!=='node'||manifest.version!==version||extension.version!==version)
       throw Error('npm Runtime/Extension version verification failed');
+    if(!fs.existsSync(path.join(source,'runtime/node-daemon.mjs')))throw Error('Node.js release has no Node Core');
     if(Object.keys(manifest.dependencies||{}).some(name=>name!=='yaml'))
       throw Error('Runtime dependencies changed; offline staging requires a review');
     return stageRuntimeForLoginGuard({home,source,yamlSource:path.join(temp,'node_modules/yaml')});
   }finally{fs.rmSync(temp,{recursive:true,force:true});}
-}
-
-function acquireLock(home) {
-  const runtime=path.join(home,'.config/webhelm/runtime');
-  fs.mkdirSync(runtime,{recursive:true,mode:0o700});
-  const lock=path.join(runtime,'auto-upgrade.lock');
-  for(let i=0;i<2;i++){
-    try {
-      const fd=fs.openSync(lock,'wx',0o600);
-      fs.writeFileSync(fd,String(process.pid));fs.closeSync(fd);
-      return ()=>{if(fs.existsSync(lock)&&fs.readFileSync(lock,'utf8')===String(process.pid))fs.unlinkSync(lock);};
-    }catch(error){
-      if(error.code!=='EEXIST')throw error;
-      const owner=Number(fs.readFileSync(lock,'utf8'));
-      if(owner>0){try{process.kill(owner,0);return null;}catch(e){if(e.code==='EPERM')return null;}}
-      fs.unlinkSync(lock);
-    }
-  }
-  return null;
 }
 
 // Explicit --force only. Verify the PID against the local daemon lock and
@@ -117,9 +100,9 @@ export async function forceStopDaemon(daemon,{home=os.homedir(),ipc=req=>request
 export async function upgradeRuntime({home=os.homedir(),source=SOURCE,nodePath=process.execPath,
     latest=npmLatest,download=downloadRuntime,ipc=req=>request(req,false),
     installGuard=installLoginGuard,installPoller=installRuntimeUpdate,
-    activate=activateRuntime,verify=null,restart=forceStopDaemon,apply=true,force=false}={}) {
-  if(process.env.WEBHELM_SOURCE_MODE==='1')return {status:'source_checkout',upgraded:false};
-  const unlock=acquireLock(home);
+    activate=activateRuntime,verify=null,restart=forceStopDaemon,apply=true,force=false,localCandidate=false}={}) {
+  if(process.env.WEBHELM_SOURCE_MODE==='1'&&!localCandidate)return {status:'source_checkout',upgraded:false};
+  const unlock=acquireMaintenanceLock(path.join(home,'.config/webhelm/runtime'));
   if(!unlock)return {status:'already_running',upgraded:false};
   let prepared=false,prior=null,switched=false,committed=false;
   try {
@@ -132,7 +115,11 @@ export async function upgradeRuntime({home=os.homedir(),source=SOURCE,nodePath=p
       if(selected.engine==='rust')return {status:'deferred',upgraded:false,reason:'rust_runtime_requires_verified_bundle'};
     }
     const local=JSON.parse(fs.readFileSync(path.join(source,'package.json'),'utf8')).version;
-    const published=await latest();
+    let published;
+    try{published=await latest();}catch(error){
+      if(/E404|ETARGET|ENOVERSIONS|404 Not Found|No match found/i.test(String(error.stderr||'')+' '+error.message))return {status:'deferred',upgraded:false,reason:'nodejs_release_channel_not_published'};
+      throw error;
+    }
     const target=compareVersions(published,local)>0?published:local;
     let daemon=null;
     try{daemon=await ipc({op:'ping'});}catch{}
@@ -145,12 +132,12 @@ export async function upgradeRuntime({home=os.homedir(),source=SOURCE,nodePath=p
     const upToDate=daemon?.version===target && currentTarget &&
       fs.existsSync(path.join(currentTarget,'package.json')) &&
       JSON.parse(fs.readFileSync(path.join(currentTarget,'package.json'),'utf8')).version===target;
-    if(upToDate&&!force)return {status:'current',upgraded:false,version:target,global_cli:migrateLegacyRuntimeCli({home})};
+    if(upToDate&&!force&&!localCandidate)return {status:'current',upgraded:false,version:target,global_cli:migrateLegacyRuntimeCli({home})};
     // Stage before requesting the daemon to drain; download may take time.
     let staged;
     try{
       staged=compareVersions(target,local)>0
-        ? await download(target,{home}) : stageRuntimeForLoginGuard({home,source});
+        ? await download(target,{home}) : stageRuntimeForLoginGuard({home,source,yamlSource:fs.existsSync(path.join(source,'node_modules/yaml/package.json'))?path.join(source,'node_modules/yaml'):null});
     }catch(error){
       const cause=String(error.stderr||'')+' '+String(error.message||'');
       if(/\b(?:ETARGET|ENOVERSIONS|E404)\b/.test(cause))
@@ -158,7 +145,8 @@ export async function upgradeRuntime({home=os.homedir(),source=SOURCE,nodePath=p
           latest:target,detail:'npm registry or cache has not propagated the release; retry later'};
       throw error;
     }
-    if(!force && daemon && compareVersions(daemon.version,target)<0){
+    if(localCandidate&&!force&&upToDate&&currentTarget===staged.path)return {status:'current',upgraded:false,version:target};
+    if(!force && daemon){
       let gate;
       try{gate=await ipc({op:'upgrade-prepare'});}
       catch(error){return {status:'deferred',upgraded:false,reason:'daemon_upgrade_protocol_unavailable',detail:error.message,latest:target};}
@@ -192,10 +180,13 @@ export async function upgradeRuntime({home=os.homedir(),source=SOURCE,nodePath=p
       }
     }
     const run=verify||(()=>{
+      execFileSync(nodePath,[cliPath,'ensure'],{encoding:'utf8',timeout:90000,stdio:['ignore','pipe','pipe'],env:{...process.env,WEBHELM_SOURCE_MODE:'0'}});
       const result=execFileSync(nodePath,[cliPath,'status'],{encoding:'utf8',timeout:30000,stdio:['ignore','pipe','pipe']});
       return JSON.parse(result.trim().split('\n').at(-1));
     });
     const state=await run();
+    if(state.implementation&&state.implementation!=='node')throw Error('Cutover selected a non-Node Runtime');
+    if(daemon?.managed_chrome?.pid&&state.managed_chrome?.pid!==daemon.managed_chrome.pid)throw Error('Managed Chrome identity changed during Runtime upgrade');
     if(state.version!==target)throw Error(`Cutover verification failed: ${state.version} !== ${target}`);
     return {status:'upgraded',upgraded:true,from:daemon?.version||null,to:target,
       daemon_pid:state.daemon?.pid||null,global_cli,guard:guard.status,auto_update:poller.status,

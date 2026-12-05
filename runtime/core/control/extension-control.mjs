@@ -8,7 +8,7 @@ import {installationStats} from '../../installation-stats.mjs';
 import {localCredits} from '../../local-credits.mjs';
 export function createExtensionControl({state,sessions,pendingLeaseTabIds,extensionCall,heartbeatSession,stopSession,visibleSessions,getQueueRegistry,stopAllSessions,stopWorkspaceSessions,syncInstallationStats,resumeUser}) {
 async function pollExtensionControl() {
-  if (state.controlPollActive || state.shuttingDown || state.actionsActivating || process.env.WEBHELM_NO_PROFILE_EXTENSION_PROBE === '1') return;
+  if (state.controlPollActive || state.shuttingDown || state.upgradePending || state.extensionUpdating || state.actionsActivating || process.env.WEBHELM_NO_PROFILE_EXTENSION_PROBE === '1') return;
   state.controlPollActive = true;
   try {
     // Extension records are authoritative only on successful contact. A

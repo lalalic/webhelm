@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 
@@ -12,7 +13,18 @@ export function stageRuntimeForLoginGuard({home=os.homedir(),source=fileURLToPat
   const manifest=JSON.parse(fs.readFileSync(path.join(source,'package.json'),'utf8'));
   if(manifest.name!=='webhelm'||!/^\d+\.\d+\.\d+$/.test(manifest.version))throw Error('Invalid WebHelm runtime package');
   const parent=path.join(home,'.local/share/webhelm');
-  const target=path.join(parent,`runtime-${manifest.version}`);
+  const hash=createHash('sha256');
+  const digestTree=(base,rel='')=>{
+    for(const name of fs.readdirSync(path.join(base,rel)).sort()){
+      const next=path.join(rel,name),file=path.join(base,next),stat=fs.lstatSync(file);
+      if(stat.isDirectory())digestTree(base,next);
+      else if(stat.isFile())hash.update(next).update('\0').update(fs.readFileSync(file)).update('\0');
+      else throw Error('Unexpected Runtime source symlink or special file: '+next);
+    }
+  };
+  hash.update(fs.readFileSync(path.join(source,'package.json')));
+  for(const dir of ['bin','runtime'])digestTree(source,dir);
+  const target=path.join(parent,`runtime-${manifest.version}-node-${hash.digest('hex').slice(0,20)}`);
   // Compare the complete staged control plane, not only entry points.
   // Same-version fixes to the engine selector/client must reach launchd.
   const sameTree=(a,b)=>{
@@ -40,13 +52,8 @@ export function stageRuntimeForLoginGuard({home=os.homedir(),source=fileURLToPat
     fs.copyFileSync(path.join(source,'package.json'),path.join(tmp,'package.json'));
     fs.mkdirSync(path.join(tmp,'node_modules'),{recursive:true});
     fs.cpSync(yamlDir,path.join(tmp,'node_modules/yaml'),{recursive:true});
-    let old=null;
-    if(fs.existsSync(target)){
-      old=path.join(parent,`.webhelm-runtime-old-${process.pid}-${Date.now()}`);
-      fs.renameSync(target,old);
-    }
-    try{fs.renameSync(tmp,target);}catch(error){if(old)fs.renameSync(old,target);throw error;}
-    if(old)fs.rmSync(old,{recursive:true,force:true});
+    if(fs.existsSync(target))throw Error('Immutable Node Runtime generation already exists with different content');
+    fs.renameSync(tmp,target);
     return {path:target,version:manifest.version,updated:true};
   }finally{if(fs.existsSync(tmp))fs.rmSync(tmp,{recursive:true,force:true});}
 }
@@ -167,7 +174,7 @@ export function migrateLegacyRuntimeCli({home=os.homedir()}={}) {
   catch(error){if(error.code==='ENOENT')return {status:'skipped',reason:'no_existing_cli'};throw error;}
   const resolved=path.resolve(path.dirname(link),fs.readlinkSync(link));
   const relative=path.relative(path.join(home,'.local/share/webhelm'),resolved).split(path.sep).join('/');
-  if(!/^runtime-\d+\.\d+\.\d+\/bin\/webhelm\.mjs$/.test(relative))
+  if(!/^runtime-\d+\.\d+\.\d+(?:-node-[a-f0-9]{20})?\/bin\/webhelm\.mjs$/.test(relative))
     return {status:'preserved',reason:'not_a_versioned_runtime_link'};
   const tmp=`${link}.${process.pid}.${Date.now()}.tmp`;
   fs.symlinkSync(stable,tmp);

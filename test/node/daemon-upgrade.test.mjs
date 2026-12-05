@@ -36,8 +36,8 @@ test('real isolated daemon has an atomic upgrade gate and graceful commit',async
   fs.writeFileSync(path.join(site,'queues/new-turn.mjs'),`export default {action:'new-turn',validate:'validate-new-turn-ready',group:x=>x.thread_id,title:x=>x.message||'Message'};`);
 
   const child=spawn(process.execPath,[daemon,'daemon'],{env:{...process.env,
-    WEBHELM_RUNTIME_DIR:root, WEBHELM_SOCKET:socket, WEBHELM_LOCK:lock, WEBHELM_PLATFORM_DIR:platformDir,
-    WEBHELM_CDP_URL:'http://127.0.0.1:1',WEBHELM_SITE_HEARTBEAT_POLL_MS:'600000'},
+    WEBHELM_RUNTIME_DIR:root, WEBHELM_SOCKET:socket, WEBHELM_LOCK:lock, WEBHELM_CONFIG_ROOT:path.join(root,'config'), WEBHELM_LOCAL_ROOT:path.join(root,'local'), WEBHELM_PLATFORM_DIR:platformDir,
+    WEBHELM_CDP_URL:'http://127.0.0.1:1',WEBHELM_NO_PROFILE_EXTENSION_PROBE:'1',WEBHELM_SITE_HEARTBEAT_POLL_MS:'600000'},
     stdio:'ignore'});
   try{
     let alive=false;
@@ -84,7 +84,7 @@ test('explicit force sends SIGTERM only to an isolated, positively identified da
   const socket=path.join(root,'server.sock'),lock=path.join(root,'daemon.lock');
   const child=spawn(process.execPath,[daemon,'daemon'],{env:{...process.env,
     WEBHELM_RUNTIME_DIR:root,WEBHELM_SOCKET:socket,WEBHELM_LOCK:lock,
-    WEBHELM_CDP_URL:'http://127.0.0.1:1',WEBHELM_QUEUE_PAUSED:'1',
+    WEBHELM_CDP_URL:'http://127.0.0.1:1',WEBHELM_NO_PROFILE_EXTENSION_PROBE:'1',WEBHELM_QUEUE_PAUSED:'1',
     WEBHELM_SITE_HEARTBEAT_POLL_MS:'600000'},stdio:'ignore'});
   try{
     let ping;

@@ -1,0 +1,21 @@
+import http from 'node:http';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+const routes=new Set(['helm.html','workspace.html','workspace-page.mjs','i18n.mjs','idle-commerce.mjs','idle-bridge.mjs','commerce-config.mjs','ad-creative.mjs','ad-placeholder.svg','ad-placeholder-zh.svg','_locales/en/messages.json','_locales/zh_CN/messages.json']);
+const mime={'.html':'text/html; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.svg':'image/svg+xml','.json':'application/json; charset=utf-8'};
+export async function startIdleHost(root=fileURLToPath(new URL('./extension/',import.meta.url)),{port=19481}={}){
+  const server=http.createServer({maxHeaderSize:4096,requestTimeout:3000,headersTimeout:3000},async(req,res)=>{
+    const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Cross-Origin-Resource-Policy':'same-origin','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://webhelm-commerce-v2-staging.lalalic-48f.workers.dev; img-src 'self' https: blob: data:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",Connection:'close'};
+    const reply=(code,body,type='text/plain; charset=utf-8')=>{res.writeHead(code,{...headers,'Content-Type':type,'Content-Length':Buffer.byteLength(body)});res.end(req.method==='HEAD'?undefined:body);};
+    if(!['GET','HEAD'].includes(req.method)||req.headers.host!=='127.0.0.1:'+server.address().port)return reply(403,'Forbidden');
+    const route=req.url.split('?')[0];
+    if(route==='/health')return reply(200,'webhelm-idle-v1');
+    const file=route.slice(1);
+    if(!routes.has(file))return reply(404,'Not found');
+    try{return reply(200,await fs.readFile(path.join(root,file)),mime[path.extname(file)]);}
+    catch{return reply(404,'Not found');}
+  });
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',resolve);});
+  return server;
+}

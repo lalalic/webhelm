@@ -243,7 +243,7 @@ test('npm latest lookup uses a disposable cache instead of inherited stale npx c
   let cachePath=null;
   const version=npmLatest({run:(command,args)=>{
     assert.equal(command,'npm');
-    assert.deepEqual(args.slice(0,4),['view','webhelm','version','--json']);
+    assert.deepEqual(args.slice(0,4),['view','webhelm@nodejs','version','--json']);
     assert.ok(args.includes('--prefer-online'));
     cachePath=args.find(item=>item.startsWith('--cache=')).slice('--cache='.length);
     assert.ok(fs.existsSync(cachePath));

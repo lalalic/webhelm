@@ -16,7 +16,7 @@ export function createManagedChromeGuard(check, {intervalMs=15000, onError=()=>{
     return inFlight;
   };
   return {
-    tick,
+    tick,busy:()=>!!inFlight,
     start(){if(timer)return;stopped=false;timer=setInterval(()=>{void tick()},intervalMs);timer.unref?.();void tick()},
     stop(){stopped=true;if(timer)clearInterval(timer);timer=null},
     status(){return {...last}}

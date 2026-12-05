@@ -5,11 +5,11 @@ description: Use when a task needs real Google Chrome browser control (websites,
 
 # WebHelm
 
-Use WebHelm to work in the user's managed Chrome, including already signed-in sites. For native-site visual collaboration on web, iPhone/app UI or video, read [Design Mode](references/design-mode.md) before opening a Session. Choose an installed platform Action when it supports the user goal; otherwise use a browser Session. Do not create a Session just because a platform exists. **CLI `--help` is authoritative** for syntax and options; do not guess flags.
+Use WebHelm to work in the user's managed Chrome, including already signed-in sites. For native-site visual collaboration on web, iPhone/app UI or video, read [Design Mode](references/design-mode.md) before opening a Session. Choose an installed platform Action when it supports the user goal; otherwise use a browser Session. Do not create a Session just because a platform exists. **CLI `--help` is authoritative**. **HealAgent:** follow the [borrowed Session contract](references/healagent.md) first.
 
 ## Initial setup (one time)
 
-If `webhelm` is not on `PATH`, run `sh ~/.agents/skills/webhelm/scripts/install-global-cli.sh` (or the same script via the discovered Skill path). Then:
+Install from the reviewed Node.js branch checkout using its `skills/webhelm/scripts/install.sh`. Device Node with SQLite/VM support, Chrome, Git and npm are prerequisites; no WebHelm native executable is installed. Never replace an existing Rust installation implicitly. Then:
 
 ```sh
 webhelm setup
@@ -17,11 +17,11 @@ webhelm status
 webhelm platform list
 ```
 
-Skip setup when already configured. If managed Chrome needs recovery, run `webhelm ensure` and inspect its result; do not start a second unmanaged Chrome.
+Skip setup when already configured. Read [Upgrade contracts](references/runtime-upgrades.md) for maintenance. Never use force unless explicitly requested. If managed Chrome needs recovery, run `webhelm ensure` and inspect its result; do not start a second unmanaged Chrome.
 
 ## Sessions: always start and stop as a pair
 
-Before using a Session, plan **all three commands**: `webhelm session start --url URL` → `webhelm session exec SESSION_ID` → `webhelm session stop SESSION_ID`. Stop only the Session you started, even on failure; never leave cleanup implicit. `session start` without `--url` opens `about:blank`—it cannot attach to arbitrary existing tabs. If the website is unspecified, obtain its URL before starting. Run this example as one shell script:
+Before using a Session, plan **all three commands**: `webhelm session start --url URL` → `webhelm session exec SESSION_ID` → `webhelm session stop SESSION_ID`. Stop only the Session you started, even on failure; never leave cleanup implicit. Human-action handoff may defer cleanup. HealAgent skips setup/start/stop and uses its borrowed Session. `session start` without `--url` opens `about:blank`—it cannot attach to arbitrary existing tabs. If the website is unspecified, obtain its URL before starting. Run this example as one shell script:
 
 ```sh
 set -eu
@@ -32,6 +32,8 @@ console.log(await page_info()); // Read-only title and URL
 console.log(await snapshot());  // Page structure; use await click('a') only if needed
 JS
 ```
+
+When human action is required, use `webhelm session ask-user` and follow [Human-action handoff](references/human-action.md); do not stop a successfully handed-off Session.
 
 For local HTML, use `webhelm session start --file ./index.html` or `webhelm design start --file ./index.html` instead of `--url`. The daemon serves the file's parent directory on a temporary loopback port until the Session closes. Only serve directories intended for browser access.
 

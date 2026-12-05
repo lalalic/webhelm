@@ -1,5 +1,5 @@
 #!/bin/sh
-# Stable Skill entry point. Each invocation resolves the latest published CLI.
+# Stable Node.js Skill entry point. Never resolve the Rust latest channel.
 set -eu
 SOURCE=$0
 while [ -L "$SOURCE" ]; do
@@ -26,4 +26,9 @@ if [ -e "$HOME/.config/webhelm/engine-selection.json" ] || [ -L "$HOME/.config/w
   fi
   exec node "$STABLE" "$@"
 fi
-exec npm exec --yes --package=webhelm@latest -- webhelm "$@"
+STABLE="$HOME/.local/share/webhelm/runtime-current/bin/webhelm.mjs"
+if [ -f "$STABLE" ]; then
+  exec node "$STABLE" "$@"
+fi
+echo "Node.js Runtime is not installed. Install from the reviewed nodejs checkout first." >&2
+exit 1

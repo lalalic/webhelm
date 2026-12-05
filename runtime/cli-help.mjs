@@ -22,7 +22,9 @@ Commands:
   webhelm engine switch rust RELEASE SHA256 --confirm   Explicitly switch to Rust
   webhelm status                           Report browser and daemon status (JSON)
   webhelm ensure                           Check and recover managed Chrome health
-  webhelm upgrade [--force]                Check npm and upgrade the Runtime
+  webhelm extension upgrade                Reload Extension independently
+  webhelm upgrade [--force] [--from DIR]    Upgrade Node Runtime (not Extension)
+  webhelm restart-state                    Report restart-blocking Sessions and leases (JSON)
   webhelm capacity                         Report available browser capacity (JSON)
   webhelm session start [--url URL | --file HTML_FILE]        Start a persistent browser Session
   webhelm session list                    List CLI-owned Sessions
