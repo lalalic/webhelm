@@ -311,3 +311,27 @@ navigate or re-group tabs. It does not bypass release signature/hash
 integrity, Chrome identity/lock validation, or upgrade rollback fencing.
 The automatic hourly updater never uses force. The Skill reference
 `skills/webhelm/references/runtime-upgrades.md` documents the commands.
+
+### Quiescent resident Session handoff (v3.0.9)
+
+An ordinary Runtime-only upgrade now preserves eligible single-tab Sessions
+whose Workspace has `blockRuntimeRestart: false`. After the admission gate
+establishes quiescence, the old Runtime writes a private, fsynced handoff
+receipt containing Session ID, Workspace, Tab ID and Target ID. It drains
+the worker **without** calling `Page.navigate`, closing the Tab, activating
+the Group or reloading Extension. After exclusive process ownership moves,
+the new Runtime verifies the same Chrome PID, target URL and leased Tab ID,
+then attaches to the existing Tab and restores the original Session ID.
+
+Sessions with pending effects, multi-tab or popup ownership, Design Mode,
+local file resources, or a Workspace blocking restart are deferred. A
+corrupt or mismatched handoff fails closed. An explicit `--force` skips
+the handoff and may still interrupt Sessions or navigate browser Tabs.
+
+The first upgrade **from a Runtime older than v3.0.9** cannot retrospectively
+change that old Runtime's shutdown logic; only upgrades initiated by a
+v3.0.9+ Runtime use the handoff protocol. The isolated test
+`scripts/test-session-handoff.mjs` verifies Chrome/Group/Tab identity,
+foreground focus/visibility events, continued Session ID and actual
+helper execution after the cutover. Runtime-only updates never touch the
+installed Chrome Extension.

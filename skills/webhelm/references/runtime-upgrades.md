@@ -42,3 +42,11 @@ An ordinary Extension update defers on non-idle, loading, or active
 Extension pages and preserves native Chrome Tab and Group identities.
 For full implementation and E2E test instructions, read
 `docs/rust-managed-engine.md` in the development repository.
+
+### Resident Session continuity (v3.0.9+)
+
+Normal Runtime upgrades inherit restart-tolerant single-tab Sessions with
+the **same Session ID and Tab ID**, without calling `Page.navigate`.
+The old Runtime must support this handoff; initial migration from 3.0.8
+may still use its legacy shutdown. Never use `--force` to test continuity:
+force deliberately bypasses this protection.

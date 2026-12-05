@@ -6,6 +6,7 @@ mod design;
 mod diagnostics;
 pub mod extension;
 mod files;
+mod handoff;
 mod healagent;
 mod healagent_fixes;
 mod helpers;
@@ -101,6 +102,49 @@ impl ManagedSession {
                 Err(error)
             }
         }
+    }
+    pub async fn adopt(
+        browser: CdpClient,
+        pool: Arc<LeasePool>,
+        id: String,
+        workspace: &str,
+        tab_id: u64,
+        target: &str,
+        idle_url: &str,
+        node: &Path,
+        entry: &Path,
+    ) -> Result<Self, String> {
+        let lease = pool.adopt(tab_id, target, workspace, &id, idle_url).await?;
+        let baseline = tabs::SessionBroker::baseline(&browser).await?;
+        let worker = SessionWorker::spawn(node, entry, Duration::from_secs(5))
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(Self {
+            broker: Arc::new(SessionBroker::new(
+                browser,
+                pool,
+                lease.clone(),
+                id.clone(),
+                baseline,
+            )),
+            id,
+            lease,
+            worker: Mutex::new(worker),
+            closing: AtomicBool::new(false),
+        })
+    }
+    pub async fn stop_worker_for_handoff(&self, deadline: Duration) -> Result<(), String> {
+        self.begin_close();
+        let mut worker = timeout(deadline, self.worker.lock())
+            .await
+            .map_err(|_| "Handoff Worker drain timed out")?;
+        worker.stop().await.map_err(|e| e.to_string())?;
+        if worker.pending_effects() != 0 {
+            return Err("Handoff still has pending Worker effects".into());
+        }
+        // Do NOT call release_all. The next Core restores this exact Tab
+        // and Session ID after the old CDP connection closes.
+        Ok(())
     }
     pub fn current_tab_id(&self) -> Option<u64> {
         self.broker.current_tab_id()

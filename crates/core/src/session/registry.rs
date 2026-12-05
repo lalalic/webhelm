@@ -22,9 +22,9 @@ pub(super) struct Entry {
     pub(super) design: Mutex<super::design::DesignState>,
     pub(super) user_action: std::sync::Mutex<Option<super::user_action::UserAction>>,
     pub(super) resume_gate: Mutex<()>,
-    stop_gate: Mutex<()>,
-    local_file: Mutex<Option<String>>,
-    returned_tabs: Mutex<Option<super::ReleaseCounts>>,
+    pub(super) stop_gate: Mutex<()>,
+    pub(super) local_file: Mutex<Option<String>>,
+    pub(super) returned_tabs: Mutex<Option<super::ReleaseCounts>>,
 }
 pub struct SessionRegistry {
     browser: CdpClient,

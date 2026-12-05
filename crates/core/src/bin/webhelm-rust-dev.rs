@@ -159,7 +159,9 @@ async fn run(mut config: Config) -> Result<(), String> {
         extension.wait_ready().await?;
     }
     let pool = Arc::new(LeasePool::new(browser.clone(), extension));
-    if config.runtime.recovered || abandoned_recovery {
+    let pending_handoff =
+        config.managed.is_some() && config.runtime.dir.join("session-handoff.json").exists();
+    if (config.runtime.recovered || abandoned_recovery) && !pending_handoff {
         if config.managed.is_some() {
             pool.recover_managed_leases().await?;
         } else {
@@ -171,14 +173,41 @@ async fn run(mut config: Config) -> Result<(), String> {
     } else {
         pool.ensure_default().await?;
     }
+    let worker_entry = config
+        .repo
+        .join("runtime/action-worker/session-process.mjs");
     let registry = Arc::new(SessionRegistry::new(
         browser.clone(),
         pool.clone(),
         config.node.clone(),
-        config
-            .repo
-            .join("runtime/action-worker/session-process.mjs"),
+        worker_entry.clone(),
     ));
+    // A committed upgrade carries forward the same Session and native Tab,
+    // without navigating the old page or recreating its Group.
+    let handoff_path = config.runtime.dir.join("session-handoff.json");
+    let handoff = if config.managed.is_some() {
+        match std::fs::symlink_metadata(&handoff_path) {
+            Ok(_) => Some(runtime::read_receipt(&handoff_path)?),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e.to_string()),
+        }
+    } else {
+        None
+    };
+    let restored_sessions = if let Some(record) = &handoff {
+        let pid = config.managed.as_ref().unwrap().chrome["pid"]
+            .as_u64()
+            .ok_or("Missing Chrome PID")?;
+        if record["schema"] != 1 || record["chrome_pid"] != pid {
+            return Err("Session handoff Chrome identity mismatch".into());
+        }
+        registry
+            .restore_handoff(browser.clone(), record, &config.node, &worker_entry)
+            .await?
+    } else {
+        0
+    };
+
     let service_root = if config.managed.is_some() {
         config.runtime.dir.clone()
     } else {
@@ -205,6 +234,12 @@ async fn run(mut config: Config) -> Result<(), String> {
             return Err("Managed supervisor exited during startup".into());
         }
         config.runtime.mark_managed_running(&m.identity(), parent)?;
+        if handoff.is_some() {
+            std::fs::remove_file(&handoff_path).map_err(|e| e.to_string())?;
+            eprintln!(
+                "Managed Runtime reattached {restored_sessions} Sessions without Chrome navigation"
+            );
+        }
         if abandoned_recovery {
             std::fs::remove_file(config.runtime.dir.join(abandoned::PENDING))
                 .map_err(|e| e.to_string())?;
@@ -297,10 +332,12 @@ async fn run(mut config: Config) -> Result<(), String> {
                     let gate=gate.clone();
                     let pool=pool.clone();
                     let upgrade_stop=upgrade_stop.clone();
+                    let runtime_dir=config.runtime.dir.clone();
                     handlers.spawn(async move{
                         let _=serve_connection(stream,move |req|async move{
                             if parent.is_some_and(|pid|!supervisor::parent_alive(pid)){return Err("Managed supervisor exited; Core is draining".into());}
-                            if !borrowed && let Some(result)=upgrade::handshake(&gate,&registry,&req,&upgrade_stop).await{return result;}
+                            if !borrowed && let Some(result)=upgrade::handshake(&gate,&registry,&req,&upgrade_stop,
+                                &runtime_dir,managed.as_ref().and_then(|m|m.chrome["pid"].as_u64()).unwrap_or_default() as u32).await{return result;}
                             let _admission=upgrade::admit(&gate,&req)?;
                             if req["op"]=="management-cli"{
                                 return registry.management_cli(req,_admission.as_ref().ok_or("Missing admission")?).await;
@@ -367,11 +404,30 @@ async fn run(mut config: Config) -> Result<(), String> {
     } else {
         None
     };
-    let cleanup = registry
-        .handle(json!({"op":"stop-all"}))
-        .await
-        .unwrap_or_else(|error| json!({"ok":false,"error":error}));
+    let handoff_requested = *upgrade_rx.borrow()
+        && handoff.is_none()
+        && config.managed.is_some()
+        && config.runtime.dir.join("session-handoff.json").exists();
+    let cleanup = if handoff_requested {
+        match registry.handoff_stop_workers().await {
+            Ok(count) => json!({"ok":true,"handoff_sessions":count}),
+            Err(error) => json!({"ok":false,"error":error}),
+        }
+    } else {
+        registry
+            .handle(json!({"op":"stop-all"}))
+            .await
+            .unwrap_or_else(|error| json!({"ok":false,"error":error}))
+    };
     let held = pool.held_count().await;
+    if !handoff_requested {
+        // An interrupted prepare may leave a receipt, but ordinary signal
+        // shutdown returns its Tabs. Never replay such a stale handoff.
+        let path = config.runtime.dir.join("session-handoff.json");
+        if path.exists() {
+            std::fs::remove_file(path).map_err(|e| e.to_string())?;
+        }
+    }
     let service_result = match failed_drain {
         Some(r) => r.and(Err("Policy service failed".into())),
         None => service.shutdown().await,
@@ -389,7 +445,11 @@ async fn run(mut config: Config) -> Result<(), String> {
         "{}",
         json!({"stopped":true,"cleanup":cleanup,"held_leases":held})
     );
-    if cleanup["ok"] != true || held != 0 {
+    if cleanup["ok"] != true
+        || (handoff_requested
+            && held != cleanup["handoff_sessions"].as_u64().unwrap_or(u64::MAX) as usize)
+        || (!handoff_requested && held != 0)
+    {
         return Err("Isolated daemon shutdown retained unresolved leases".into());
     }
     queue_result?;

@@ -109,6 +109,76 @@ impl LeasePool {
         }
         self.extension.call(method, args).await
     }
+    pub async fn adopt(
+        &self,
+        tab_id: u64,
+        target: &str,
+        workspace: &str,
+        session_id: &str,
+        idle_url: &str,
+    ) -> Result<Lease, String> {
+        let mut held = self.held.lock().await;
+        if held.contains_key(&tab_id) {
+            return Err("Handoff Tab already owned".into());
+        }
+        let status = self.capacity(workspace).await?;
+        let leases = status["leasedTabIds"]
+            .as_array()
+            .ok_or("No leased tabs in Workspace")?;
+        if !leases.iter().any(|v| v.as_u64() == Some(tab_id)) {
+            return Err("Handoff Tab no longer leased in original Workspace".into());
+        }
+        let info = self
+            .browser
+            .send("Target.getTargetInfo", json!({"targetId":target}), None)
+            .await
+            .map_err(|e| e.to_string())?;
+        if info["targetInfo"]["targetId"] != target || info["targetInfo"]["type"] != "page" {
+            return Err("Handoff target unavailable".into());
+        }
+        let tab=self.extension.upgrade_eval(&format!(
+            "chrome.tabs.get({tab_id}).then(t=>({{id:t.id,url:t.url,groupId:t.groupId,active:t.active}}))"
+        )).await?;
+        if tab["id"] != tab_id || tab["url"] != info["targetInfo"]["url"] || tab["groupId"] == -1 {
+            return Err("Handoff Chrome Tab or Group identity changed".into());
+        }
+        let attached = self
+            .browser
+            .send(
+                "Target.attachToTarget",
+                json!({"targetId":target,"flatten":true}),
+                None,
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        let attachment = field(&attached, "sessionId")?.to_owned();
+        let lease = Lease {
+            workspace: workspace.into(),
+            tab_id,
+            target_id: target.into(),
+            attachment,
+            idle_url: idle_url.into(),
+        };
+        held.insert(
+            tab_id,
+            HeldLease {
+                workspace: workspace.into(),
+                session_id: session_id.into(),
+                lease: Some(lease.clone()),
+            },
+        );
+        for domain in ["Page", "DOM", "Runtime", "Network"] {
+            self.browser
+                .send(
+                    &format!("{domain}.enable"),
+                    json!({}),
+                    Some(&lease.attachment),
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(lease)
+    }
     pub async fn acquire(&self, workspace: &str, session_id: &str) -> Result<Lease, String> {
         let mut held = self.held.lock().await;
         let excluded: Vec<_> = held.keys().copied().collect();
