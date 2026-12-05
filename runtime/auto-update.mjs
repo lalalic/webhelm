@@ -27,7 +27,7 @@ export function compareVersions(a,b) {
 export function npmLatest({run=execFileSync}={}) {
   const cache=fs.mkdtempSync(path.join(os.tmpdir(),'webhelm-npm-metadata-'));
   try{
-    const value=run('npm',['view','webhelm@nodejs','version','--json','--registry='+REGISTRY,
+    const value=run('npm',['view','webhelm-nodejs@latest','version','--json','--registry='+REGISTRY,
       '--cache='+cache,'--prefer-online','--fetch-retries=0','--fetch-timeout=8000'],
       {encoding:'utf8',timeout:15000,stdio:['ignore','pipe','pipe']});
     const version=JSON.parse(value);
@@ -44,7 +44,7 @@ export function downloadRuntime(version,{home=os.homedir(),run=execFileSync}={})
   try {
     const pkg=JSON.parse(fs.readFileSync(path.join(cached,'package.json'),'utf8'));
     const ext=JSON.parse(fs.readFileSync(path.join(cached,'runtime/extension/manifest.json'),'utf8'));
-    if(pkg.name==='webhelm' && pkg.webhelmEngine==='node' && pkg.version===version && ext.version===version &&
+    if(pkg.name==='webhelm-nodejs' && pkg.webhelmEngine==='node' && pkg.version===version && ext.version===version &&
        fs.existsSync(path.join(cached,'node_modules/yaml/package.json')) &&
        fs.existsSync(path.join(cached,'runtime/auto-update.mjs')))
       return {path:cached,version,updated:false};
@@ -54,12 +54,12 @@ export function downloadRuntime(version,{home=os.homedir(),run=execFileSync}={})
     run('npm',['install','--prefix',temp,'--no-save','--omit=dev','--ignore-scripts',
       '--no-audit','--no-fund','--package-lock=false','--fetch-retries=0',
       '--registry='+REGISTRY,'--cache='+path.join(temp,'.npm-cache'),
-      '--prefer-online','webhelm@'+version],
+      '--prefer-online','webhelm-nodejs@'+version],
       {timeout:120000,stdio:['ignore','pipe','pipe']});
-    const source=path.join(temp,'node_modules/webhelm');
+    const source=path.join(temp,'node_modules/webhelm-nodejs');
     const manifest=JSON.parse(fs.readFileSync(path.join(source,'package.json'),'utf8'));
     const extension=JSON.parse(fs.readFileSync(path.join(source,'runtime/extension/manifest.json'),'utf8'));
-    if(manifest.name!=='webhelm'||manifest.webhelmEngine!=='node'||manifest.version!==version||extension.version!==version)
+    if(manifest.name!=='webhelm-nodejs'||manifest.webhelmEngine!=='node'||manifest.version!==version||extension.version!==version)
       throw Error('npm Runtime/Extension version verification failed');
     if(!fs.existsSync(path.join(source,'runtime/node-daemon.mjs')))throw Error('Node.js release has no Node Core');
     if(Object.keys(manifest.dependencies||{}).some(name=>name!=='yaml'))

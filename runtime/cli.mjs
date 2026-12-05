@@ -118,7 +118,13 @@ async function main(args = process.argv.slice(2)) {
       if(!['node','rust'].includes(engine)||args.at(-1)!=='--confirm'||args.length!==(engine==='rust'?6:4))
         throw Error('engine switch node --confirm | engine switch rust RELEASE SHA256 --confirm');
       const next=engine==='rust'?await candidate(args[3],args[4]):{schema:1,engine:'node'};
-      const result=await switchEngine(next,{request,nodeEntry:path.join(ROOT,'node-daemon.mjs')});
+      const nodeRoot=stageRuntimeForLoginGuard().path;
+      const result=await switchEngine(next,{request,nodeEntry:path.join(nodeRoot,'runtime/node-daemon.mjs')});
+      if(result.changed&&next.engine==='node'){
+        const device=deviceNode(),cliPath=path.join(currentRuntimePath(),'bin/webhelm.mjs');
+        result.login_guard=installLoginGuard({cliPath,nodePath:device});
+        result.auto_update=installRuntimeUpdate({cliPath,nodePath:device});
+      }
       emit(result);
       if(result.rolled_back)process.exitCode=1;
       return;

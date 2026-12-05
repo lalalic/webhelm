@@ -70,8 +70,8 @@ async function runPlatform(req,automatic=false,onResult=null,keepAlive=false) {
   result.cleanup=cleanup;
   // Action completion/receipt semantics belong to the Platform, not this runner.
   if (result.ok && result.value && typeof result.value==='object' && !Array.isArray(result.value)) {
-    const {ok,cleanup,credits,...fields}=result.value;
-    Object.assign(result,fields);
+    const reserved=new Set(['ok','stdout','stderr','value','error','cleanup','credits','healed']);
+    for(const [name,value] of Object.entries(result.value))if(!reserved.has(name))result[name]=value;
   }
   return {platform,action,workspace_supported:started.workspace_supported??null,
     session_mode:auto?(healed?'auto_session_healed':'auto_session_no_self_heal'):'caller_owned_self_heal_capable',

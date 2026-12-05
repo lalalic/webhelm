@@ -29,8 +29,26 @@ jobs:
           node-version: '24'
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm test
+  chrome:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run test:e2e:node-handoff
+  windows-ipc:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node --test test/node/ipc-transport.test.mjs
   package:
-    needs: [parity, test]
+    needs: [parity, test, chrome, windows-ipc]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

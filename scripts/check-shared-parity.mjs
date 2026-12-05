@@ -3,6 +3,7 @@ import {spawnSync} from 'node:child_process';
 const ref=process.argv[2]||'origin/main';
 const paths=[
   'runtime/extension','runtime/extension-manager.mjs','runtime/action-worker',
+  'runtime/extension-direct-update.mjs','runtime/idle-migration.mjs','runtime/device-node.mjs','runtime/release-integrity.mjs',
   'runtime/action-output.mjs','runtime/platforms.mjs','runtime/actions-repo.mjs',
   'runtime/public-packs.mjs','runtime/registry-packs.mjs','runtime/user-helpers.mjs',
   'runtime/webhelm-settings.mjs','docs/action-contract.md',

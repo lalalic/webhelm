@@ -11,7 +11,7 @@ const UPDATE_LABEL='com.lalalic.webhelm.runtime-update';
 // launcher being present. Stage an immutable, package-backed runtime locally.
 export function stageRuntimeForLoginGuard({home=os.homedir(),source=fileURLToPath(new URL('../',import.meta.url)),yamlSource=null}={}){
   const manifest=JSON.parse(fs.readFileSync(path.join(source,'package.json'),'utf8'));
-  if(manifest.name!=='webhelm'||!/^\d+\.\d+\.\d+$/.test(manifest.version))throw Error('Invalid WebHelm runtime package');
+  if(!['webhelm-nodejs','webhelm'].includes(manifest.name)||manifest.webhelmEngine!=='node'||!/^\d+\.\d+\.\d+$/.test(manifest.version))throw Error('Invalid WebHelm runtime package');
   const parent=path.join(home,'.local/share/webhelm');
   const hash=createHash('sha256');
   const digestTree=(base,rel='')=>{

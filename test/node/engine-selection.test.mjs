@@ -48,3 +48,21 @@ test('selected Rust bundle with missing files fails closed without Node fallback
  await assert.rejects(fs.lstat(path.join(runtime,'session-node.lock')),e=>e.code==='ENOENT');
  await assert.rejects(fs.lstat(path.join(config,'engine-switch.lock')),e=>e.code==='ENOENT');
 });
+
+test('cross-engine switch refuses resident handoff receipts from either engine',async t=>{
+ const {run}=await fixture(t);
+ const code="import {assertEmptyEngineHandoff as check} from './runtime/engine-selection.mjs';";
+ await run(code+"check({resident_sessions:0,handoff_sessions:0})");
+ for(const v of [{resident_sessions:1},{handoff_sessions:1}]){
+  await assert.rejects(run(code+"check("+JSON.stringify(v)+")"),/Cross-engine switch requires all Sessions/);
+ }
+});
+test('abandoned Rust ownership and Rust handoff receipt fence Node startup',async t=>{
+ const {runtime,run}=await fixture(t);
+ for(const name of ['abandoned-recovery.json','session-handoff.json']){
+  const file=path.join(runtime,name);
+  await fs.writeFile(file,'{}',{mode:0o600});
+  await assert.rejects(run("import {ensureDaemon} from './runtime/core/ipc/client.mjs';await ensureDaemon()"),/Unresolved Rust owner receipt/);
+  await fs.unlink(file);
+ }
+});

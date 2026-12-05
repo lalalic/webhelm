@@ -3,9 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {assertProfileConsistency,RUNTIME_DIR} from '../../config-paths.mjs';
+import {defaultSocket,ipcEndpoint} from './transport.mjs';
 import {selection,assertNoSwitch,assertNoUnresolvedOwner,matches,startSelected} from '../../engine-selection.mjs';
 export const RUNTIME=process.env.WEBHELM_RUNTIME_DIR||RUNTIME_DIR;
-export const SOCKET=process.env.WEBHELM_SOCKET||path.join(RUNTIME,'session-node.sock');
+export const SOCKET=ipcEndpoint(RUNTIME);
 export const LOCK=process.env.WEBHELM_LOCK||path.join(RUNTIME,'session-node.lock');
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
@@ -63,7 +64,7 @@ export async function ensureDaemon(){
     return p;
   }
   const managedLayout=path.resolve(RUNTIME)===path.resolve(RUNTIME_DIR)&&
-    path.resolve(SOCKET)===path.resolve(RUNTIME_DIR,'session-node.sock')&&
+    SOCKET===defaultSocket(RUNTIME_DIR)&&
     path.resolve(LOCK)===path.resolve(RUNTIME_DIR,'session-node.lock');
   if(managedLayout){
     assertNoSwitch();

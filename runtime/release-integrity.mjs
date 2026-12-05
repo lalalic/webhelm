@@ -6,7 +6,7 @@ import {createHash} from 'node:crypto';
 import {createReadStream} from 'node:fs';
 
 const manifestName='release-integrity.json';
-const required=['bin/node','bin/webhelm-rust-dev','bin/webhelm','bin/webhelm-dev-daemon',
+const required=['bin/webhelm-rust-dev','bin/webhelm','bin/webhelm-dev-daemon',
  'bin/webhelm.mjs','package.json','bundle-manifest.json','runtime/service-worker/bridge.mjs',
  'runtime/action-worker/session-process.mjs','runtime/extension/manifest.json','node_modules/yaml/package.json'];
 const hash=value=>createHash('sha256').update(value).digest('hex');
@@ -32,18 +32,23 @@ async function metadata(root){
  const extension=JSON.parse(await fs.readFile(path.join(root,'runtime/extension/manifest.json'),'utf8'));
  if(pkg.name!=='webhelm'||pkg.version!==extension.version||bundle.implementation!=='rust-development')
   throw Error('Runtime/Extension version or implementation mismatch');
- if(!/^\d+\.\d+\.\d+$/.test(pkg.version)||!/^v22\.\d+\.\d+$/.test(bundle.node))
+ if(!/^\d+\.\d+\.\d+$/.test(pkg.version)||(bundle.node_mode==='device'?bundle.node!=='device':bundle.node_mode!==undefined||!/^v22\.\d+\.\d+$/.test(bundle.node)))
   throw Error('Invalid release version');
  if(bundle.platform!==process.platform||bundle.arch!==process.arch)throw Error('Release platform or architecture mismatch');
- return {version:pkg.version,platform:bundle.platform,arch:bundle.arch,node:bundle.node,implementation:bundle.implementation};
+ return {version:pkg.version,platform:bundle.platform,arch:bundle.arch,node:bundle.node,...(bundle.node_mode?{node_mode:bundle.node_mode}:{}),implementation:bundle.implementation};
+}
+function checkInventory(meta,files){
+ const legacy=meta.node_mode!=='device';
+ if(!legacy&&files.some(f=>f.path==='bin/node'||f.path==='NODE-LICENSE'))throw Error('Device Node release must not bundle Node');
+ for(const rel of [...required,...(legacy?['bin/node']:['bin/webhelm-cli'])])if(!files.some(f=>f.path===rel))throw Error('Incomplete release: '+rel);
+ for(const rel of ['bin/webhelm-rust-dev','bin/webhelm','bin/webhelm-dev-daemon',...(legacy?['bin/node']:['bin/webhelm-cli'])])
+  if(!files.find(f=>f.path===rel)?.executable)throw Error('Missing executable: '+rel);
 }
 export async function sealRelease(root){
  root=await fs.realpath(root);
  const meta=await metadata(root);
  const files=await inventory(root);
- for(const rel of required)if(!files.some(f=>f.path===rel))throw Error('Incomplete release: '+rel);
- for(const rel of ['bin/node','bin/webhelm-rust-dev','bin/webhelm','bin/webhelm-dev-daemon'])
-  if(!files.find(f=>f.path===rel).executable)throw Error('Missing executable: '+rel);
+ checkInventory(meta,files);
  const contents={schema:1,...meta,files};
  const bytes=JSON.stringify(contents)+'\n';
  await fs.writeFile(path.join(root,manifestName),bytes,{flag:'wx',mode:0o600});
@@ -63,7 +68,7 @@ export async function verifyRelease(root,expected){
  if(v.schema!==1||Object.entries(meta).some(([k,val])=>v[k]!==val))throw Error('Release metadata mismatch');
  const actual=await inventory(root);
  if(JSON.stringify(actual)!==JSON.stringify(v.files))throw Error('Release content integrity mismatch');
- for(const rel of required)if(!actual.some(f=>f.path===rel))throw Error('Incomplete release: '+rel);
+ checkInventory(meta,actual);
  return {sha256:expected,...meta,files:actual.length};
 }
 async function privateDir(dir){

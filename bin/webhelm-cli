@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+exec "${WEBHELM_DEVICE_NODE:-node}" "$ROOT/webhelm.mjs" "$@"

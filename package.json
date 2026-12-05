@@ -1,5 +1,5 @@
 {
-  "name": "webhelm",
+  "name": "webhelm-nodejs",
   "version": "3.0.14",
   "description": "Agent browser automation in a visible managed Chrome with persistent JavaScript sessions",
   "type": "module",

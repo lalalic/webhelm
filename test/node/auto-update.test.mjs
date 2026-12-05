@@ -243,7 +243,7 @@ test('npm latest lookup uses a disposable cache instead of inherited stale npx c
   let cachePath=null;
   const version=npmLatest({run:(command,args)=>{
     assert.equal(command,'npm');
-    assert.deepEqual(args.slice(0,4),['view','webhelm@nodejs','version','--json']);
+    assert.deepEqual(args.slice(0,4),['view','webhelm-nodejs@latest','version','--json']);
     assert.ok(args.includes('--prefer-online'));
     cachePath=args.find(item=>item.startsWith('--cache=')).slice('--cache='.length);
     assert.ok(fs.existsSync(cachePath));
@@ -273,14 +273,14 @@ test('npm install uses a disposable cache despite stale caller npm metadata',()=
       assert.equal(args[0],'install');
       assert.ok(args.includes('--prefer-online'));
       assert.ok(args.includes('--ignore-scripts'));
-      assert.ok(args.includes('webhelm@'+newer));
+      assert.ok(args.includes('webhelm-nodejs@'+newer));
       installCache=args.find(item=>item.startsWith('--cache=')).slice('--cache='.length);
       installPrefix=args[args.indexOf('--prefix')+1];
       assert.ok(installCache.startsWith(installPrefix+path.sep));
       assert.notEqual(installCache,process.env.npm_config_cache);
       const nodeModules=path.join(installPrefix,'node_modules');
       fs.mkdirSync(nodeModules,{recursive:true});
-      fs.cpSync(fake,path.join(nodeModules,'webhelm'),{recursive:true});
+      fs.cpSync(fake,path.join(nodeModules,'webhelm-nodejs'),{recursive:true});
       fs.cpSync(path.resolve(fileURLToPath(import.meta.resolve('yaml')),'../..'),
         path.join(nodeModules,'yaml'),{recursive:true});
       return '';

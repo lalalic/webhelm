@@ -1,7 +1,7 @@
 import net from 'node:net';
 import { RUNTIME_DIR } from './config-paths.mjs';
-import path from 'node:path';
-const socketPath=()=>process.env.WEBHELM_SOCKET||path.join(process.env.WEBHELM_RUNTIME_DIR||RUNTIME_DIR,'session-node.sock');
+import {ipcEndpoint} from './core/ipc/transport.mjs';
+const socketPath=()=>ipcEndpoint(process.env.WEBHELM_RUNTIME_DIR||RUNTIME_DIR);
 function request(payload){return new Promise((resolve,reject)=>{const s=net.createConnection(socketPath());let buf='';s.setEncoding('utf8');s.on('connect',()=>s.write(JSON.stringify(payload)+'\n'));s.on('data',d=>{buf+=d;if(!buf.includes('\n'))return;s.end();try{const v=JSON.parse(buf);v.error?reject(Error(v.error)):resolve(v)}catch(e){reject(e)}});s.on('error',reject)})}
 export async function ensureWorkspace(name,size=5,{showInMenu}={}){if(typeof name!=='string'||!name.trim())throw TypeError('workspace name must be a non-empty string');if(!Number.isInteger(size)||size<1)throw TypeError('workspace size must be a positive integer');if(showInMenu!==undefined&&typeof showInMenu!=='boolean')throw TypeError('showInMenu must be a boolean');return request({op:'workspace-create',name:name.trim(),pool_size:size,...(showInMenu===undefined?{}:{show_in_menu:showInMenu})})}
 export async function configureWorkspace(name,{showInMenu}={}){if(typeof name!=='string'||!name.trim())throw TypeError('workspace name must be a non-empty string');if(typeof showInMenu!=='boolean')throw TypeError('showInMenu must be a boolean');return request({op:'workspace-configure',name:name.trim(),show_in_menu:showInMenu})}

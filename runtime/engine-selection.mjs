@@ -8,16 +8,21 @@ import {randomUUID} from 'node:crypto';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {CONFIG_ROOT,RUNTIME_DIR} from './config-paths.mjs';
 import {verifyRelease} from './release-integrity.mjs';
+import {defaultSocket} from './core/ipc/transport.mjs';
+import {activateRuntime,currentRuntimePath} from './login-guard.mjs';
 
 const selectionPath=path.join(CONFIG_ROOT,'engine-selection.json');
 const switchPath=path.join(CONFIG_ROOT,'engine-switch.lock');
 const running=path.join(RUNTIME_DIR,'running-generation.json');
-const socket=path.join(RUNTIME_DIR,'session-node.sock'),lock=path.join(RUNTIME_DIR,'session-node.lock');
+const abandoned=path.join(RUNTIME_DIR,'abandoned-recovery.json');
+const rustHandoff=path.join(RUNTIME_DIR,'session-handoff.json');
+const nodeHandoff=path.join(RUNTIME_DIR,'node-session-handoff.json');
+const socket=defaultSocket(RUNTIME_DIR),lock=path.join(RUNTIME_DIR,'session-node.lock');
 const nodeChoice={schema:1,engine:'node'};
 function present(p){try{fs.lstatSync(p);return true;}catch(e){if(e.code==='ENOENT')return false;throw e;}}
 function readPrivate(file){
  const st=fs.lstatSync(file);
- if(!st.isFile()||st.uid!==process.getuid()||(st.mode&0o077)!==0||st.size>16384)throw Error('Invalid private engine receipt: '+file);
+ if(!st.isFile()||(process.platform!=='win32'&&(st.uid!==process.getuid()||(st.mode&0o077)!==0))||st.size>16384)throw Error('Invalid private engine receipt: '+file);
  return JSON.parse(fs.readFileSync(file,'utf8'));
 }
 function validateChoice(v){
@@ -37,9 +42,10 @@ export function matches(choice,p){
  return p.implementation==='rust-production'&&p.version===choice.version&&p.release_root===choice.release;
 }
 export function assertNoUnresolvedOwner(){
- if(present(running)||present(path.join(RUNTIME_DIR,'crash-recovery.json')))throw Error('Unresolved Rust owner receipt; refusing automatic startup');
+ if(present(running)||present(abandoned)||present(rustHandoff)||present(path.join(RUNTIME_DIR,'crash-recovery.json')))throw Error('Unresolved Rust owner receipt; refusing automatic startup');
 }
 function assertDefaultLayout(){
+ if(process.platform==='win32')throw Error('Native Rust engine switching is not supported on Windows');
  for(const k of ['WEBHELM_RUNTIME_DIR','WEBHELM_SOCKET','WEBHELM_LOCK','WEBHELM_CDP_URL','WEBHELM_CONFIG_ROOT','WEBHELM_LOCAL_ROOT','WEBHELM_PLATFORM_DIR','WEBHELM_ACTIONS_HOME','WEBHELM_PACKS_HOME','WEBHELM_RUST_ONLY','BU_CDP_URL']){
   if(process.env[k]!==undefined)throw Error('Managed selection requires standard WebHelm paths: unset '+k);
  }
@@ -59,7 +65,7 @@ async function writeChoice(v){
 }
 function assertVacant(){
  assertNoUnresolvedOwner();
- if(present(lock)||present(socket))throw Error('Previous daemon IPC ownership unresolved');
+ if(present(lock)||present(socket)||present(nodeHandoff))throw Error('Previous daemon IPC or Session handoff ownership unresolved');
 }
 async function launch(choice,nodeEntry,{prepared=false}={}){
  assertDefaultLayout();assertVacant();
@@ -68,7 +74,7 @@ async function launch(choice,nodeEntry,{prepared=false}={}){
  const args=choice.engine==='rust'?['--supervise','--managed',choice.release]:[nodeEntry,'daemon'];
  const env={...process.env};
  delete env.WEBHELM_MANAGED_PREPARED;
- if(prepared&&choice.engine==='rust')env.WEBHELM_MANAGED_PREPARED='1';
+ if(prepared)env.WEBHELM_MANAGED_PREPARED='1';
  const log=fs.openSync(path.join(RUNTIME_DIR,'session-node.log'),'a',0o600);
  let child;
  try{child=spawn(exe,args,{detached:true,stdio:['ignore',log,log],env});}finally{fs.closeSync(log);}
@@ -97,10 +103,13 @@ async function awaitHealthy(choice,request,chromePid,attempt){
 function alive(pid){if(!pid)return false;try{process.kill(pid,0);return true;}catch(e){if(e.code==="ESRCH")return false;throw e;}}
 async function waitVacant(pid,supervisorPid){
  for(let i=0;i<240;i++){
-  if(!present(lock)&&!present(socket)&&!present(running)&&!alive(pid)&&!alive(supervisorPid)&&!present(path.join(RUNTIME_DIR,'crash-recovery.json')))return;
+  if(!present(lock)&&!present(socket)&&!present(running)&&!present(abandoned)&&!present(rustHandoff)&&!present(nodeHandoff)&&!alive(pid)&&!alive(supervisorPid)&&!present(path.join(RUNTIME_DIR,'crash-recovery.json')))return;
   await sleep(250);
  }
  throw Error('Previous daemon did not relinquish IPC/receipt; refusing takeover');
+}
+export function assertEmptyEngineHandoff(prepared){
+ if((prepared.resident_sessions||0)!==0||(prepared.handoff_sessions||0)!==0)throw Error('Cross-engine switch requires all Sessions to finish; same-engine handoff receipts are not interchangeable');
 }
 async function prepare(request){
  for(let i=0;i<80;i++){
@@ -144,13 +153,21 @@ export async function switchEngine(next,{request,nodeEntry}){
   await updater.writeFile(String(process.pid));await updater.sync();
   fd=await fsp.open(switchPath,'wx',0o600);
  }catch(error){await updater.close();await fsp.unlink(updaterLock);throw error;}
- let clear=false,prepared=false,committed=false,attempt=null;
+ let clear=false,prepared=false,committed=false,attempt=null,oldNodeEntry=nodeEntry;
+ const current=currentRuntimePath();
+ const previousControl=fs.existsSync(current)?fs.realpathSync(current):null;
  try{
+  if(fs.existsSync(current)&&!fs.lstatSync(current).isSymbolicLink())throw Error('Unmanaged Runtime control directory');
   if(JSON.stringify(old)!==JSON.stringify(selection()))throw Error('Engine selection changed during preparation');
   await fd.writeFile(JSON.stringify({schema:1,pid:process.pid,old,next})+'\n');await fd.sync();
   const incumbent=await request({op:'ping'},false);
   if(!matches(old,incumbent)||incumbent.chrome_guard?.status!=='healthy'||!incumbent.managed_chrome?.pid)throw Error('Incumbent identity/health mismatch');
   const nodeVersion=JSON.parse(await fsp.readFile(path.join(path.dirname(nodeEntry),'../package.json'),'utf8')).version;
+  if(old.engine==='node'&&incumbent.release_root){
+   oldNodeEntry=path.join(incumbent.release_root,'runtime/node-daemon.mjs');
+   const oldPkg=JSON.parse(await fsp.readFile(path.join(incumbent.release_root,'package.json'),'utf8'));
+   if(oldPkg.version!==incumbent.version||!fs.existsSync(oldNodeEntry))throw Error('Exact incumbent Node entry unavailable');
+  }
   if(nodeVersion!==incumbent.version||(next.engine==='rust'&&next.version!==incumbent.version))throw Error('Only same-version engine switch is supported; Extension upgrade is a separate gate');
   if(JSON.stringify(old)===JSON.stringify(next)){clear=true;return {changed:false,engine:old.engine,pid:incumbent.pid};}
   const sessions=await request({op:'list'},false);
@@ -162,6 +179,7 @@ export async function switchEngine(next,{request,nodeEntry}){
   if(!Number.isSafeInteger(incumbent.pid)||incumbent.pid<=1||Number(fs.readFileSync(lock,'utf8').trim())!==incumbent.pid)throw Error('Incumbent IPC lock identity mismatch');
   const p=await prepare(request);prepared=true;
   if(p.pid!==incumbent.pid)throw Error('Incumbent changed during prepare');
+  assertEmptyEngineHandoff(p);
   const stopped=await request({op:'upgrade-commit'},false);
   if(!stopped.stopping||stopped.pid!==incumbent.pid)throw Error('Invalid commit receipt');
   committed=true;prepared=false;
@@ -170,12 +188,12 @@ export async function switchEngine(next,{request,nodeEntry}){
    await writeChoice(next);
    attempt=await launch(next,nodeEntry,{prepared:true});
    const ready=await awaitHealthy(next,request,incumbent.managed_chrome.pid,attempt);
-   if(next.engine==='rust'){
-    if(!ready.upgrade_pending)throw Error('Rust activation gate was not held');
-    const r=await request({op:'upgrade-release'},false);
-    if(!r.released)throw Error('Rust activation release failed');
-   }
-   clear=true;return {changed:true,engine:next.engine,pid:ready.pid,chrome_pid:ready.managed_chrome.pid};
+   if(!ready.upgrade_pending)throw Error('Target activation gate was not held');
+   const root=next.engine==='rust'?next.release:path.dirname(path.dirname(nodeEntry));
+   activateRuntime(root);
+   const r=await request({op:'upgrade-release'},false);
+   if(!r.released)throw Error('Target activation release failed');
+   clear=true;return {changed:true,engine:next.engine,pid:ready.pid,chrome_pid:ready.managed_chrome.pid,control_root:root};
   }catch(error){
    if(attempt){
     // Signal only the child launched by this transaction; never a PID
@@ -186,7 +204,9 @@ export async function switchEngine(next,{request,nodeEntry}){
    }
    await waitVacant();
    await writeChoice(old);
-   const restoredAttempt=await launch(old,nodeEntry);
+   if(previousControl)activateRuntime(previousControl);
+   else if(fs.existsSync(current))fs.unlinkSync(current);
+   const restoredAttempt=await launch(old,oldNodeEntry);
    const restored=await awaitHealthy(old,request,incumbent.managed_chrome.pid,restoredAttempt);
    clear=true;return {changed:false,rolled_back:true,error:error.message,engine:old.engine,pid:restored.pid,chrome_pid:restored.managed_chrome.pid};
   }

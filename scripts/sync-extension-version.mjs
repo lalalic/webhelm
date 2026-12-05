@@ -12,7 +12,7 @@ export function syncExtensionVersion(packageFile=DEFAULT_PACKAGE,manifestFile=DE
   const pkg=JSON.parse(fs.readFileSync(packageFile,'utf8'));
   const raw=fs.readFileSync(manifestFile,'utf8');
   const manifest=JSON.parse(raw);
-  if(pkg.name!=='webhelm' || !VERSION.test(pkg.version) || manifest.manifest_version!==3 || !VERSION.test(manifest.version))
+  if(!['webhelm','webhelm-nodejs'].includes(pkg.name) || !VERSION.test(pkg.version) || manifest.manifest_version!==3 || !VERSION.test(manifest.version))
     throw Error('Invalid WebHelm package or Chrome Extension manifest version');
   if(manifest.version!==pkg.version){
     if(checkOnly)throw Error(`Version mismatch: Runtime ${pkg.version}, Extension ${manifest.version}`);

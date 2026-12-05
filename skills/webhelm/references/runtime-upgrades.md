@@ -20,7 +20,7 @@ Active calls, unknown leases, Design Mode, pending human action, and local
 file server ownership prevent normal restart. Verify before retrying a
 failed handoff; do not remove unresolved ownership receipts.
 
-`webhelm upgrade` checks only the future Node.js release channel. Until a
+`webhelm upgrade` checks only the future independent webhelm-nodejs npm package. Until a
 compatible published release is available, use the explicit local source.
 `--force` deliberately skips Session/Queue readiness checks and may terminate
 Sessions. Never use it automatically or for silent-upgrade acceptance.

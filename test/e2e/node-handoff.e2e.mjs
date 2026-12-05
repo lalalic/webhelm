@@ -9,15 +9,67 @@ import {once} from 'node:events';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {stageExtension,EXTENSION_ID} from '../../runtime/extension-manager.mjs';
+import {upgradeRuntime} from '../../runtime/auto-update.mjs';
+import {stageRuntimeForLoginGuard,activateRuntime,currentRuntimePath} from '../../runtime/login-guard.mjs';
 import {chromeMajor,chromeLaunchArgs} from '../../runtime/chrome.mjs';
 
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'wh-handoff-live-'));
-const daemonFile=fileURLToPath(new URL('../../runtime/node-daemon.mjs',import.meta.url));
+const repo=fileURLToPath(new URL('../../',import.meta.url));
+const home=path.join(root,'home');
+function release(version){
+ const source=path.join(root,'source-'+version);
+ fs.mkdirSync(source,{recursive:true});
+ for(const dir of ['runtime','bin'])fs.cpSync(path.join(repo,dir),path.join(source,dir),{recursive:true});
+ for(const file of ['package.json','runtime/extension/manifest.json']){
+  const f=path.join(source,file),json=JSON.parse(fs.readFileSync(fileURLToPath(new URL(file, new URL('../../',import.meta.url))),'utf8'));
+  json.version=version;fs.writeFileSync(f,JSON.stringify(json));
+ }
+ return source;
+}
+const version=JSON.parse(fs.readFileSync(path.join(repo,'package.json'))).version;
+const releases=[0,1,2].map(n=>release(version.replace(/\d+$/,x=>String(Number(x)+n))));
+const initial=stageRuntimeForLoginGuard({home,source:releases[0]});
+activateRuntime(initial.path,{home});
+const daemonFile=()=>fs.realpathSync(path.join(currentRuntimePath(home),'runtime/node-daemon.mjs'));
 const ext=stageExtension(path.join(root,'extension'));
 const profile=path.join(root,'chrome');
 const cfg=path.join(root,'config'),runtime=path.join(root,'runtime'),socket=path.join(runtime,'session-node.sock');
 const platformDir=path.join(root,'platforms');
-fs.mkdirSync(platformDir,{recursive:true});
+fs.mkdirSync(path.join(platformDir,'proof','actions'),{recursive:true});
+fs.writeFileSync(path.join(platformDir,'proof','manifest.yaml'),`platform: proof
+actions:
+  recover:
+    path: actions/recover.mjs
+    description: "Set the fixture input #v to recovered and return its value."
+    credits: 0
+    output:
+      type: object
+      properties:
+        value:
+          type: string
+      required: [value]
+      additionalProperties: false
+`);
+fs.writeFileSync(path.join(platformDir,'proof','actions','recover.mjs'),`
+export async function run({helpers}) {
+ await helpers.ai.healagent({error:'Expected fixture failure',context:{target:'#v'}});
+}
+export async function verify({helpers,result}) {
+ return result.value==='recovered' && await helpers.js("document.querySelector('#v').value")===result.value;
+}
+`);
+const provider=path.join(root,'provider.mjs');
+const recoveryCode='await js("document.querySelector(\'#v\').value=\'recovered\'")';
+fs.writeFileSync(provider,`
+import fs from 'node:fs';
+import {spawnSync} from 'node:child_process';
+const p=JSON.parse(fs.readFileSync(0,'utf8'));
+const r=spawnSync(process.execPath,[p.cli,'session','exec',p.session_id],{
+ input:${JSON.stringify(recoveryCode)},encoding:'utf8'});
+if(r.status!==0)throw Error(r.stderr+r.stdout);
+console.log(JSON.stringify({value:JSON.parse(r.stdout).value}));
+`);
+
 const port=await new Promise((resolve,reject)=>{
  const s=net.createServer();s.once('error',reject);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>resolve(p));});
 });
@@ -26,10 +78,11 @@ const exe=process.env.WEBHELM_TEST_CHROME||'/Applications/Google Chrome.app/Cont
 const major=chromeMajor(exe);
 const browserLog=fs.openSync(path.join(root,'browser.log'),'a'),daemonLog=fs.openSync(path.join(root,'daemon.log'),'a');
 const chrome=spawn(exe,[...chromeLaunchArgs(profile,port,ext.path,major).slice(0,-1),'--headless=new','--disable-gpu','about:blank'],{stdio:['ignore',browserLog,browserLog]});
-const env={...process.env,WEBHELM_CONFIG_ROOT:cfg,WEBHELM_LOCAL_ROOT:path.join(root,'local'),WEBHELM_RUNTIME_DIR:runtime,
+const env={...process.env,HOME:home,WEBHELM_CONFIG_ROOT:cfg,WEBHELM_LOCAL_ROOT:path.join(root,'local'),WEBHELM_RUNTIME_DIR:runtime,
  WEBHELM_SOCKET:socket,WEBHELM_LOCK:path.join(runtime,'session-node.lock'),WEBHELM_CDP_URL:endpoint,WEBHELM_EXTENSION_HOME:ext.path,
  WEBHELM_PLATFORM_DIR:platformDir,WEBHELM_PACKS_HOME:path.join(root,'packs'),WEBHELM_QUEUE_PAUSED:'1',
  WEBHELM_STATS_DISABLED:'1',WEBHELM_SITE_HEARTBEAT_POLL_MS:'600000',WEBHELM_SOURCE_MODE:'0'};
+if(process.env.WEBHELM_TEST_HEALAGENT_CODEX==='1')env.CODEX_HOME=process.env.CODEX_HOME||path.join(os.homedir(),'.codex');
 let daemon,ws,server,serial=0;
 const pending=new Map();
 async function wait(fn,label,n=100){
@@ -52,14 +105,14 @@ async function evaluate(sid,expression){
 async function request(op,extra={}){
  return new Promise((resolve,reject)=>{
   const c=net.createConnection(socket);let data='';
-  const timer=setTimeout(()=>{c.destroy();reject(Error('IPC timeout '+op));},15000);
+  const timer=setTimeout(()=>{c.destroy();reject(Error('IPC timeout '+op));},process.env.WEBHELM_TEST_HEALAGENT_CODEX==='1'&&op==='platform-run'?190000:15000);
   c.setEncoding('utf8');c.on('connect',()=>c.write(JSON.stringify({op,...extra})+'\n'));
   c.on('data',chunk=>{data+=chunk;if(data.includes('\n')){clearTimeout(timer);c.destroy();const v=JSON.parse(data.split('\n')[0]);v.error?reject(Error(v.error)):resolve(v);}});
   c.on('error',e=>{clearTimeout(timer);reject(e)});
  });
 }
 async function startDaemon(){
- daemon=spawn(process.execPath,[daemonFile,'daemon'],{env,stdio:['ignore',daemonLog,daemonLog]});
+ daemon=spawn(process.execPath,[daemonFile(),'daemon'],{env,stdio:['ignore',daemonLog,daemonLog]});
  return wait(()=>request('ping'),'Node daemon ping');
 }
 async function stop(child){
@@ -74,31 +127,81 @@ try{
  ws.addEventListener('message',event=>{const m=JSON.parse(event.data),p=pending.get(m.id);if(!p)return;pending.delete(m.id);m.error?p.reject(Error(m.error.message)):p.resolve(m.result)});
  if(major>138)assert.equal((await cdp('Extensions.loadUnpacked',{path:ext.path})).id,EXTENSION_ID);
  const worker=await wait(async()=>(await cdp('Target.getTargets')).targetInfos.find(t=>t.type==='service_worker'&&t.url.includes(EXTENSION_ID)),'extension worker');
- const sid=(await cdp('Target.attachToTarget',{targetId:worker.targetId,flatten:true})).sessionId;
+ let sid=(await cdp('Target.attachToTarget',{targetId:worker.targetId,flatten:true})).sessionId;
+ const settings=(await cdp('Target.createTarget',{url:'chrome://extensions/',background:true})).targetId;
+ const settingsSid=(await cdp('Target.attachToTarget',{targetId:settings,flatten:true})).sessionId;
+ try{
+  assert.equal(await evaluate(settingsSid,`(async()=>{
+   for(let i=0;i<80;i++){
+    const manager=document.querySelector('extensions-manager');
+    const toggle=manager?.shadowRoot?.querySelector('extensions-toolbar')?.shadowRoot?.querySelector('#devMode');
+    if(toggle){if(!toggle.checked)toggle.click();for(let j=0;j<80;j++){if(manager.inDevMode&&toggle.checked)return true;await new Promise(r=>setTimeout(r,50));}}
+    await new Promise(r=>setTimeout(r,50));
+   }return false;
+  })()`),true);
+ }finally{await cdp('Target.closeTarget',{targetId:settings});}
+
  server=http.createServer((_req,res)=>{res.setHeader('content-type','text/html');res.end('<!doctype html><title>Node handoff fixture</title><input id="v" value="preserved">')});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const url='http://127.0.0.1:'+server.address().port;
  let ping=await startDaemon();
- await wait(()=>request('workspace-create',{name:'Resident',pool_size:2,block_runtime_restart:false}),'resident workspace');
+ await wait(()=>request('workspace-create',{name:'Resident',pool_size:1,block_runtime_restart:false}),'resident workspace');
  const s=await request('start',{workspace:'Resident',url});
  await wait(async()=>{const r=await request('exec',{session_id:s.session_id,code:'await title()'});return r.value==='Node handoff fixture'},'fixture title');
  const before=await evaluate(sid,'chrome.tabs.query({}).then(t=>t.map(x=>({id:x.id,url:x.url,groupId:x.groupId,active:x.active})).sort((a,b)=>a.id-b.id))');
  const target=before.find(t=>t.url===url+'/');
  assert.ok(target,'resident tab exists');
  for(let i=0;i<2;i++){
-  const gate=await wait(async()=>{const r=await request('upgrade-prepare');return r.ready?r:null},'upgrade gate');
-  assert.equal(gate.resident_sessions,1);
+  const nextVersion=JSON.parse(fs.readFileSync(path.join(releases[i+1],'package.json'))).version;
   const exited=once(daemon,'exit');
-  assert.equal((await request('upgrade-commit')).stopping,true);
-  await exited;
-  const next=await startDaemon();
+  let next;
+  const upgrade=await upgradeRuntime({home,source:releases[i+1],latest:async()=>nextVersion,localCandidate:true,apply:false,
+    ipc:({op,...args})=>request(op,args),verify:async()=>{await exited;next=await startDaemon();return {version:next.version,implementation:next.implementation,daemon:{pid:next.pid},managed_chrome:next.managed_chrome};}});
+  assert.equal(upgrade.status,'upgraded',JSON.stringify(upgrade));assert.equal(upgrade.to,nextVersion);
+  assert.equal(next.release_root,fs.realpathSync(currentRuntimePath(home)));
   assert.notEqual(next.pid,ping.pid);ping=next;
+  assert.equal(await evaluate(sid,'chrome.runtime.getManifest().version'),version,'Runtime upgrade must not reload Extension');
   const list=await request('list');assert.equal(list.session_count,1);assert.equal(list.sessions[0].session_id,s.session_id);assert.equal(list.sessions[0].target_id,s.target_id);
   assert.equal((await request('exec',{session_id:s.session_id,code:'await js("document.querySelector(\'#v\').value")'})).value,'preserved');
   const after=await evaluate(sid,'chrome.tabs.query({}).then(t=>t.map(x=>({id:x.id,url:x.url,groupId:x.groupId,active:x.active})).sort((a,b)=>a.id-b.id))');
   assert.deepEqual(after,before,'Tab, group and active state unchanged');
   console.log(JSON.stringify({handoff:i+1,session_id:s.session_id,target_id:s.target_id,tab_id:target.id,daemon_pid:ping.pid,chrome_pid:chrome.pid,tab_state_preserved:true}));
  }
+ // The only managed Tab is leased. No legacy Idle-page migration is needed
+ // for these synthetic later version labels, so no production HTTP host is used.
+ const upgraded=await request('extension-upgrade');
+ assert.equal(upgraded.updated,true);
+ assert.equal(upgraded.version,ping.version);
+ const replacement=await wait(async()=>(await cdp('Target.getTargets')).targetInfos.find(t=>t.type==='service_worker'&&t.url.includes(EXTENSION_ID)),'reloaded Extension worker');
+ sid=(await cdp('Target.attachToTarget',{targetId:replacement.targetId,flatten:true})).sessionId;
+ assert.equal(await evaluate(sid,'chrome.runtime.getManifest().version'),ping.version);
+ assert.equal((await request('ping')).pid,ping.pid);
+ const afterReload=await evaluate(sid,'chrome.tabs.query({}).then(t=>t.map(x=>({id:x.id,url:x.url,groupId:x.groupId,active:x.active})).sort((a,b)=>a.id-b.id))');
+ assert.deepEqual(afterReload,before);
+ assert.equal((await request('exec',{session_id:s.session_id,code:'await title()'})).value,'Node handoff fixture');
+ console.log('PASS: independent Extension reload preserved daemon, Session and every Tab');
+ const selectedProvider=process.env.WEBHELM_TEST_HEALAGENT_CODEX==='1'
+  ? [process.execPath,path.join(repo,'skills/webhelm/scripts/healagent-codex.mjs')]
+  : [process.execPath,provider];
+ const result=await request('platform-run',{platform:'proof',action:'recover',session_id:s.session_id,healagent:selectedProvider});
+ assert.equal(result.result.ok,true,JSON.stringify(result));
+ assert.equal(result.result.healed,true);
+ assert.deepEqual(result.result.value,{value:'recovered'});
+ assert.equal((await request('exec',{session_id:s.session_id,code:'await js("document.querySelector(\'#v\').value")'})).value,'recovered');
+ const receipt=path.join(root,'human-resumed.txt');
+ const asked=await request('ask-user',{session_id:s.session_id,message:'Review fixture',resume_command:[process.execPath,'-e',`require("node:fs").writeFileSync(${JSON.stringify(receipt)},"reviewed")`]});
+ assert.equal(asked.status,'waiting_user');
+ const visible=await wait(async()=>{
+  const v=await evaluate(sid,'globalThis.browserWorkspaceManagerRpc({method:"workspace.control.status",args:{}})');
+  return v.result?.sessions?.find(x=>x.session_id===s.session_id&&x.user_action?.request_id===asked.request_id);
+ },'human request visible in Extension');
+ assert.ok(visible);
+ const resumed=await evaluate(sid,`globalThis.browserWorkspaceManagerRpc(${JSON.stringify({method:'workspace.control.resumeUser',args:{sessionId:s.session_id,requestId:asked.request_id}})})`);
+ assert.equal(resumed.ok,true,JSON.stringify(resumed));
+ await wait(()=>fs.existsSync(receipt)&&fs.readFileSync(receipt,'utf8')==='reviewed','resume callback');
+ await wait(async()=>!(await request('list')).sessions.find(x=>x.session_id===s.session_id)?.user_action,'resume cleared');
+ assert.equal((await request('list')).sessions[0].session_id,s.session_id);
+ console.log('PASS: real browser HealAgent CLI recovery, verify and Extension human resume on same Session');
  await request('stop',{session_id:s.session_id});
  console.log('PASS: real disposable Chrome retained original Session and Tab through two Node daemon handoffs');
 }catch(error){

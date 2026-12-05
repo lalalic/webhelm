@@ -5,6 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {validateOutput} from '../../action-output.mjs';
 import {resolveHealagent,readSettings} from '../../webhelm-settings.mjs';
 import {CONFIG_ROOT,RUNTIME_DIR} from '../../config-paths.mjs';
+import {ipcEndpoint} from '../ipc/transport.mjs';
 import {saveFixProposal} from './healagent-fixes.mjs';
 
 const CLI=fileURLToPath(new URL('../../../bin/webhelm.mjs',import.meta.url));
@@ -13,7 +14,7 @@ export async function invokeProvider(argv,payload,dir,improve,timeout=150000){
   const input=JSON.stringify(payload);
   if(Buffer.byteLength(input)>LIMIT)throw Error('HealAgent context too large');
   const env={...process.env,WEBHELM_HEALAGENT_CONTEXT_DIR:dir,WEBHELM_HEALAGENT_SESSION_ID:payload.session_id,
-    WEBHELM_HEALAGENT_CLI:CLI,WEBHELM_SOCKET:process.env.WEBHELM_SOCKET||path.join(process.env.WEBHELM_RUNTIME_DIR||RUNTIME_DIR,'session-node.sock')};
+    WEBHELM_HEALAGENT_CLI:CLI,WEBHELM_SOCKET:ipcEndpoint(process.env.WEBHELM_RUNTIME_DIR||RUNTIME_DIR)};
   delete env.WEBHELM_HEALAGENT;delete env.WEBHELM_HEALAGENT_FIX_FILE;delete env.WEBHELM_HEALAGENT_TOKEN;
   if(improve)env.WEBHELM_HEALAGENT_FIX_FILE=path.join(dir,'fix-proposal.json');
   const grouped=process.platform!=='win32';
