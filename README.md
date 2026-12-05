@@ -1,21 +1,21 @@
 # WebHelm
 
-[WebHelm](https://github.com/lalalic/webhelm) is a Node.js CLI and agent Skill for a visible, managed Chrome instance. One Runtime daemon controls CDP, persistent JavaScript browser Sessions, Chrome Tab Groups, and durable Platform-registered FIFO queues.
+[WebHelm](https://github.com/lalalic/webhelm) is a Rust browser Runtime with a JavaScript CLI, Action Workers, and agent Skill for a visible, managed Chrome instance. One Runtime daemon controls CDP, persistent JavaScript browser Sessions, Chrome Tab Groups, and durable Platform-registered FIFO queues.
 
 ## Two repositories, independent releases
 
 | Repository | Contents | Updates |
 |---|---|---|
-| [`lalalic/webhelm`](https://github.com/lalalic/webhelm) | npm Runtime/CLI (including the Daemon-managed Chrome Extension), Skill (`skills/webhelm`), tests | npm `webhelm@latest`; Skill source separately |
+| [`lalalic/webhelm`](https://github.com/lalalic/webhelm) | Rust Runtime and npm CLI (including the Daemon-managed Chrome Extension), Skill (`skills/webhelm`), tests | npm `webhelm@latest`; Skill source separately |
 | [`lalalic/webhelm-actions`](https://github.com/lalalic/webhelm-actions) | Site manifests, ChatGPT/Z.ai/DeepSeek/XHS/etc. Actions | Git checkout at `~/.local/webhelm` |
 
-The npm Runtime and bundled Chrome Extension use the **same semantic version**. The GitHub npm publishing workflow stamps the Extension manifest from the final npm version, including publish retries, and refuses mismatched packages. The Chrome toolbar popup displays the installed Extension version in its header. Use `node scripts/sync-extension-version.mjs --check` to verify the checkout before publishing.
+The npm Runtime and bundled Chrome Extension use the **same semantic version**. The tagged release workflow builds native bundles, publishes their verified SHA-256 index, and refuses mismatched versions. The Chrome toolbar popup displays the installed Extension version in its header. Use `node scripts/sync-extension-version.mjs --check` to verify the checkout before publishing.
 
 The npm package **does not include** the Skill or site Actions. The Skill's executable uses `npm exec --yes --package=webhelm@latest -- webhelm` to avoid inherited npm lifecycle variable conflicts; its contents may update without a Runtime release.
 
 The agent-facing `webhelm` CLI uses only the `WebHelm` Workspace. It intentionally does not accept `--workspace` or expose Workspace management helpers in `session exec`. `session stop --all` only stops WebHelm Sessions. Application services such as Relay provision their own named Workspaces through daemon IPC `workspace-create`, `workspace-resize`, `workspace-configure`, and `workspace-delete`; they may start Sessions via the daemon `start` operation for those pre-provisioned names. To hide a group from the extension toolbar menu without removing its Chrome tab group or Sessions, send `{ "op": "workspace-configure", "name": "WeChat", "show_in_menu": false }`. On creation, `workspace-create` also accepts optional `show_in_menu: false`. The setting is persisted in the Chrome profile; omitted values preserve existing visibility, and the default is visible. `workspace.list` and `workspace.status` still expose hidden groups and their `showInMenu` property; only `workspace.control.status().workspaces` filters hidden groups for the menu. Leasing a missing Workspace fails rather than creating it.
 
-Neo Master development uses the Git checkout directly via local symlinks for the CLI, Skill, and Extension; production nodes use published npm Runtime installations. Set `WEBHELM_SOURCE_MODE=1` when running the checkout directly; this loads the Extension from the repository and creates a LaunchAgent that references the repository's CLI without staging an npm Runtime copy.
+Development may use an explicitly isolated Rust daemon. Production always uses a verified, selected immutable release; the CLI does not automatically start a legacy Node daemon.
 
 ## Install and use
 
@@ -61,45 +61,30 @@ diagnostics through a Runtime-enforced, current-tab broker. See
 [Browser helper development](docs/browser-helpers.md) for the API, migration
 table, policy boundary and test requirements.
 
-### Automatic npm Runtime upgrades (macOS)
+### Runtime installation and upgrades (macOS)
 
-`webhelm setup` installs two independent LaunchAgents: the offline Chrome health
-check (`com.lalalic.webhelm.keepalive`, every 30 seconds) and the npm Runtime
-updater (`com.lalalic.webhelm.runtime-update`, every hour and at login).
-The updater checks the npm registry and downloads new releases to a temporary
-location without running npm lifecycle scripts. Each check and installation
-uses an isolated, disposable npm cache rather than a potentially stale npx
-cache. If npm release metadata has not propagated yet, it defers safely and
-retries on the next scheduled check. It validates that Runtime and
-Extension versions match, stages an immutable copy under
-`~/.local/share/webhelm/runtime-VERSION`, and uses the stable
-`~/.local/share/webhelm/runtime-current` symlink for subsequent launches.
-The scheduled job does not depend on the npx cache. For immediate checking use
-`webhelm upgrade`; for a read-only daemon check use `webhelm status`.
+WebHelm 3.0 uses Rust for daemon ownership, CDP, Sessions, lease management,
+scheduling and recovery. JavaScript Action Workers and the policy process
+retain the existing Action API, durable SQLite queue, Credits, media and
+marketplace functionality.
 
-**No active Session is interrupted.** Before cutover, the daemon atomically
-checks that no Sessions, pending leases, IPC operations or queue workers are
-running, then pauses new browser work. New queued Platform actions remain durable
-and are accepted during the short cutover. The updater switches the stable
-Runtime pointer, waits for the idle daemon to stop gracefully, starts the
-new daemon against the existing Chrome/profile/queue, and verifies its version.
-A busy daemon returns `deferred` and retries on the next scheduled run. A failed
-installation reverts the pointer and resumes the old queue. Unavailable npm or
-unrecognized old daemon upgrade protocols fail closed rather than killing a
-Session. For a one-time manual migration, `webhelm upgrade --force` verifies
-the daemon PID/lock and sends SIGTERM before starting the new Runtime.
-This bypasses idle checks and may interrupt active Sessions or running queue
-workers; it does not deliberately restart Chrome. The scheduled updater
-never uses `--force`. The update log is at
-`~/.config/webhelm/runtime/auto-update.log`.
+`webhelm setup` installs a verified native bundle and the independent health
+and update LaunchAgents. The npm package carries a release index with the
+exact platform archive and manifest hashes. Installation verifies both
+before activation; the stable `~/.local/share/webhelm/runtime-current` link
+selects the immutable release. `webhelm upgrade` checks for a newer release.
+Busy Sessions or queued work defer switching. Version-changing activation
+restarts the managed Chrome gracefully using the original profile and
+validates the Extension version. Failed activation restores the previous
+release when ownership is clear. An ambiguous ownership receipt blocks
+automatic startup.
 
-Neo Master uses `WEBHELM_SOURCE_MODE=1` and runs its linked Git checkout, not
-a published npm package. Automatic npm updates are deliberately disabled
-there; updating a development checkout is a separate, reviewed Git operation.
-Existing npm installations need to run `webhelm setup` once after receiving
-this release to register the updater LaunchAgent. The setup and updater also
-migrate only legacy global CLI symlinks that target an owned immutable
-`runtime-VERSION/bin/webhelm.mjs` into the stable Runtime link.
+Existing 2.x deployments require an explicit verified engine migration.
+Keep the exact old Node release outside the new bundle for rollback.
+Use `webhelm engine stage RELEASE SHA256` and
+`webhelm engine switch rust RELEASE SHA256 --confirm` against an idle
+incumbent. Do not delete the old release until the new owner is healthy.
+See [3.0 release verification](docs/rust-3-release.md).
 
 ChatGPT `newThread` / `newTurn` accept optional `enforcement_context` for
 per-request requirements. WebHelm does not parse the contents or know the
@@ -114,11 +99,11 @@ queued `newTurn` queue Policy persists the context and checks it for idempotency
 
 The daemon-managed Chrome Extension is installed from the npm Runtime and does not require the Chrome Web Store. Click the WebHelm toolbar icon to see daemon connectivity, each configured workspace's available capacity and current Session count. The toolbar badge shows the number of **active daemon Sessions** across all workspaces (including `0` when idle). `!` means the daemon heartbeat is stale and `?` means the Session count is unknown. The popup separately shows pool availability and idle tabs.
 
-The compact popup shows daemon connectivity and per-workspace capacity and Session counts, with confirmation before stopping a Session or clearing Sessions in one workspace. The popup does not include a global stop-all action. These actions are executed by the same Node daemon as the CLI, over the existing CDP-backed Extension RPC. No shell access or HTTP listener is granted to the Extension. Persistent Platform queues are not deleted, and queued work may create new Sessions afterward.
+The compact popup shows daemon connectivity and per-workspace capacity and Session counts, with confirmation before stopping a Session or clearing Sessions in one workspace. The popup does not include a global stop-all action. These actions are executed by the same Rust daemon as the CLI, over the existing CDP-backed Extension RPC. No shell access or HTTP listener is granted to the Extension. Persistent Platform queues are not deleted, and queued work may create new Sessions afterward.
 
 New installations use the default Chrome tab group `WebHelm` and the idle page `helm.html`. Idle URLs use only `workspace` and `role=idle`; Lease URLs use Chrome's actual `tabId` for initial CDP target discovery. There is no separate slot identity. Every newly created WebHelm-managed tab group (default and custom) is placed at the far left of its Chrome window, immediately after pinned tabs. Existing groups retain their user-chosen position during restoration, legacy migration and Session allocation. Chrome-saved tab group shortcuts in the bookmarks bar are separate from active groups and cannot safely be deduplicated through the Extension API. Legacy `Harness` default groups migrate only when their tabs are idle. Custom workspace names are unchanged; the old `workspace.html` path and lease titles remain readable until their Sessions finish. Closing an allocated Session returns its managed tabs to the idle page, retaining physical Chrome targets, while unleased popup children are closed. **A new lease only selects an actual `role=idle` extension tab with no pending navigation, excluding every tab owned by a live or pending daemon Session.** A briefly idle-looking URL is never sufficient to reclaim an active Session; stale Sessions are recovered only after the inactivity timeout. Do not manually remove active managed tabs.
 
-For a real browser integration check on macOS, run `node test/e2e/extension-control.e2e.mjs`; it creates a temporary isolated Chrome profile and daemon and does not touch the current production Sessions.
+For a real browser integration check on macOS, run `cargo test --locked --workspace -- --ignored` with Chrome and the required test dependencies installed; it creates a temporary isolated Chrome profile and daemon and does not touch the current production Sessions.
 
 ### Action Marketplace and local customization
 

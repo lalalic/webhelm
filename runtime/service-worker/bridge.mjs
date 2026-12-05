@@ -1,4 +1,6 @@
 // Private child-process service protocol. stdout is exclusively JSON lines.
+import {createDemoService} from './demo.mjs';
+import {createManagement} from './management.mjs';
 import {decodeValue} from '../protocol/worker-wire.mjs';
 import {randomUUID} from 'node:crypto';
 import {PlatformQueueRegistry} from '../queue-registry.mjs';
@@ -58,6 +60,7 @@ async function runAction(req,automatic=false,heartbeatSite=null){
    try{
     const resolved=automatic?resolveAutomaticAction(platform,action,{root:platforms}):resolveAction(platform,action,{root:platforms});
     validateConfig(platform,action,config,resolved.manifest);
+    management.record(resolved,platform);
     const credits=resolved.credits,heartbeat=heartbeatSite!==null||resolved.name.toLowerCase()==='heartbeat';
     if(heartbeat&&credits!==0)throw Error('Heartbeat Actions must be free');
     if(!heartbeat)reservation=wallet.reserve(platform,resolved.name,credits);
@@ -94,6 +97,8 @@ const registry=new PlatformQueueRegistry({platformsRoot:platforms,persistenceRoo
  paused:true,failClosedSends:true,startSession:args=>core('start',args),stopSession:session_id=>core('stop',{session_id}),
  runAction:req=>runAction(req,true),logger:entry=>console.error(JSON.stringify(entry))});
 await registry.start();
+const management=createManagement({wallet,registry,core,managed});
+const demo=createDemoService({core,serialSession});
 let closing=false;
 const keepalive=createSiteKeepaliveScheduler({
  listSites:()=>core('site-list'),
@@ -158,7 +163,12 @@ async function handle(op,args){
   case 'keepalive-tick':return keepalive.tick({siteIds:args.siteIds??null});
   case 'ping':return {ok:true,implementation:'node-policy-service',pid:process.pid};
   case 'platform-run':return runAction(args);
+  case 'demo':return demo.demoRequest(args);
+  case 'demo-dispose':return demo.dispose(args.session_id);
   case 'credits-status':return wallet.status();
+  case 'stats-status':case 'stats-settings':case 'stats-tick':
+  case 'credits-topup':case 'credits-refresh':case 'credits-import':
+  case 'management-control':case 'management-cli':case 'official-tick':return management.handle(op,args);
   case 'queue-enqueue':return registry.enqueue(args);
   case 'queue-list':return registry.list();
   case 'queue-receipt':return registry.receipt(args.queue_id);
@@ -168,7 +178,7 @@ async function handle(op,args){
   case 'shutdown':
    closing=true;
    if(reservations.size)throw Error('Queue claims not drained');
-   await registry.shutdown();await Promise.all([...localFiles.keys()].map(closeLocal));wallet.close();return {ok:true};
+   await registry.shutdown();await demo.close();await Promise.all([...localFiles.keys()].map(closeLocal));wallet.close();management.close();return {ok:true};
   default:throw Error('Unknown service operation: '+op);
  }
 }

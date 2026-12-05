@@ -5,10 +5,12 @@ import { randomUUID } from 'node:crypto';
 
 const MAX_CAPTURE_BYTES = 256 * 1024 * 1024;
 const MAX_FRAME_BYTES = 16 * 1024 * 1024;
+let ffmpegCommand='ffmpeg',ffprobeCommand='ffprobe';
+
 
 function run(command, args, timeoutMs = 30000) {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(command==='ffmpeg'?ffmpegCommand:command==='ffprobe'?ffprobeCommand:command, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '', stderr = '';
     const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
     child.stdout.on('data', data => { if (stdout.length < 1_000_000) stdout += data.toString().slice(0, 1_000_000 - stdout.length); });
@@ -40,10 +42,23 @@ async function probeMedia(file) {
 }
 
 export async function requireMediaCommands() {
-  for (const command of ['ffmpeg', 'ffprobe']) {
-    try { await run(command, ['-version'], 5000); }
-    catch(error) { throw new Error(`Demo capture dependency unavailable: install ${command} (${error.message})`); }
+  // Some recent Homebrew FFmpeg builds omit drawtext. Select an actual
+  // installed build that supports the existing annotation contract;
+  // do not silently drop text or produce an incomplete recording.
+  const candidates=process.env.WEBHELM_FFMPEG?[process.env.WEBHELM_FFMPEG]:[
+    'ffmpeg','/opt/homebrew/opt/ffmpeg@7/bin/ffmpeg','/usr/local/opt/ffmpeg@7/bin/ffmpeg'];
+  let last;
+  for(const candidate of candidates){
+    ffmpegCommand=candidate;
+    ffprobeCommand=process.env.WEBHELM_FFPROBE||(path.isAbsolute(candidate)?path.join(path.dirname(candidate),'ffprobe'):'ffprobe');
+    try{
+      const filters=await run('ffmpeg',['-hide_banner','-filters'],5000);
+      if(!/\bdrawtext\s+V->V\b/.test(filters))throw Error('drawtext filter missing');
+      await run('ffprobe',['-version'],5000);
+      return;
+    }catch(error){last=error.message;}
   }
+  throw Error('Demo capture needs FFmpeg with drawtext and ffprobe (set WEBHELM_FFMPEG/WEBHELM_FFPROBE): '+last);
 }
 
 function quoteDrawText(value) {
@@ -209,7 +224,7 @@ export class DemoCapture {
     this.ownerFile = path.join(this.outputDirectory, '.webhelm-demo-owner');
     await fs.writeFile(this.ownerFile, this.owner, { flag: 'wx', mode: 0o600 });
     const args = ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'image2pipe', '-framerate', String(this.fps), '-vcodec', 'mjpeg', '-i', 'pipe:0', '-an', '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '22', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-fs', String(MAX_CAPTURE_BYTES), this.sourceFile];
-    this.child = spawn('ffmpeg', args, { stdio: ['pipe', 'ignore', 'pipe'] });
+    this.child = spawn(ffmpegCommand, args, { stdio: ['pipe', 'ignore', 'pipe'] });
     this.child.stderr.on('data', data => { this.stderr = `${this.stderr || ''}${data}`.slice(-1000); });
     this.child.on('error', error => { this.captureError ||= new Error(`FFmpeg capture failed: ${error.message}`); });
     this.child.on('close', code => {

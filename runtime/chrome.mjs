@@ -152,6 +152,7 @@ export async function ensureManagedChrome(){
     let child;
     try{
       const args=chromeLaunchArgs(PROFILE,port,extension.path,major);
+      if(process.env.WEBHELM_MANAGED_BOOTSTRAP==='1'&&process.env.WEBHELM_MANAGED_UPGRADE_EXTENSION==='1')args.splice(-1,0,'--restore-last-session');
       if(process.env.WEBHELM_MANAGED_BOOTSTRAP==='1'&&process.env.WEBHELM_MANAGED_HEADLESS==='1')args.splice(-1,0,'--headless=new','--disable-gpu');
       child=spawn(chrome,args,
         {detached:true,stdio:['ignore',log,log]});

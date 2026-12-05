@@ -2,28 +2,76 @@ name: Publish WebHelm npm
 
 on:
   push:
-    branches: [main]
-    paths:
-      - 'runtime/**'
-      - 'bin/**'
-      - 'package.json'
-      - 'package-lock.json'
-      - '.github/workflows/publish.yml'
+    tags: ['v3.*']
   workflow_dispatch:
 
 permissions:
   contents: read
-  issues: write
-  pull-requests: read
-  id-token: write
 
 concurrency:
-  group: webhelm-npm-publish
+  group: webhelm-release
   cancel-in-progress: false
 
 jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: macos-14, platform: darwin, arch: arm64}
+          - {runner: macos-15-intel, platform: darwin, arch: x64}
+          - {runner: ubuntu-24.04, platform: linux, arch: x64}
+          - {runner: ubuntu-24.04-arm, platform: linux, arch: arm64}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: cargo test --locked --workspace
+      - name: Build verified native bundle
+        shell: bash
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '11.0'
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          test "$GITHUB_REF" = "refs/tags/v$version"
+          node scripts/sync-extension-version.mjs --check
+          mkdir -p "$RUNNER_TEMP/wh-release" dist
+          scripts/build-rust-dev-bundle.sh "$RUNNER_TEMP/wh-release/bundle"
+          export COPYFILE_DISABLE=1
+          name="webhelm-$version-${{ matrix.platform }}-${{ matrix.arch }}.tar.gz"
+          tar -czf "dist/$name" -C "$RUNNER_TEMP/wh-release" bundle
+          node --input-type=module - "$version" "$name" <<'JS'
+          import fs from 'node:fs';
+          import {createHash} from 'node:crypto';
+          const [version,name]=process.argv.slice(2);
+          const root=process.env.RUNNER_TEMP+'/wh-release/bundle';
+          const manifest=JSON.parse(fs.readFileSync(root+'/bundle-manifest.json'));
+          const sha=f=>createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+          const asset={platform:manifest.platform,arch:manifest.arch,url:'https://github.com/lalalic/webhelm/releases/download/v'+version+'/'+name,
+            archive_sha256:sha('dist/'+name),manifest_sha256:sha(root+'/release-integrity.json')};
+          fs.writeFileSync('dist/'+manifest.platform+'-'+manifest.arch+'.json',JSON.stringify(asset));
+          JS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.platform }}-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error
+
   publish:
+    needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      issues: write
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v6
@@ -31,99 +79,45 @@ jobs:
           node-version: '24'
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
-
-      - name: Check npm OIDC requirements
-        run: |
-          npm --version
-          node -e 'const [maj,min]=process.argv[1].split(".").map(Number);if(maj<11||(maj===11&&min<5))process.exit(1)' "$(npm --version)"
-
-      - run: npm ci --no-audit --no-fund
-
-      - name: Verify WebHelm test suite (bounded)
-        timeout-minutes: 10
-        run: npm test
-
-      - name: Resolve next unused npm version
-        id: version
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+      - name: Assemble exact-version release index
         shell: bash
         run: |
           set -euo pipefail
-          name="$(node -p "require('./package.json').name")"
-          test "$name" = webhelm
-          local_version="$(node -p "require('./package.json').version")"
-          latest="$(npm view "$name" version --registry=https://registry.npmjs.org)"
-          next="$(node - "$local_version" "$latest" <<'NODE'
-          const [local, remote]=process.argv.slice(2);
-          const parts=v=>v.split('-')[0].split('.').map(Number);
-          const a=parts(local),b=parts(remote);
-          if(a.length!==3||b.length!==3||a.some(x=>!Number.isInteger(x))||b.some(x=>!Number.isInteger(x)))throw Error('Invalid semver');
-          let comparison=0;
-          for(let i=0;i<3;i++){if(a[i]!==b[i]){comparison=a[i]-b[i];break;}}
-          console.log(comparison>0?local:`${b[0]}.${b[1]}.${b[2]+1}`);
-          NODE
-          )"
-          echo "version=$next" >> "$GITHUB_OUTPUT"
-          echo "Publish candidate: $name@$next"
-          npm version "$next" --no-git-tag-version --ignore-scripts --allow-same-version
-          node scripts/sync-extension-version.mjs
-
-      - name: Verify npm package is Runtime-only
-        shell: bash
+          version=$(node -p "require('./package.json').version")
+          test "$GITHUB_REF" = "refs/tags/v$version"
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const version=JSON.parse(fs.readFileSync('package.json')).version;
+          const assets=fs.readdirSync('dist').filter(f=>f.endsWith('.json')).map(f=>JSON.parse(fs.readFileSync('dist/'+f)));
+          if(assets.length!==4)throw Error('Incomplete native release');
+          fs.writeFileSync('runtime/release-index.json',JSON.stringify({schema:1,version,assets},null,2)+'\n');
+          JS
+          npm ci --no-audit --no-fund
+          npm pack --dry-run --json > "$RUNNER_TEMP/pack.json"
+          node - "$RUNNER_TEMP/pack.json" <<'JS'
+          const files=require(process.argv[2])[0].files.map(f=>f.path);
+          if(!files.includes('runtime/release-index.json')||files.includes('runtime/node-daemon.mjs')||files.some(f=>f.includes('platforms/')||f.includes('skills/webhelm/')))throw Error('Unexpected npm payload');
+          JS
+      - name: Publish immutable release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          node scripts/sync-extension-version.mjs --check
-          npm pack --dry-run --json > "$RUNNER_TEMP/webhelm-pack.json"
-          node - "$RUNNER_TEMP/webhelm-pack.json" <<'NODE'
-          const fs=require('fs');const item=JSON.parse(fs.readFileSync(process.argv[2],'utf8'))[0];
-          const files=item.files.map(f=>f.path);
-          if(item.name!=='webhelm'||files.some(f=>f.includes('platforms/')||f.includes('skills/webhelm/'))||files.includes('runtime/migrate.mjs')||!files.includes('runtime/config-paths.mjs')||!files.includes('runtime/extension/manifest.json')||!files.includes('runtime/extension/service-worker.mjs')||!files.includes('bin/webhelm.mjs')){
-            throw Error('npm package must contain CLI/Runtime but no platform Actions or Skill');
-          }
-          const pkg=JSON.parse(fs.readFileSync('package.json','utf8'));
-          const extension=JSON.parse(fs.readFileSync('runtime/extension/manifest.json','utf8'));
-          if(item.version!==pkg.version || extension.version!==pkg.version)
-            throw Error(`Runtime/Extension version mismatch: tarball=${item.version}, runtime=${pkg.version}, extension=${extension.version}`);
-          console.log(`${item.name}@${item.version} — Extension v${extension.version}, ${files.length} files, ${item.size} bytes`);
-          NODE
-
-      - name: Publish via npm Trusted Publisher (OIDC)
+          version=$(node -p "require('./package.json').version")
+          gh release create "v$version" dist/*.tar.gz runtime/release-index.json --verify-tag --title "WebHelm $version" --generate-notes
+      - name: Publish npm with provenance
         id: publish
-        shell: bash
         run: |
           set -euo pipefail
-          version="${{ steps.version.outputs.version }}"
-          # npm OIDC must come from GitHub's id-token permission; no stored npm token.
-          test -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}"
-          error_file="$(mktemp)"
-          trap 'rm -f "$error_file"' EXIT
-          for attempt in 1 2 3; do
-            : > "$error_file"
-            echo "Publishing webhelm@$version (attempt $attempt)"
-            if npm publish --provenance --access public 2> >(tee "$error_file" >&2); then
-              echo "version=$version" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            if [ "$(npm view "webhelm@$version" version --registry=https://registry.npmjs.org 2>/dev/null || true)" = "$version" ]; then
-              echo "Already published and pullable: webhelm@$version"
-              echo "version=$version" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            if grep -qi 'previously staged version' "$error_file"; then
-              version="$(node - "$version" <<'NODE'
-          const [major,minor,patch]=process.argv[2].split('.').map(Number);
-          console.log(`${major}.${minor}.${patch+1}`);
-          NODE
-              )"
-              npm version "$version" --no-git-tag-version --ignore-scripts
-              node scripts/sync-extension-version.mjs
-              continue
-            fi
-            exit 1
-          done
-          echo 'Unable to publish after three staged-version retries' >&2
-          exit 1
-
-      - name: Report verified publication through shared Relay action
+          version=$(node -p "require('./package.json').version")
+          npm publish --provenance --access public
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Report publication
         if: ${{ steps.publish.outcome == 'success' }}
         continue-on-error: true
         uses: lalalic/agents-relay/.github/actions/report-publication@publication-v1
@@ -132,15 +126,5 @@ jobs:
           artifact: webhelm
           version: ${{ steps.publish.outputs.version }}
           channel: npm
-          sha: ${{ github.sha }}
-          repository: ${{ github.repository }}
-
-      - name: Report failure through shared Relay action
-        if: ${{ failure() }}
-        continue-on-error: true
-        uses: lalalic/agents-relay/.github/actions/report-publication-failure@publication-v1
-        with:
-          token: ${{ github.token }}
-          stage: WebHelm npm OIDC publish workflow
           sha: ${{ github.sha }}
           repository: ${{ github.repository }}

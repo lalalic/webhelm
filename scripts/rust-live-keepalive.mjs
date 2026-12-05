@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {request} from '../runtime/node-daemon.mjs';
+import {request} from '../runtime/core/ipc/client.mjs';
 import {resolveSiteHeartbeat} from '../runtime/site-keepalive.mjs';
 import {resolveAutomaticAction} from '../runtime/platforms.mjs';
 

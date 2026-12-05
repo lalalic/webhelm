@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import {spawn} from 'node:child_process';
+import {spawn,execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {CONFIG_ROOT,RUNTIME_DIR} from './config-paths.mjs';
@@ -61,13 +61,16 @@ function assertVacant(){
  assertNoUnresolvedOwner();
  if(present(lock)||present(socket))throw Error('Previous daemon IPC ownership unresolved');
 }
-async function launch(choice,nodeEntry,{prepared=false}={}){
+async function launch(choice,nodeEntry,{prepared=false,upgradeExtension=false}={}){
  assertDefaultLayout();assertVacant();
  if(choice.engine==='rust')await verifyRelease(choice.release,choice.sha256);
  const exe=choice.engine==='rust'?path.join(choice.release,'bin/webhelm-rust-dev'):process.execPath;
  const args=choice.engine==='rust'?['--supervise','--managed',choice.release]:[nodeEntry,'daemon'];
  const env={...process.env};
  delete env.WEBHELM_MANAGED_PREPARED;
+ delete env.WEBHELM_MANAGED_UPGRADE_EXTENSION;
+ if(upgradeExtension&&choice.engine==='rust')env.WEBHELM_MANAGED_UPGRADE_EXTENSION='1';
+ if(upgradeExtension&&choice.engine==='node'){env.WEBHELM_SOURCE_MODE='0';delete env.WEBHELM_EXTENSION_HOME;}
  if(prepared&&choice.engine==='rust')env.WEBHELM_MANAGED_PREPARED='1';
  const log=fs.openSync(path.join(RUNTIME_DIR,'session-node.log'),'a',0o600);
  let child;
@@ -81,13 +84,13 @@ async function launch(choice,nodeEntry,{prepared=false}={}){
  child.unref();
  return handle;
 }
-async function awaitHealthy(choice,request,chromePid,attempt){
+async function awaitHealthy(choice,request,chromePid,attempt,profile){
  let last;
  for(let i=0;i<160;i++){
   if(attempt?.exited)throw Error("Selected daemon exited: "+JSON.stringify(attempt.exited));
   try{
    const p=await request({op:'ping'},false);
-   if(matches(choice,p)&&p.chrome_guard?.status==='healthy'&&(!chromePid||p.managed_chrome?.pid===chromePid))return p;
+   if(matches(choice,p)&&p.chrome_guard?.status==='healthy'&&(!chromePid||p.managed_chrome?.pid===chromePid)&&(!profile||p.managed_chrome?.profile_dir===profile))return p;
    last=p?.chrome_guard?.status||p?.implementation;
   }catch(e){last=e.message;}
   await sleep(250);
@@ -101,6 +104,29 @@ async function waitVacant(pid,supervisorPid){
   await sleep(250);
  }
  throw Error('Previous daemon did not relinquish IPC/receipt; refusing takeover');
+}
+// If a failed version-changing candidate has already replaced Chrome,
+ // restore the previous version by cold-launching on the same Profile.
+ // Never signal an unverified process, or start with ambiguous ownership.
+async function resetUpgradeBrowser(incumbent){
+ const file=path.join(CONFIG_ROOT,'managed-chrome.json');
+ const state=JSON.parse(await fsp.readFile(file,'utf8'));
+ const profile=incumbent.managed_chrome.profile_dir;
+ if(state.profile_dir!==profile||!Number.isSafeInteger(state.pid)||state.pid<=1||
+   !Number.isInteger(state.port)||state.port<1||state.port>65535)throw Error('Rollback Chrome identity mismatch');
+ if(state.pid===incumbent.managed_chrome.pid&&alive(state.pid))return false;
+ if(alive(state.pid)){
+  const cmd=execFileSync('ps',['-p',String(state.pid),'-o','command='],{encoding:'utf8',timeout:5000});
+  if(!/chrome/i.test(cmd)||!cmd.includes('--user-data-dir='+profile)||!cmd.includes('--remote-debugging-port='+state.port))throw Error('Rollback Chrome process identity mismatch');
+  execFileSync(process.platform==='darwin'?'/usr/sbin/lsof':'lsof',['-nP','-a','-p',String(state.pid),'-iTCP:'+state.port,'-sTCP:LISTEN'],{timeout:5000,stdio:'ignore'});
+  process.kill(state.pid,'SIGTERM');
+ }
+ for(let i=0;i<100;i++){
+  const ps=execFileSync('ps',['-axo','stat=,command='],{encoding:'utf8',timeout:5000});
+  if(!alive(state.pid)&&!ps.split('\n').some(l=>!l.trimStart().startsWith('Z')&&l.includes('--user-data-dir='+profile)))return true;
+  await sleep(200);
+ }
+ throw Error('Rollback Chrome did not relinquish original Profile');
 }
 async function prepare(request){
  for(let i=0;i<80;i++){
@@ -128,6 +154,50 @@ export async function startSelected(choice,request,nodeEntry){
   throw e;
  }finally{await fd.close();if(clear)await fsp.unlink(switchPath);}
 }
+// First installation after a verified release was staged. No incumbent
+// ownership is removed, even when an old lock looks stale.
+export async function installSelected(next,request){
+ assertDefaultLayout();validateChoice(next);
+ if(next.engine!=='rust')throw Error('Rust release required');
+ await verifyRelease(next.release,next.sha256);
+ await fsp.mkdir(RUNTIME_DIR,{recursive:true,mode:0o700});
+ const fd=await fsp.open(switchPath,'wx',0o600);
+ let clear=false,attempt;
+ try{
+  if(present(selectionPath))throw Error('Engine already selected; use upgrade');
+  assertVacant();
+  await fd.writeFile(JSON.stringify({schema:1,pid:process.pid,operation:'install',next})+'\n');await fd.sync();
+  await fsp.mkdir(path.join(path.dirname(path.dirname(CONFIG_ROOT)),'.local','webhelm','chrome'),{recursive:true,mode:0o700});
+  const stateFile=path.join(CONFIG_ROOT,'managed-chrome.json');
+  let upgradeExtension=false;
+  if(present(stateFile)){
+   const state=JSON.parse(await fsp.readFile(stateFile,'utf8'));
+   if(alive(state.pid)){
+    const installed=JSON.parse(await fsp.readFile(path.join(path.dirname(path.dirname(CONFIG_ROOT)),'.local/webhelm/extension/manifest.json'),'utf8')).version;
+    upgradeExtension=installed!==next.version;
+   }
+  }
+  await writeChoice(next);
+  attempt=await launch(next,null,{prepared:upgradeExtension,upgradeExtension});
+  const ready=await awaitHealthy(next,request,undefined,attempt);
+  if(upgradeExtension){
+   if(!ready.upgrade_pending)throw Error('Rust installation gate not held');
+   if(!(await request({op:'upgrade-release'},false)).released)throw Error('Installation release failed');
+  }
+  clear=true;return {changed:true,engine:'rust',pid:ready.pid,chrome_pid:ready.managed_chrome.pid};
+ }catch(e){
+  if((!attempt||attempt.exited)&&!present(lock)&&!present(socket)&&!present(running)&&!present(path.join(RUNTIME_DIR,'crash-recovery.json'))){
+   if(present(selectionPath)&&JSON.stringify(selection())===JSON.stringify(next))await fsp.unlink(selectionPath);
+   clear=true;
+  }
+  throw e;
+ }finally{await fd.close();if(clear)await fsp.unlink(switchPath);}
+}
+export function legacyEntry(){
+ const root=process.env.WEBHELM_LEGACY_RUNTIME_ROOT||path.join(path.dirname(path.dirname(CONFIG_ROOT)),'.local/share/webhelm/runtime-current');
+ const entry=path.join(root,'runtime/node-daemon.mjs');
+ return fs.existsSync(entry)?fs.realpathSync(entry):null;
+}
 // Switch only a healthy idle incumbent. Keep a durable exclusive journal
 // throughout stop/start. Failed activation can roll back only after the
 // attempted child exits and all ownership markers are absent.
@@ -150,8 +220,12 @@ export async function switchEngine(next,{request,nodeEntry}){
   await fd.writeFile(JSON.stringify({schema:1,pid:process.pid,old,next})+'\n');await fd.sync();
   const incumbent=await request({op:'ping'},false);
   if(!matches(old,incumbent)||incumbent.chrome_guard?.status!=='healthy'||!incumbent.managed_chrome?.pid)throw Error('Incumbent identity/health mismatch');
-  const nodeVersion=JSON.parse(await fsp.readFile(path.join(path.dirname(nodeEntry),'../package.json'),'utf8')).version;
-  if(nodeVersion!==incumbent.version||(next.engine==='rust'&&next.version!==incumbent.version))throw Error('Only same-version engine switch is supported; Extension upgrade is a separate gate');
+  const nodeVersion=nodeEntry?JSON.parse(await fsp.readFile(path.join(path.dirname(nodeEntry),'../package.json'),'utf8')).version:null;
+  if((old.engine==='node'||next.engine==='node')&&(!nodeEntry||!fs.existsSync(nodeEntry)))throw Error('Exact previous Node release is required for rollback');
+  if(old.engine==='node'&&nodeVersion!==incumbent.version)throw Error('Rollback Node runtime must exactly match the incumbent version');
+  const versionChange=next.engine==='rust'?next.version!==incumbent.version:nodeVersion!==incumbent.version;
+  if(versionChange&&next.engine==='node')throw Error('Use the archived legacy release for an explicit operator rollback');
+  if(versionChange&&next.engine==='rust'&&next.version.split('.').map(Number)[0]<incumbent.version.split('.').map(Number)[0])throw Error('Refusing major version downgrade');
   if(JSON.stringify(old)===JSON.stringify(next)){clear=true;return {changed:false,engine:old.engine,pid:incumbent.pid};}
   const sessions=await request({op:'list'},false);
   if(sessions.session_count!==0)throw Error('Active Sessions; refusing engine switch');
@@ -168,8 +242,8 @@ export async function switchEngine(next,{request,nodeEntry}){
   await waitVacant(incumbent.pid,incumbent.implementation==='rust-production'?incumbent.supervisor_pid:undefined);
   try{
    await writeChoice(next);
-   attempt=await launch(next,nodeEntry,{prepared:true});
-   const ready=await awaitHealthy(next,request,incumbent.managed_chrome.pid,attempt);
+   attempt=await launch(next,nodeEntry,{prepared:true,upgradeExtension:versionChange});
+   const ready=await awaitHealthy(next,request,versionChange?undefined:incumbent.managed_chrome.pid,attempt,incumbent.managed_chrome.profile_dir);
    if(next.engine==='rust'){
     if(!ready.upgrade_pending)throw Error('Rust activation gate was not held');
     const r=await request({op:'upgrade-release'},false);
@@ -185,9 +259,15 @@ export async function switchEngine(next,{request,nodeEntry}){
     if(!done)throw Error('Activation child did not exit; journal retained: '+error.message);
    }
    await waitVacant();
+   const coldRollback=versionChange?await resetUpgradeBrowser(incumbent):false;
    await writeChoice(old);
-   const restoredAttempt=await launch(old,nodeEntry);
-   const restored=await awaitHealthy(old,request,incumbent.managed_chrome.pid,restoredAttempt);
+   const restoredAttempt=await launch(old,nodeEntry,{prepared:versionChange&&!coldRollback&&old.engine==='rust',upgradeExtension:versionChange&&!coldRollback});
+
+   const restored=await awaitHealthy(old,request,versionChange?undefined:incumbent.managed_chrome.pid,restoredAttempt,incumbent.managed_chrome.profile_dir);
+   if(versionChange&&!coldRollback&&old.engine==='rust'){
+    const r=await request({op:'upgrade-release'},false);
+    if(!r.released)throw Error('Rollback activation release failed');
+   }
    clear=true;return {changed:false,rolled_back:true,error:error.message,engine:old.engine,pid:restored.pid,chrome_pid:restored.managed_chrome.pid};
   }
  }catch(error){

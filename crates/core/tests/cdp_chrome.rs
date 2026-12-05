@@ -309,6 +309,7 @@ async fn existing_node_cli_talks_to_rust_session_registry() {
             .arg(root.join("bin/webhelm.mjs"))
             .args(args)
             .env("WEBHELM_SOURCE_MODE", "1")
+            .env("WEBHELM_RUST_ONLY", "1")
             .env("WEBHELM_RUNTIME_DIR", runtime)
             .env("WEBHELM_SOCKET", runtime.join("session-node.sock"))
             .env("WEBHELM_LOCK", runtime.join("session-node.lock"))

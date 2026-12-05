@@ -94,8 +94,21 @@ async fn run(mut config: Config) -> Result<(), String> {
         Some(live) => Some(live.fence()?),
         None => None,
     };
-    let cold = config.managed.is_some() && config.managed_browser.is_none();
-    if cold {
+    let mut cold = config.managed.is_some() && config.managed_browser.is_none();
+    if let Some(managed) = config.managed.as_mut()
+        && std::env::var("WEBHELM_MANAGED_UPGRADE_EXTENSION").as_deref() == Ok("1")
+    {
+        let old = config
+            .managed_browser
+            .as_ref()
+            .ok_or("Upgrade requires original Chrome")?;
+        config.managed_browser = Some(
+            managed
+                .restart_for_upgrade(old, &config.node, &config.repo)
+                .await?,
+        );
+        cold = true;
+    } else if cold {
         let managed = config
             .managed
             .as_mut()
@@ -166,13 +179,6 @@ async fn run(mut config: Config) -> Result<(), String> {
     } else {
         config.runtime.dir.join("services")
     };
-    if let Some(m) = &config.managed {
-        let parent = config.supervisor_pid.ok_or("Missing managed supervisor")?;
-        if !supervisor::parent_alive(parent) {
-            return Err("Managed supervisor exited during startup".into());
-        }
-        config.runtime.mark_managed_running(&m.identity(), parent)?;
-    }
     let service = PolicyService::start(
         ServicePaths {
             node: &config.node,
@@ -187,6 +193,13 @@ async fn run(mut config: Config) -> Result<(), String> {
         registry.clone(),
     )
     .await?;
+    if let Some(m) = &config.managed {
+        let parent = config.supervisor_pid.ok_or("Missing managed supervisor")?;
+        if !supervisor::parent_alive(parent) {
+            return Err("Managed supervisor exited during startup".into());
+        }
+        config.runtime.mark_managed_running(&m.identity(), parent)?;
+    }
     registry.attach_policy_service(&service);
     let (stop, rx) = watch::channel(false);
     let gate = webhelm_core::upgrade::UpgradeGate::new(Duration::from_secs(60));
@@ -279,6 +292,9 @@ async fn run(mut config: Config) -> Result<(), String> {
                             if parent.is_some_and(|pid|!supervisor::parent_alive(pid)){return Err("Managed supervisor exited; Core is draining".into());}
                             if !borrowed && let Some(result)=upgrade::handshake(&gate,&registry,&pool,&req,&upgrade_stop).await{return result;}
                             let _admission=upgrade::admit(&gate,&req)?;
+                            if req["op"]=="management-cli"{
+                                return registry.management_cli(req,_admission.as_ref().ok_or("Missing admission")?).await;
+                            }
                             if req["op"]=="ping"{
                                 let mut v=registry.handle(req).await?;
                                 v["upgrade_pending"]=json!(gate.paused());

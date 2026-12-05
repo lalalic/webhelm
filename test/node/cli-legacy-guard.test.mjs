@@ -40,16 +40,10 @@ async function runLegacyGuard(sessionCount) {
   }
 }
 
-test('busy legacy daemon is preserved and reported as not health-verified',async()=>{
-  const result=await runLegacyGuard(8);
-  assert.equal(result.status,0,result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout),{
-    ok:true,deferred_upgrade:true,reason:'legacy_daemon_has_active_sessions',
-    session_count:8,daemon_version:'1.0.1',chrome_health:'not_verified'
-  });
-});
-test('legacy daemon with no Sessions is not silently reported healthy',async()=>{
-  const result=await runLegacyGuard(0);
+test('3.x CLI refuses unselected legacy daemon regardless of active Sessions',async()=>{
+ for(const count of [0,8]){
+  const result=await runLegacyGuard(count);
   assert.equal(result.status,1);
-  assert.match(result.stderr,/drain and migrate/);
+  assert.match(result.stderr,/Explicit isolated Rust runtime required/);
+ }
 });

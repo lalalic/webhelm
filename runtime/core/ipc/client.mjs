@@ -1,13 +1,12 @@
 import net from 'node:net';
-import fs from 'node:fs';
 import path from 'node:path';
+import fs from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
-import {assertProfileConsistency,RUNTIME_DIR} from '../../config-paths.mjs';
-import {selection,assertNoSwitch,assertNoUnresolvedOwner,matches,startSelected} from '../../engine-selection.mjs';
+import {RUNTIME_DIR} from '../../config-paths.mjs';
+import {selection,assertNoSwitch,assertNoUnresolvedOwner,matches,startSelected,candidate,installSelected} from '../../engine-selection.mjs';
 export const RUNTIME=process.env.WEBHELM_RUNTIME_DIR||RUNTIME_DIR;
 export const SOCKET=process.env.WEBHELM_SOCKET||path.join(RUNTIME,'session-node.sock');
 export const LOCK=process.env.WEBHELM_LOCK||path.join(RUNTIME,'session-node.lock');
-const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
 // IPC duration is independent of the daemon's JS/Action execution timeout.
 // A wedged daemon can no longer strand CLI processes indefinitely.
@@ -61,15 +60,28 @@ export async function ensureDaemon(){
   const managedLayout=path.resolve(RUNTIME)===path.resolve(RUNTIME_DIR)&&
     path.resolve(SOCKET)===path.resolve(RUNTIME_DIR,'session-node.sock')&&
     path.resolve(LOCK)===path.resolve(RUNTIME_DIR,'session-node.lock');
-  if(managedLayout){
-    assertNoSwitch();
-    const choice=selection();
-    let p;try{p=await request({op:'ping'},false)}catch{}
-    if(p?.ok){
-      if(!matches(choice,p))throw Error('Running daemon does not match persistent engine selection; refusing implicit switch');
-      return p;
-    }
-    assertNoUnresolvedOwner();
-    if(choice.engine==='rust')return startSelected(choice,request,fileURLToPath(new URL('../../node-daemon.mjs',import.meta.url)));
+  if(!managedLayout)throw Error('Explicit isolated Rust runtime required (WEBHELM_RUST_ONLY=1)');
+  assertNoSwitch();
+  const choice=selection();
+  let p;try{p=await request({op:'ping'},false)}catch{}
+  if(p?.ok){
+    if(!matches(choice,p)||choice.engine!=='rust')throw Error('Run explicit verified Rust engine migration before using the 3.0 CLI');
+    return p;
   }
-  try{const p=await request({op:'ping'},false);if(p.ok)return p}catch{}if(!process.env.WEBHELM_CDP_URL)assertProfileConsistency();fs.mkdirSync(RUNTIME,{recursive:true,mode:0o700});if(fs.existsSync(LOCK)){let owner=0;try{owner=Number(fs.readFileSync(LOCK,'utf8').trim())}catch{};let alive=false;if(owner>0)try{process.kill(owner,0);alive=true}catch{};if(alive)throw Error(`daemon owner lock exists but socket is unreachable; refusing duplicate startup (${LOCK})`);fs.unlinkSync(LOCK)}const child=await import('node:child_process');const log=fs.openSync(path.join(RUNTIME,'session-node.log'),'a');child.spawn(process.execPath,[fileURLToPath(new URL('../../node-daemon.mjs',import.meta.url)),'daemon'],{detached:true,stdio:['ignore',log,log],env:process.env}).unref();for(let i=0;i<100;i++){await delay(100);try{const p=await request({op:'ping'},false);if(p.ok)return p}catch{}}throw Error(`WebHelm Node daemon did not start; see ${path.join(RUNTIME,'session-node.log')}`)}
+  assertNoUnresolvedOwner();
+  if(choice.engine==='rust')return startSelected(choice,request,null);
+  // A published npm control package includes a trusted release index.
+  // No npm package can replace a running legacy daemon through this path.
+  const indexFile=fileURLToPath(new URL('../../release-index.json',import.meta.url));
+  let index;
+  try{index=JSON.parse(await fs.readFile(indexFile,'utf8'));}catch(e){
+    if(e.code!=='ENOENT')throw e;
+    throw Error('No Rust release selected; run webhelm engine install or switch with a verified release');
+  }
+  const pkg=JSON.parse(await fs.readFile(new URL('../../../package.json',import.meta.url),'utf8'));
+  const {fetchRelease}=await import('../../release-fetch.mjs');
+  const staged=await fetchRelease(index,pkg.version);
+  const next=await candidate(staged.path,staged.sha256);
+  await installSelected(next,request);
+  return request({op:'ping'},false);
+}

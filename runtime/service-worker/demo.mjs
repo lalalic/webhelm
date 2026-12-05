@@ -1,59 +1,43 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import {DemoCapture,requireMediaCommands} from '../../demo-capture.mjs';
-import {DemoEngine} from '../../demo-engine.mjs';
-export function createSessionDemo({sessions,evaluate,connectBrowser,sidFor}) {
-function demoTransport(s) {
-  return {
-    get viewport() { return s.demoViewport || { width: 0, height: 0 }; },
-    get snapshotGeneration() { return s.snapshotGeneration || 0; },
-    get snapshotTargetId() { return s.snapshotTargetId; },
-    get captureDiagnostics() { return { events:s.demoCaptureEventCount||0, lastOwner:s.demoCaptureLastOwner||null }; },
-    async evaluate(expression, targetId) { return evaluate(s, expression, targetId || s.targetId); },
-    async inspectViewport() {
-      const viewport = await evaluate(s, '({width:window.innerWidth,height:window.innerHeight,devicePixelRatio:window.devicePixelRatio})', s.targetId);
-      if (!Number.isInteger(viewport?.width) || viewport.width <= 0 ||
-          !Number.isInteger(viewport?.height) || viewport.height <= 0) {
-        throw Error('Demo viewport is unavailable');
-      }
-      s.demoViewport = viewport;
-      return viewport;
-    },
-    async startCapture(onFrame) {
-      const browser = await connectBrowser();
-      const sessionId = sidFor(s, s.targetId);
-      await browser.send('Target.activateTarget', { targetId: s.targetId });
-      await browser.send('Page.bringToFront', {}, sessionId);
-      const disposer = browser.on('Page.screencastFrame', (params, owner) => {
-        s.demoCaptureEventCount=(s.demoCaptureEventCount||0)+1;
-        s.demoCaptureLastOwner=owner||null;
-        if (owner !== sessionId) return;
-        onFrame({ data: params.data, width: params.metadata?.deviceWidth, height: params.metadata?.deviceHeight });
-        browser.send('Page.screencastFrameAck', { sessionId: params.sessionId }, sessionId).catch(() => {});
-      });
-      s.demoCaptureDisposer = disposer;
-      try {
-        await browser.send('Page.startScreencast', {
-          format: 'jpeg', everyNthFrame: 1, maxWidth: 1280, maxHeight: 720,
-        }, sessionId);
-        // Request a compositor paint so the live screencast emits its first frame; only screencast events are encoded.
-        await browser.send('Page.captureScreenshot', { format: 'jpeg', quality: 80 }, sessionId);
-      } catch(error) {
-        s.demoCaptureDisposer = null;
-        disposer();
-        throw error;
-      }
-    },
-    async stopCapture() {
-      const disposer = s.demoCaptureDisposer;
-      s.demoCaptureDisposer = null;
-      disposer?.();
-      const browser = await connectBrowser();
-      await browser.send('Page.stopScreencast', {}, sidFor(s, s.targetId)).catch(() => {});
-    },
-  };
-}
+import {DemoCapture,requireMediaCommands} from '../demo-capture.mjs';
+import {DemoEngine} from '../demo-engine.mjs';
 
+export function createDemoService({core,serialSession}){
+const sessions=new Map();
+function demoTransport(s){
+ let polling=false,timer,pending=Promise.resolve(),seq=0,error=null;
+ const call=(op,args={})=>core(op,{session_id:s.session_id,...args});
+ const transport={
+  get viewport(){return s.info.viewport;},
+  get snapshotGeneration(){return s.info.snapshot_generation;},
+  get snapshotTargetId(){return s.info.target_id;},
+  get captureDiagnostics(){return {events:seq,error:error?.message||null};},
+  get captureError(){return error;},
+  evaluate:(expression,target_id)=>call('demo-evaluate',{expression,target_id}),
+  async startCapture(onFrame){
+   error=null;seq=0;
+   await call('demo-capture-start',{target_id:s.targetId});
+   polling=true;
+   const target_id=s.targetId;
+   function poll(){
+    if(!polling)return;
+    pending=call('demo-capture-frame',{target_id}).then(frame=>{
+     if(polling&&frame&&frame.seq>seq){seq=frame.seq;onFrame(frame);}
+    }).catch(e=>{error=e;polling=false;}).finally(()=>{
+     if(polling){timer=setTimeout(poll,50);timer.unref?.();}
+    });
+   }
+   poll();
+  },
+  async stopCapture(){
+   polling=false;clearTimeout(timer);await pending;
+   await call('demo-capture-stop');
+   if(error)throw error;
+  }
+ };
+ return transport;
+}
 function activeDemoEngine(s) {
   const engine = s.demoEngine;
   if (!engine) throw Error('Demo Engine is not initialized for this Session');
@@ -72,15 +56,16 @@ function requiredPathOption(value, name) {
   return path.resolve(value);
 }
 
-async function demoRequest(req) {
-  const s = sessions.get(req.session_id);
-  if (!s || s.closing || s.poisoned) throw Error(`unknown session_id: ${req.session_id} (missing or closing)`);
-  if (s.workspace !== 'WebHelm') throw Error('Demo Engine supports WebHelm CLI-owned Sessions only');
-  s.inFlight++;
-  try {
-    return await s.mutex.run(async() => {
-      if (s.closing || s.poisoned) throw Error('session closing or expired');
-      s.last_used_at = Date.now();
+async function demoRequest(req){
+ const id=req.session_id;
+ if(typeof id!=='string'||!id)throw Error('Demo requires an active Session');
+ return serialSession(id,async()=>{
+  const info=await core('demo-info',{session_id:id});
+  if(!Number.isInteger(info.viewport?.width)||info.viewport.width<=0||
+     !Number.isInteger(info.viewport?.height)||info.viewport.height<=0)throw Error('Demo viewport unavailable');
+  let s=sessions.get(id);
+  if(!s){s={session_id:id,info,targetId:info.target_id};sessions.set(id,s);}
+  s.info=info;s.targetId=info.target_id;
       const demoCommand = String(req.command || '');
       if (String(req.command || '') === 'start_recording') {
         requiredPathOption(req.output_dir, 'start_recording output_dir');
@@ -106,7 +91,6 @@ async function demoRequest(req) {
       }
       if (!s.demoEngine) {
         const transport = demoTransport(s);
-        s.demoViewport = await transport.inspectViewport();
         s.demoEngine = new DemoEngine(s, transport);
       }
       const engine = activeDemoEngine(s);
@@ -154,9 +138,17 @@ async function demoRequest(req) {
         }
       }
       return result;
-    });
-  } finally { s.inFlight--; s.last_used_at = Date.now(); }
+ });
 }
-
-return {demoRequest};
+async function dispose(id){
+ return serialSession(id,async()=>{
+  const s=sessions.get(id);if(!s)return {ok:true};
+  await s.demoCapture?.dispose();
+  s.demoEngine?.dispose();
+  sessions.delete(id);
+  return {ok:true};
+ });
+}
+async function close(){for(const id of [...sessions.keys()])await dispose(id);}
+return {demoRequest,dispose,close};
 }

@@ -12,6 +12,7 @@ enum Phase {
     Checking,
     Prepared(Instant),
     Activation,
+    Maintenance,
     Committed,
 }
 struct State {
@@ -23,6 +24,26 @@ pub struct UpgradeGate {
     ttl: Duration,
 }
 pub struct Admission(Arc<UpgradeGate>);
+// Promote the sole admitted control operation to an exclusive maintenance
+// fence. Dropping the guard always restores admission, including on error.
+pub struct Maintenance(Arc<UpgradeGate>);
+impl Drop for Maintenance {
+    fn drop(&mut self) {
+        let mut s = self.0.state.lock().unwrap();
+        assert!(matches!(s.phase, Phase::Maintenance));
+        s.phase = Phase::Open;
+    }
+}
+impl Admission {
+    pub fn exclusive(&self) -> Result<Maintenance, String> {
+        let mut s = self.0.state.lock().unwrap();
+        if !matches!(s.phase, Phase::Open) || s.active != 1 {
+            return Err("Runtime busy; retry management operation".into());
+        }
+        s.phase = Phase::Maintenance;
+        Ok(Maintenance(self.0.clone()))
+    }
+}
 impl Drop for Admission {
     fn drop(&mut self) {
         self.0.state.lock().unwrap().active -= 1;
@@ -132,6 +153,21 @@ mod tests {
         gate.commit().unwrap();
         assert!(gate.release().is_err());
         assert!(gate.enter().is_err());
+    }
+    #[test]
+    fn exclusive_maintenance_fences_all_other_work() {
+        let gate = UpgradeGate::new(Duration::from_secs(1));
+        let a = gate.enter().unwrap();
+        let b = gate.enter().unwrap();
+        assert!(a.exclusive().is_err());
+        drop(b);
+        let exclusive = a.exclusive().unwrap();
+        assert!(gate.enter().is_err());
+        assert!(gate.release().is_err());
+        assert!(gate.begin().is_err());
+        drop(exclusive);
+        drop(a);
+        assert!(gate.enter().is_ok());
     }
     #[test]
     fn activation_hold_cannot_expire() {

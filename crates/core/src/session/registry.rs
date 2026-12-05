@@ -97,6 +97,7 @@ impl SessionRegistry {
             return Ok(json!({"session_id":id,"already_closed":true}));
         }
         e.session.begin_close();
+        self.close_demo(id, &e).await?;
         self.close_design_record(id).await?;
         let mut released = e.returned_tabs.lock().await;
         let returned = match *released {
@@ -273,8 +274,10 @@ impl SessionRegistry {
     }
     pub async fn handle(&self, req: Value) -> Result<Value, String> {
         match required(&req, "op")? {
-            "ping" => Ok(json!({"ok":true,"version":"2.0.0","pid":std::process::id(),
-                "implementation":"rust-development","session_count":self.sessions.lock().await.len()})),
+            "ping" => Ok(
+                json!({"ok":true,"version":env!("CARGO_PKG_VERSION"),"pid":std::process::id(),
+                "implementation":"rust-development","session_count":self.sessions.lock().await.len()}),
+            ),
             "list" => {
                 let sessions = self.list().await;
                 Ok(json!({"session_count":sessions.len(),"sessions":sessions}))

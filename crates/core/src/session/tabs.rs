@@ -1,5 +1,6 @@
 //! Session-owned tab registry. Every page capability is pinned to its
 //! selected attachment for the entire call; close/release cannot race it.
+mod demo;
 mod popup;
 use super::{
     helpers::BrowserBroker,
@@ -40,6 +41,7 @@ pub(super) struct SessionBroker {
     state: Arc<Mutex<State>>,
     lifecycle: Arc<tokio::sync::Mutex<()>>,
     revoked: Arc<AtomicBool>,
+    capture: Arc<tokio::sync::Mutex<Option<demo::Capture>>>,
 }
 struct Pin {
     state: Arc<Mutex<State>>,
@@ -100,6 +102,7 @@ impl SessionBroker {
             })),
             lifecycle: Arc::new(tokio::sync::Mutex::new(())),
             revoked: Arc::new(AtomicBool::new(false)),
+            capture: demo::new_capture(),
         }
     }
     pub fn names() -> Vec<String> {
@@ -187,6 +190,9 @@ impl SessionBroker {
         let _gate = self.lifecycle.lock().await;
         self.check()?;
         self.refresh_popups_locked().await?;
+        if self.recording().await && self.current().as_deref() != Some(target) {
+            return Err("Stop demo recording before switching tabs".into());
+        }
         let mut state = self.state.lock().unwrap();
         if !state.tabs.get(target).is_some_and(|t| !t.closing) {
             return Err("Target outside active Session".into());
@@ -198,6 +204,9 @@ impl SessionBroker {
         let _gate = self.lifecycle.lock().await;
         self.check()?;
         self.refresh_popups_locked().await?;
+        if self.recording().await {
+            return Err("Stop demo recording before creating a tab".into());
+        }
         let lease = self.pool.acquire(&self.workspace, &self.session_id).await?;
         let snapshot = match Self::target_snapshot(&self.browser).await {
             Ok(v) => v,

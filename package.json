@@ -1,6 +1,6 @@
 {
   "name": "webhelm",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "description": "Agent browser automation in a visible managed Chrome with persistent JavaScript sessions",
   "type": "module",
   "bin": {
@@ -21,8 +21,8 @@
     "test:demo-media": "node --test test/e2e/demo-media.test.mjs",
     "test:interop:worker": "cargo run --locked --manifest-path test/interop/worker-wire/Cargo.toml -- node \"$PWD/runtime/action-worker/session-process.mjs\"",
     "test:package": "npm pack --dry-run --json",
-    "test:e2e:extension": "node test/e2e/extension-control.e2e.mjs",
-    "test:e2e:chatgpt-mvps": "node scripts/chatgpt-three-mvps.mjs"
+    "test:e2e:chatgpt-mvps": "node scripts/chatgpt-three-mvps.mjs",
+    "test:e2e:release-gaps": "node scripts/test-rust-release-gaps.mjs"
   },
   "license": "MIT",
   "repository": {

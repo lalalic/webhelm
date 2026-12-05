@@ -43,6 +43,9 @@ impl SessionRegistry {
             }
         }
     }
+    pub async fn collect_ads(&self, args: Value) -> Result<Value, String> {
+        self.pool.control("ads.collect", args).await
+    }
     pub async fn publish_heartbeat(&self) -> Result<Value, String> {
         self.pool
             .control(
@@ -72,7 +75,25 @@ impl SessionRegistry {
             json!({"ok":errors.is_empty(),"stopped_count":stopped.len(),"stopped":stopped,"errors":errors}),
         )
     }
-    async fn handle_control(&self, request: Value) -> Result<(), String> {
+    pub async fn management_cli(
+        &self,
+        request: Value,
+        admission: &crate::upgrade::Admission,
+    ) -> Result<Value, String> {
+        let _exclusive = admission.exclusive()?;
+        if !self.sessions.lock().await.is_empty() || self.pool.held_count().await != 0 {
+            return Err("Finish active Sessions before changing Actions".into());
+        }
+        self.policy_service()
+            .ok_or("Policy service unavailable")?
+            .request("management-cli", request)
+            .await
+    }
+    async fn handle_control(
+        &self,
+        request: Value,
+        admission: &crate::upgrade::Admission,
+    ) -> Result<(), String> {
         let id = request["id"]
             .as_str()
             .ok_or("Missing Extension request id")?;
@@ -94,7 +115,26 @@ impl SessionRegistry {
                 }
                 None => Err("Queue service unavailable".into()),
             },
-            _ => Err("This control action is not migrated to the Rust development runtime".into()),
+            Some(
+                "actions-catalog" | "stats-status" | "stats-enable" | "stats-disable"
+                | "stats-ads-enable" | "stats-ads-disable" | "credits-status" | "credits-topup"
+                | "credits-refresh",
+            ) => match self.policy_service() {
+                Some(service) => service.request("management-control", request.clone()).await,
+                None => Err("Policy service unavailable".into()),
+            },
+            Some("pack-install" | "pack-remove") => {
+                async {
+                    let _exclusive = admission.exclusive()?;
+                    if !self.sessions.lock().await.is_empty() || self.pool.held_count().await != 0 {
+                        return Err("Finish active Sessions before changing Actions".into());
+                    }
+                    let service = self.policy_service().ok_or("Policy service unavailable")?;
+                    service.request("management-control", request.clone()).await
+                }
+                .await
+            }
+            _ => Err("Unknown Extension control action".into()),
         };
         let response = result.unwrap_or_else(|error| json!({"ok":false,"error":error}));
         self.pool
@@ -120,6 +160,9 @@ impl SessionRegistry {
         let mut tick = interval(Duration::from_secs(2));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut pending = JoinSet::new();
+        let mut updates = interval(Duration::from_secs(300));
+        updates.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        updates.tick().await;
         while !*shutdown.borrow() {
             tokio::select! {
                 changed=shutdown.changed()=>{if changed.is_err()||*shutdown.borrow(){break;}},
@@ -149,12 +192,21 @@ impl SessionRegistry {
                         match self.pool.control("workspace.control.poll",json!({"sessions":self.visible_sessions().await,"queue":self.queue_items().await})).await{
                             Ok(request) if request.is_object()=>{
                                 let this=self.clone();
-                                pending.spawn(async move{let _admission=admission;this.handle_control(request).await});
+                                pending.spawn(async move{let _admission=admission;this.handle_control(request,&_admission).await});
                             }
                             Ok(_)=>{},
                             Err(error)=>eprintln!("Rust control poll: {error}"),
                         }
                     }else if let Err(error)=self.publish_heartbeat().await{eprintln!("Rust control heartbeat: {error}");}
+                },
+                _=updates.tick(),if pending.is_empty()=>{
+                    if let Ok(admission)=gate.enter()&&let Ok(exclusive)=admission.exclusive()
+                        &&self.sessions.lock().await.is_empty()&&self.pool.held_count().await==0&&let Some(service)=self.policy_service(){
+                        pending.spawn(async move{
+                            let (_admission,_exclusive)=(admission,exclusive);
+                            service.request("official-tick",json!({})).await.map(|_|())
+                        });
+                    }
                 },
                 result=pending.join_next(),if !pending.is_empty()=>{
                     if let Some(Ok(Err(error)))=result{eprintln!("Rust control completion: {error}");}

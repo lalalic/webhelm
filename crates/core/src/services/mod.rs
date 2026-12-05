@@ -18,6 +18,9 @@ pub(super) async fn callback(
             registry.handle(req).await
         }
         "action" => registry.resolved_action(args).await,
+        "ads-collect" => registry.collect_ads(args).await,
+        "demo-info" | "demo-evaluate" | "demo-capture-start" | "demo-capture-frame"
+        | "demo-capture-stop" => registry.demo_transport(op, args).await,
         "site-list" | "site-report" | "keepalive-capacity" | "page-info" => {
             registry.site_control(op, args).await
         }
@@ -86,8 +89,11 @@ pub async fn handle(
 ) -> Result<Value, String> {
     let op = req["op"].as_str().ok_or("Missing op")?;
     match op {
-        "platform-run" | "credits-status" | "queue-enqueue" | "queue-list" | "queue-cancel"
-        | "queue-receipt" => service.request(op, req.clone()).await,
+        "demo" | "platform-run" | "credits-status" | "queue-enqueue" | "queue-list"
+        | "queue-cancel" | "queue-receipt" | "stats-status" | "stats-settings"
+        | "credits-topup" | "credits-refresh" | "credits-import" => {
+            service.request(op, req.clone()).await
+        }
         _ => registry.handle(req).await,
     }
 }
@@ -113,6 +119,9 @@ pub async fn keepalive(
                 let Ok(_admission)=gate.enter()else{continue;};
                 if let Err(e)=service.request("keepalive-tick",json!({})).await{
                     eprintln!("Rust site keep-alive: {e}");
+                }
+                if let Err(e)=service.request("stats-tick",json!({})).await{
+                    eprintln!("Rust statistics: {e}");
                 }
             }
         }

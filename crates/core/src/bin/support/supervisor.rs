@@ -168,7 +168,9 @@ pub async fn run(mut args: Vec<OsString>) -> Result<(), String> {
         // Recovery after an approved switch must not inherit its one-time
         // activation hold. A crash DURING a switch is fenced below.
         if managed && restarted {
-            command.env_remove("WEBHELM_MANAGED_PREPARED");
+            command
+                .env_remove("WEBHELM_MANAGED_PREPARED")
+                .env_remove("WEBHELM_MANAGED_UPGRADE_EXTENSION");
         }
         let mut child = command.spawn().map_err(|e| e.to_string())?;
         let pid = child.id();

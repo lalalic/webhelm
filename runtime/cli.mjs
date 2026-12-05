@@ -4,16 +4,15 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
-import { ensureDaemon, request, SOCKET } from './node-daemon.mjs';
+import { ensureDaemon, request, SOCKET } from './core/ipc/client.mjs';
 import { PLATFORMS, listPlatforms, platformProfile, actionProfile, actionPath, resolveAction, validateConfig, queueForAction } from './platforms.mjs';
-import { ACTIONS_DIR, ensureActions, syncActions, publishActions } from './actions-repo.mjs';
+import { ACTIONS_DIR, ensureActions, publishActions } from './actions-repo.mjs';
 import { activateRuntime, currentRuntimePath, installLoginGuard, installRuntimeUpdate, migrateLegacyRuntimeCli, stageRuntimeForLoginGuard } from './login-guard.mjs';
-import { upgradeRuntime } from './auto-update.mjs';
-import { candidate,selection,switchEngine,assertNoSwitch } from './engine-selection.mjs';
+import {fetchRelease} from './release-fetch.mjs';
+import { upgradeRuntime,installControlPlane } from './auto-update.mjs';
+import { candidate,selection,switchEngine,assertNoSwitch,installSelected,legacyEntry } from './engine-selection.mjs';
 import { stageRelease } from './release-integrity.mjs';
 import { cliHelp } from './cli-help.mjs';
-import { installRegistryPack, rollbackRegistryPack, installAllOfficialActions } from './registry-packs.mjs';
-import { installPublicPack } from './public-packs.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const CLI_WORKSPACE = 'WebHelm';
@@ -105,13 +104,19 @@ async function main(args = process.argv.slice(2)) {
       const choice=await candidate(args[2],args[3]);
       return emit(await stageRelease(choice.release,choice.sha256,path.join(os.homedir(),'.local/share/webhelm/rust-releases')));
     }
+    if(command==='install'&&args.length===5&&args[4]==='--confirm'){
+      await ensureActions();
+      const choice=await candidate(args[2],args[3]);
+      const result=await installSelected(choice,request);
+      return emit({...result,...installControlPlane(choice)});
+    }
     if(command==='switch'){
       const engine=args[2];
       if(!['node','rust'].includes(engine)||args.at(-1)!=='--confirm'||args.length!==(engine==='rust'?6:4))
         throw Error('engine switch node --confirm | engine switch rust RELEASE SHA256 --confirm');
       const next=engine==='rust'?await candidate(args[3],args[4]):{schema:1,engine:'node'};
-      const result=await switchEngine(next,{request,nodeEntry:path.join(ROOT,'node-daemon.mjs')});
-      emit(result);
+      const result=await switchEngine(next,{request,nodeEntry:legacyEntry()});
+      emit(result.changed&&next.engine==='rust'?{...result,...installControlPlane(next)}:result);
       if(result.rolled_back)process.exitCode=1;
       return;
     }
@@ -132,28 +137,27 @@ async function main(args = process.argv.slice(2)) {
     if(has(args,'--all')){
       if(command!=='install'||args.length!==3||args[2]!=='--all')
         throw Error('--all is supported only by webhelm pack install --all');
-      return emit(await installAllOfficialActions());
+      return emit(await request({op:'management-cli',command:'install-all'}));
     }
     const slug=args[2],version=args[3];
     if(!slug||!version)throw Error('pack install/rollback requires SLUG VERSION');
-    if(command==='install-public')return emit(await installPublicPack(slug,version));
-    if(command==='rollback')return emit(await rollbackRegistryPack(slug,version));
-    if(command==='install')return emit(await installRegistryPack(slug,version));
+    if(['install-public','rollback','install'].includes(command))return emit(await request({op:'management-cli',command,slug,version}));
     throw Error('unsupported pack command');
   }
   if (group === 'setup') {
     assertNoSwitch();
     const repo=await ensureActions();
+    if(selection().engine!=='rust'){
+      let incumbent;try{incumbent=await request({op:'ping'},false)}catch{}
+      if(incumbent?.ok)throw Error('Existing Node Runtime requires explicit engine switch with archived rollback release');
+      const pkg=JSON.parse(fs.readFileSync(path.join(ROOT,'../package.json'),'utf8'));
+      const index=JSON.parse(fs.readFileSync(path.join(ROOT,'release-index.json'),'utf8'));
+      const staged=await fetchRelease(index,pkg.version);
+      await installSelected(await candidate(staged.path,staged.sha256),request);
+    }
     const chrome=await ensureDaemon();
-    const sourceMode=process.env.WEBHELM_SOURCE_MODE==='1';
-    if(!sourceMode)activateRuntime(stageRuntimeForLoginGuard().path);
-    const cliPath=sourceMode
-      ? fileURLToPath(new URL('../bin/webhelm.mjs',import.meta.url))
-      : path.join(currentRuntimePath(),'bin/webhelm.mjs');
-    const global_cli=sourceMode?{status:'source_checkout'}:migrateLegacyRuntimeCli();
-    const login_guard=installLoginGuard({cliPath,nodePath:process.execPath,sourceMode});
-    const auto_update=installRuntimeUpdate({cliPath,nodePath:process.execPath,sourceMode});
-    return emit({status:'ready',...repo,engine:chrome.implementation==='rust-production'?'rust':'node',daemon_pid:chrome.pid,managed_chrome:chrome.managed_chrome,global_cli,login_guard,auto_update});
+    const control=installControlPlane(selection());
+    return emit({status:'ready',...repo,engine:'rust',daemon_pid:chrome.pid,managed_chrome:chrome.managed_chrome,...control});
   }
   if (group === 'upgrade') {
     if(args.some(value=>value!=='upgrade'&&value!=='--force'))
@@ -316,7 +320,7 @@ async function main(args = process.argv.slice(2)) {
   }
   if (group === 'platform') {
     rejectWorkspaceOverride(args);
-    if (command === 'sync') return emit(await syncActions());
+    if (command === 'sync') return emit(await request({op:'management-cli',command:'sync'}));
     if (command === 'publish') return emit(await publishActions(arg(args, '--message')));
     await ensureActions();
     if (command === 'list') return emit(listPlatforms());

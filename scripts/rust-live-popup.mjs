@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {request} from '../runtime/node-daemon.mjs';
+import {request} from '../runtime/core/ipc/client.mjs';
 
 assert.equal(process.env.WEBHELM_RUST_ONLY,'1');
 assert.equal(process.env.WEBHELM_MVP_ALLOW_SEND,'0');

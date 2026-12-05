@@ -40,7 +40,7 @@ async function poll(fn,ms=20000){
 try{
  const version=await exec(node,['--version'],{env});
  assert.equal(version.stdout.trim(),manifest.node);
- assert.equal((await exec(cli,['--version'],{env})).stdout.trim(),'2.0.0');
+ assert.equal((await exec(cli,['--version'],{env})).stdout.trim(),JSON.parse(await fs.readFile(path.join(bundle,'package.json'),'utf8')).version);
  await assert.rejects(exec(cli,['setup'],{env}));
  child=spawn(path.join(bundle,'bin/webhelm-dev-daemon'),[],{env,stdio:['ignore','pipe','pipe']});
  child.stdout.on('data',b=>{output+=b;});

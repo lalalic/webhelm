@@ -68,6 +68,7 @@ impl PolicyService {
                 .env_remove("WEBHELM_PACKS_HOME")
                 .env("WEBHELM_ACTIONS_HOME", paths.runtime.join("local"))
                 .env("WEBHELM_SERVICE_ISOLATED", "1")
+                .env("WEBHELM_STATS_DISABLED", "1")
                 .env("WEBHELM_CONFIG_ROOT", paths.runtime.join("config"))
                 .env("WEBHELM_LOCAL_ROOT", paths.runtime.join("local"));
         }
@@ -111,7 +112,19 @@ impl PolicyService {
             return Err("Policy service request IDs exhausted".into());
         }
         let (reply, rx) = oneshot::channel();
-        let duration = if matches!(op, "platform-run" | "queue-process" | "keepalive-tick") {
+        let duration = if matches!(
+            op,
+            "platform-run"
+                | "queue-process"
+                | "keepalive-tick"
+                | "demo"
+                | "demo-dispose"
+                | "management-control"
+                | "management-cli"
+                | "official-tick"
+                | "credits-refresh"
+                | "credits-topup"
+        ) {
             Duration::from_secs(660)
         } else {
             Duration::from_secs(15)

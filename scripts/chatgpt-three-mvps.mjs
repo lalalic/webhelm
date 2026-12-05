@@ -10,7 +10,7 @@ import {tmpdir,homedir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
-import {request} from '../runtime/node-daemon.mjs';
+import {request} from '../runtime/core/ipc/client.mjs';
 import {PlatformDeliveryQueue} from '../runtime/platform-delivery-queue.mjs';
 import {RUNTIME_DIR} from '../runtime/config-paths.mjs';
 

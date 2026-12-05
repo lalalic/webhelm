@@ -104,6 +104,9 @@ impl BrowserBroker {
         self.check()?;
         Ok(r)
     }
+    pub(super) fn snapshot_generation(&self) -> u64 {
+        self.generation.load(Ordering::Acquire)
+    }
     pub(super) async fn evaluate(&self, expression: &str) -> Result<Value, String> {
         let r=self.cdp("Runtime.evaluate",json!({"expression":expression,"returnByValue":true,"awaitPromise":true,"userGesture":true})).await?;
         if let Some(e) = r.get("exceptionDetails") {

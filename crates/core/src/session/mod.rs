@@ -1,6 +1,7 @@
 //! R3 initial managed single-tab Session path. The complete production
 //! Session/Action helper contract will be migrated incrementally.
 mod control;
+mod demo;
 mod design;
 mod diagnostics;
 pub mod extension;
