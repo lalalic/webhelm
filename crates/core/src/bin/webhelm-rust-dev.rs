@@ -5,6 +5,8 @@ use serde_json::json;
 mod abandoned;
 #[path = "support/config.rs"]
 mod config;
+#[path = "support/extension_upgrade.rs"]
+mod extension_upgrade;
 #[path = "support/managed.rs"]
 mod managed;
 #[path = "support/runtime.rs"]
@@ -101,21 +103,8 @@ async fn run(mut config: Config) -> Result<(), String> {
     } else {
         false
     };
-    let mut cold = config.managed.is_some() && config.managed_browser.is_none();
-    if let Some(managed) = config.managed.as_mut()
-        && std::env::var("WEBHELM_MANAGED_UPGRADE_EXTENSION").as_deref() == Ok("1")
-    {
-        let old = config
-            .managed_browser
-            .as_ref()
-            .ok_or("Upgrade requires original Chrome")?;
-        config.managed_browser = Some(
-            managed
-                .restart_for_upgrade(old, &config.node, &config.repo)
-                .await?,
-        );
-        cold = true;
-    } else if cold {
+    let cold = config.managed.is_some() && config.managed_browser.is_none();
+    if cold {
         let managed = config
             .managed
             .as_mut()
@@ -425,6 +414,8 @@ async fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let result = if args.first().is_some_and(|a| a == "--supervise") {
         supervisor::run(args.into_iter().skip(1).collect()).await
+    } else if args.first().is_some_and(|a| a == "--refresh-extension") {
+        extension_upgrade::run(args.into_iter().skip(1).collect()).await
     } else {
         match config() {
             Ok(c) => run(c).await,

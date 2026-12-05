@@ -234,3 +234,20 @@ active WeChat Session. Version-changing signed distribution, production
 activation, authenticated three-node acceptance, active-browser failure,
 simultaneous Supervisor/Core failure and ambiguous ownership recovery
 remain deferred release gates.
+
+
+## Silent version upgrades
+
+For a version-changing Rust-to-Rust cutover the original managed Chrome PID
+is mandatory throughout activation and rollback. The verified upgrade bundle
+advertises `extension_refresh: 1`. After the incumbent drains, the short-lived
+Rust maintenance process owns the supervisor, runtime and IPC locks. It reuses
+the Node staging implementation and the browser-level Extension load command
+to update the existing stable unpacked directory. Legacy Chrome may reload its
+own extension worker; if verification fails the transaction restores the
+previous verified release or retains the journal, never restarts Chrome.
+The new Core verifies the live Extension version and Chrome health before
+releasing admission. Same-version content changes are covered too.
+A legacy updater must be migrated using the new release's CLI, not its old
+installed upgrade command. Cold startup remains available for a truly stopped
+browser. Workspace restoration preserves the user's group expansion state.

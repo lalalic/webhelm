@@ -408,3 +408,14 @@ test("workspace still rejects unsupported URL schemes", async () => {
     /http\(s\) or chrome-extension/,
   );
 });
+
+test("restoring and ensuring a workspace never collapses a user's selected group", async () => {
+  const chrome=fakeChrome(), manager=new WorkspaceManager(chrome);
+  const created=await manager.create("WebHelm", 2);
+  await chrome.tabGroups.update(created.groupId,{collapsed:false});
+  await chrome.tabs.update(created.tabIds[0],{active:true});
+  await new WorkspaceManager(chrome).restoreConfiguredWorkspaces();
+  const state=await manager.ensure("WebHelm");
+  assert.equal(state.collapsed,false);
+  assert.equal((await chrome.tabs.get(created.tabIds[0])).active,true);
+});

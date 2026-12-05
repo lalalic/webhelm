@@ -100,7 +100,6 @@ export class WorkspaceManager extends WorkspaceAdoption {
     const group = await this.workspaceGroup(normalizedName);
     if (!group) return await this.createGroup(normalizedName, wanted);
 
-    await this.chrome.tabGroups.update(group.id, { title: normalizedName, collapsed: !this.designActiveGroupIds.has(group.id) });
     await this.reconcilePool(normalizedName, group.id, wanted);
     return await this.status(normalizedName);
   }
@@ -111,12 +110,11 @@ export class WorkspaceManager extends WorkspaceAdoption {
 
     // poolSize is a maximum concurrent capacity, not a target tab count.
     // Only remove surplus idle tabs when shrinking; never refill a lazy pool.
-    if (this.poolTabCount(tabs) > poolSize && idle.length) {
-      const removable = Math.min(idle.length, this.poolTabCount(tabs) - poolSize);
-      await this.chrome.tabs.remove(idle.slice(0, removable).map((tab) => tab.id));
+    const removableIdle = idle.filter(tab => !tab.active);
+    if (this.poolTabCount(tabs) > poolSize && removableIdle.length) {
+      const removable = Math.min(removableIdle.length, this.poolTabCount(tabs) - poolSize);
+      await this.chrome.tabs.remove(removableIdle.slice(0, removable).map((tab) => tab.id));
     }
-
-    await this.chrome.tabGroups.update(groupId, { title: name, collapsed: !this.designActiveGroupIds.has(groupId) });
   }
 
   async status(name) {
@@ -283,7 +281,6 @@ export class WorkspaceManager extends WorkspaceAdoption {
       // Do not release the allocation fence while Chrome still exposes the
       // old idle URL. An overlapping allocation must not see this tab as free.
       updated = await this.waitForIdentityTab(tab.id, normalizedName);
-      await this.chrome.tabGroups.update(ready.groupId, { title: normalizedName, collapsed: !this.designActiveGroupIds.has(ready.groupId) });
     } finally { this.inFlightTabIds.delete(tab.id); }
     return {
       workspace: normalizedName,
@@ -340,7 +337,6 @@ export class WorkspaceManager extends WorkspaceAdoption {
     this.inFlightTabIds.add(tab.id);
     try {
       const updated = await this.chrome.tabs.update(tab.id, { url: parsed.href, active: false });
-      await this.chrome.tabGroups.update(ready.groupId, { title: normalizedName, collapsed: !this.designActiveGroupIds.has(ready.groupId) });
       return {
         workspace: normalizedName,
         groupId: ready.groupId,
@@ -385,7 +381,6 @@ export class WorkspaceManager extends WorkspaceAdoption {
         await this.chrome.tabs.remove(wanted);
       }
     }
-    await this.chrome.tabGroups.update(ready.groupId, { title: normalizedName, collapsed: !this.designActiveGroupIds.has(ready.groupId) });
     return { workspace: normalizedName, tabId: wanted, released: true };
     });
   }

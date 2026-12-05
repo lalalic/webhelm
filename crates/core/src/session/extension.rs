@@ -28,6 +28,9 @@ impl ExtensionRpc {
     pub async fn load(&self, path: &Path) -> Result<(), String> {
         let path = path.canonicalize().map_err(|e| e.to_string())?;
         let mut cache = self.cached.lock().await;
+        if let Some((_, id)) = cache.take() {
+            self.detach(&id).await;
+        }
         let result = self
             .browser
             .send("Extensions.loadUnpacked", json!({"path":path}), None)
@@ -38,6 +41,47 @@ impl ExtensionRpc {
             return Err("Unexpected Extension ID".into());
         }
         Ok(())
+    }
+    // Legacy Chrome lacks Extensions.loadUnpacked. Its existing unpacked
+    // worker can reload itself after the stable extension directory is staged.
+    pub async fn reload_installed(&self) -> Result<(), String> {
+        self.wait_ready().await?;
+        let mut cache = self.cached.lock().await;
+        let (_, id) = cache.take().ok_or("Missing Extension attachment")?;
+        let result = self.browser.send("Runtime.evaluate",
+            json!({"expression":"setTimeout(() => chrome.runtime.reload(), 100); true","returnByValue":true}),
+            Some(&id)).await.map_err(|e| e.to_string())?;
+        if result["result"]["value"] != true {
+            return Err("Extension reload not scheduled".into());
+        }
+        self.detach(&id).await;
+        sleep(Duration::from_millis(500)).await;
+        Ok(())
+    }
+    // Observe the live worker's manifest, without waiting for its application
+    // RPC promises. A new Core performs the full RPC readiness handshake.
+    pub async fn verify_reloaded(&self, expected: &str) -> Result<(), String> {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+        loop {
+            let result = async {
+                let targets = self.targets().await?;
+                let worker = Self::worker(&targets).ok_or("Extension worker unavailable")?;
+                let id = self.attach(field(worker, "targetId")?).await?;
+                let reply = self.browser.send_with_timeout("Runtime.evaluate",
+                    json!({"expression":"chrome.runtime.getManifest().version","returnByValue":true}),
+                    Some(&id),Duration::from_secs(2)).await;
+                self.detach(&id).await;
+                let value=reply.map_err(|e|e.to_string())?;
+                if value["result"]["value"] != expected { return Err(format!("Extension worker version mismatch: {:?}", value["result"]["value"])); }
+                Ok(())
+            }.await;
+            match result {
+                Ok(()) => return Ok(()),
+                Err(e) if tokio::time::Instant::now() >= deadline => return Err(e),
+                Err(_) => {}
+            }
+            sleep(Duration::from_millis(200)).await;
+        }
     }
     // A freshly reloaded MV3 worker may exist as a target before its
     // RPC handler is registered. Retry only this read-only readiness probe.

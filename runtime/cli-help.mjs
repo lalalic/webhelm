@@ -93,7 +93,7 @@ Stage verifies the trusted manifest digest and installs a local candidate
 alongside the existing Runtime. It does not activate the candidate.
 Switch requires a healthy incumbent, no blocking
 Sessions or pending Queue work, and explicit --confirm. Failed clean launch
-rolls back; uncertain ownership blocks takeover. Version-changing upgrades restart Chrome using the original Profile.
+rolls back; uncertain ownership blocks takeover. Version-changing upgrades hot-reload the Extension and keep the original Chrome process.
 The updater downloads a verified platform release using its exact-version release index.
 `,
   setup: `webhelm setup — prepare local Actions and managed Chrome

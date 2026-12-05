@@ -30,7 +30,7 @@ case "$CARGO_TARGET_DIR" in /*) ;; *) CARGO_TARGET_DIR="$root/$CARGO_TARGET_DIR"
 cargo build --release --locked --bin webhelm-rust-dev --bin webhelm-cli
 cp "$CARGO_TARGET_DIR/release/webhelm-rust-dev" "$CARGO_TARGET_DIR/release/webhelm-cli" "$stage/bin/"
 chmod 755 "$stage/bin/webhelm-rust-dev"
-printf '{"implementation":"rust-development","node":"device","node_mode":"device","platform":"%s","arch":"%s"}\n' "$os" "$arch" > "$stage/bundle-manifest.json"
+printf '{"implementation":"rust-development","node":"device","node_mode":"device","extension_refresh":1,"platform":"%s","arch":"%s"}\n' "$os" "$arch" > "$stage/bundle-manifest.json"
 node "$root/scripts/rust-release.mjs" seal "$stage"
 [ ! -e "$out" ] && [ ! -L "$out" ] || { echo "Output appeared during build" >&2; exit 1; }
 mv "$stage" "$out"

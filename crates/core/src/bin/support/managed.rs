@@ -187,27 +187,6 @@ impl Managed {
     }
     // A closed CDP socket is not proof of browser death. Only a vanished
     // recorded PID and a quiescent exact Profile allow a later cold start.
-    pub async fn restart_for_upgrade(
-        &mut self,
-        old: &LiveTest,
-        node: &Path,
-        repo: &Path,
-    ) -> Result<LiveTest, String> {
-        if std::env::var("WEBHELM_MANAGED_PREPARED").as_deref() != Ok("1")
-            || std::env::var("WEBHELM_MANAGED_UPGRADE_EXTENSION").as_deref() != Ok("1")
-        {
-            return Err("Explicit prepared Extension upgrade required".into());
-        }
-        old.verify()?;
-        Self::independent(old)?;
-        // Cross-version activation restarts the independently owned browser
-        // gracefully on the exact same profile. Never SIGKILL or remove it.
-        if unsafe { libc::kill(old.pid as i32, libc::SIGTERM) } != 0 {
-            return Err(std::io::Error::last_os_error().to_string());
-        }
-        self.confirm_browser_stopped().await?;
-        self.cold_start(node, repo).await
-    }
     pub async fn confirm_browser_stopped(&self) -> Result<(), String> {
         let pid = self.chrome["pid"]
             .as_u64()
