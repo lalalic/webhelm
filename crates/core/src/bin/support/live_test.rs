@@ -62,3 +62,20 @@ pub async fn heartbeat(registry: Arc<SessionRegistry>, mut stop: watch::Receiver
         }
     }
 }
+
+// Read the real Extension registry and invoke the production scheduler
+// for explicitly selected existing sites, without adding/resuming any.
+pub async fn site_list(
+    browser: &webhelm_core::browser::CdpClient,
+) -> Result<serde_json::Value, String> {
+    let v = super::live_design::extension_eval(
+        browser,
+        "globalThis.browserWorkspaceManagerRpc({method:'workspace.control.site.list',args:{}})"
+            .into(),
+    )
+    .await?;
+    if v["ok"] != true || !v["result"].is_array() {
+        return Err("Could not read Extension site registry".into());
+    }
+    Ok(v["result"].clone())
+}

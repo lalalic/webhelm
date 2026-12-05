@@ -19,7 +19,10 @@ async fn send(
 }
 // This private diagnostic is available only on a borrowed-browser test
 // socket. No user Action can access the privileged Extension attachment.
-async fn extension_eval(browser: &CdpClient, expression: String) -> Result<Value, String> {
+pub(super) async fn extension_eval(
+    browser: &CdpClient,
+    expression: String,
+) -> Result<Value, String> {
     let targets = send(browser, "Target.getTargets", json!({}), None).await?;
     let worker = targets["targetInfos"]
         .as_array()

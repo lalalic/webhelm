@@ -267,6 +267,15 @@ async fn rust_scheduler_runs_unchanged_js_policy_and_actual_node_actions() {
             .unwrap();
     assert_eq!(marker["generation"], 1);
     // Resume the same durable queue and wallet with a fresh isolated Chrome.
+    // Seed only this disposable, stopped fixture wallet. This verifies
+    // settlement through the real Rust/Node boundary, not payment/top-up.
+    let wallet = runtime.join("services/credits.sqlite3");
+    let seeded=Command::new(&node).args(["--input-type=module","-e",r#"import {DatabaseSync} from 'node:sqlite';const db=new DatabaseSync(process.argv[1]);db.prepare('UPDATE wallet SET balance=3').run();db.close();"#]).arg(&wallet).output().await.unwrap();
+    assert!(
+        seeded.status.success(),
+        "{}",
+        String::from_utf8_lossy(&seeded.stderr)
+    );
     let launch = || {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_webhelm-rust-dev"));
         cmd.arg("--isolated")
@@ -342,6 +351,40 @@ async fn rust_scheduler_runs_unchanged_js_policy_and_actual_node_actions() {
     })
     .await
     .unwrap();
+    // Run paid success and failure on the real browser after clean resume.
+    assert_eq!(
+        call(&socket, json!({"op":"credits-status"})).await["balance"],
+        3
+    );
+    let paid=call(&socket,json!({"op":"platform-run","platform":"proof","action":"paid-success","auto_session":true,"url":"data:text/html,<title>Paid fixture</title>","config":{}})).await;
+    assert_eq!(paid["result"]["ok"], true, "{paid}");
+    assert_eq!(paid["result"]["credits"]["charged"], 1);
+    assert_eq!(paid["result"]["credits"]["balance"], 2);
+    assert_eq!(paid["result"]["cleanup"]["returned_to_idle"], true);
+    let failed=call(&socket,json!({"op":"platform-run","platform":"proof","action":"paid","auto_session":true,"config":{}})).await;
+    assert_eq!(failed["result"]["ok"], false);
+    assert_eq!(failed["result"]["cleanup"]["returned_to_idle"], true);
+    let wallet = call(&socket, json!({"op":"credits-status"})).await;
+    assert_eq!(wallet["balance"], 2);
+    assert!(
+        wallet["history"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["action"] == "paid-success"
+                && r["state"] == "completed"
+                && r["credits"] == 1)
+    );
+    assert!(
+        wallet["history"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["action"] == "paid" && r["state"] == "released" && r["credits"] == 1)
+    );
+    println!(
+        "RUST PAID SETTLEMENT CHROME PASS: isolated seeded wallet, paid DOM proof debited 1, failed Action released hold, durable usage history"
+    );
     assert_eq!(unsafe { libc::kill(resumed_pid as i32, libc::SIGTERM) }, 0);
     let stopped = timeout(Duration::from_secs(30), resumed.wait_with_output())
         .await

@@ -13,12 +13,15 @@ import {setTimeout as sleep} from 'node:timers/promises';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const {WEBHELM_MVP_ALLOW_SEND,WEBHELM_LIVE_NODE_ROOT,WEBHELM_LIVE_RUST_BIN,WEBHELM_LIVE_BUNDLED_NODE}=process.env;
 const designOnly=process.argv.includes('--design-only');
+const keepaliveOnly=process.argv.includes('--keepalive-only');
+if(designOnly&&keepaliveOnly)throw Error('Choose one no-send gate');
 if(designOnly){
  assert.equal(WEBHELM_MVP_ALLOW_SEND,'0','Design-only verification must disable sends');
  const previous=JSON.parse(await readFile(process.env.WEBHELM_DESIGN_EVIDENCE,'utf8'));
  assert.equal(previous.pass,true,'Design-only requires an existing successful test thread');
  assert.match(previous.thread_url,/^https:\/\/chatgpt\.com\/c\/[a-zA-Z0-9-]+$/);
-}else assert.equal(WEBHELM_MVP_ALLOW_SEND,'1','Four actual ChatGPT sends require explicit opt-in');
+}else if(keepaliveOnly)assert.equal(WEBHELM_MVP_ALLOW_SEND,'0','Keep Alive gate must disable sends');
+else assert.equal(WEBHELM_MVP_ALLOW_SEND,'1','Four actual ChatGPT sends require explicit opt-in');
 assert.ok(WEBHELM_LIVE_NODE_ROOT&&WEBHELM_LIVE_RUST_BIN&&WEBHELM_LIVE_BUNDLED_NODE,
  'Set WEBHELM_LIVE_NODE_ROOT, WEBHELM_LIVE_RUST_BIN, WEBHELM_LIVE_BUNDLED_NODE');
 const prod=await realpath(WEBHELM_LIVE_NODE_ROOT);
@@ -42,7 +45,7 @@ assert.ok(s.sessions.every(x=>process.argv.includes('--allow-wechat')&&x.workspa
 assert.equal(p.version,JSON.parse(await readFile(join(root,'package.json'),'utf8')).version);
 // Verify login on a temporary owned Session before stopping production.
 let probe;
-try{
+if(!keepaliveOnly)try{
  probe=await request({op:'start',workspace:'WebHelm',url:'https://chatgpt.com/'});
  const expression=`(()=>({origin:location.origin,login:[...document.querySelectorAll('button,a')].some(x=>/^(log in|sign in|登录)$/i.test((x.textContent||'').trim())),signup:[...document.querySelectorAll('button,a')].some(x=>/^(sign up|sign up for free|注册)$/i.test((x.textContent||'').trim())),historyLinks:document.querySelectorAll('a[href^="/c/"]').length,composer:!!document.querySelector('#prompt-textarea,[contenteditable=true]')}))()`;
  const result=await request({op:'exec',session_id:probe.session_id,code:'await wait_for_load();\nawait sleep(2);\nawait js('+JSON.stringify(expression)+')'});
@@ -66,7 +69,7 @@ const scratch=await mkdtemp(join('/tmp','wh-rust-live-'));
 const runtime=join(scratch,'runtime'),platforms=join(scratch,'platforms');
 await mkdir(platforms,{mode:0o700});
 await cp(join(homedir(),'.local/webhelm/platforms/chatgpt'),join(platforms,'chatgpt'),{recursive:true});
-if(full){
+if(full||keepaliveOnly){
  for(const entry of await readdir(join(homedir(),'.local/webhelm/platforms'),{withFileTypes:true})){
   if(entry.isFile()&&entry.name.startsWith('_')&&entry.name.endsWith('.mjs'))
    await cp(join(homedir(),'.local/webhelm/platforms',entry.name),join(platforms,entry.name));
@@ -108,7 +111,11 @@ try{
  for(let i=0;i<80&&!ready&&!cancelled&&daemon.exitCode===null&&daemon.signalCode===null;i++)await sleep(250);
  assert.ok(ready&&!cancelled,'Rust daemon failed to borrow production Chrome');
  // Only this child receives the isolated test environment.
- if(designOnly){
+ if(keepaliveOnly){
+  test=spawn(node,[join(root,'scripts/rust-live-keepalive.mjs')],{cwd:root,env,stdio:'inherit'});
+  const [code]=await once(test,'exit');test=null;
+  assert.equal(code,0,'Registered Keep Alive gate failed');
+ }else if(designOnly){
   test=spawn(node,[join(root,'scripts/rust-live-design-only.mjs')],{cwd:root,env,stdio:'inherit'});
   const [code]=await once(test,'exit');test=null;
   assert.equal(code,0,'Native Design Mode retest failed');

@@ -327,6 +327,15 @@ async fn run(config: Config) -> Result<(), String> {
                         let _=serve_connection(stream,move |req|async move{
                             if borrowed && req["op"]=="live-test-design-probe"{
                                 live_design::probe(&browser,&registry,req).await
+                            }else if borrowed && req["op"]=="live-test-site-list"{
+                                live_test::site_list(&browser).await
+                            }else if borrowed && req["op"]=="live-test-keepalive-tick"{
+                                let id=req["site_id"].as_str().ok_or("Missing test site")?;
+                                let before=live_test::site_list(&browser).await?;
+                                if !before.as_array().is_some_and(|a|a.iter().any(|s|s["id"]==id&&s["enabled"]==true&&s["paused"]!=true)){
+                                    return Err("Site not registered or paused; no heartbeat run".into());
+                                }
+                                service.request("keepalive-tick",json!({"siteIds":[id]})).await
                             }else{services::handle(&service,&registry,req).await}
                         }).await;
                     });

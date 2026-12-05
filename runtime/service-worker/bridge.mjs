@@ -153,7 +153,7 @@ async function handle(op,args){
  switch(op){
   case 'local-file-start':return startLocal(args.file);
   case 'local-file-close':return closeLocal(args.id);
-  case 'keepalive-tick':return keepalive.tick();
+  case 'keepalive-tick':return keepalive.tick({siteIds:args.siteIds??null});
   case 'ping':return {ok:true,implementation:'node-policy-service',pid:process.pid};
   case 'platform-run':return runAction(args);
   case 'credits-status':return wallet.status();

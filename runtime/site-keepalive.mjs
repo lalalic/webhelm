@@ -52,7 +52,7 @@ export function createSiteKeepaliveScheduler({listSites, report, run, resolve=re
   const cleanup = new Map();
   let active = false;
   return {
-    async tick() {
+    async tick({siteIds=null}={}) {
       if (active) return {busy:true};
       active=true;
       try {
@@ -66,6 +66,7 @@ export function createSiteKeepaliveScheduler({listSites, report, run, resolve=re
         const known=new Set(sites.map(s=>s.id));
         for (const id of next.keys()) if (!known.has(id)) next.delete(id);
         for (const site of sites) {
+          if (siteIds!==null && !siteIds.includes(site.id)) continue;
           if (cleanup.has(site.id)) continue;
           const previous=next.get(site.id);
           const current=previous?.revision === site.revision ? previous : null;

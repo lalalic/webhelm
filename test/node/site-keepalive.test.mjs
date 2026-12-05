@@ -265,3 +265,21 @@ test('concurrent title refresh and registry removal never resurrect a removed si
   ]);
   assert.deepEqual(await listKeptSites(chrome),[]);
 });
+
+test('scoped diagnostic tick does not check unrelated registrations or reset their schedule',async()=>{
+ const other={id:'https://other.example',url:'https://other.example',enabled:true,revision:'two'};
+ const first={...site,revision:'one'};
+ const runs=[],reports=[];
+ const scheduler=createSiteKeepaliveScheduler({
+  listSites:async()=>[first,other],
+  resolve:s=>({platform:'fixture',action:'heartbeat',url:s.url,intervalMs:1800000}),
+  now:()=>1000,
+  report:async r=>reports.push(r.id),
+  run:async p=>{runs.push(p.site.id);return {status:'alive'};}
+ });
+ assert.equal((await scheduler.tick({siteIds:[other.id]})).id,other.id);
+ assert.equal((await scheduler.tick({siteIds:[first.id]})).id,first.id);
+ assert.deepEqual(await scheduler.tick(),{idle:true});
+ assert.deepEqual(runs,[other.id,first.id]);
+ assert.deepEqual(reports,runs);
+});

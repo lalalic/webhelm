@@ -9,6 +9,9 @@ actions:
         required: true
         max_chars: 100
   validate: actions/validate.mjs
+  paid-success:
+    path: actions/paid-success.mjs
+    credits: 1
   paid:
     path: actions/paid.mjs
     credits: 1
