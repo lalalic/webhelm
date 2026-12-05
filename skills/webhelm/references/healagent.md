@@ -7,8 +7,9 @@ it must exit nonzero rather than wait or bypass permissions.
 
 ## Browser operation guide
 
-Load the **webhelm Skill** (SKILL.md and this reference) from the installed
-Skill catalog. Use its WebHelm helpers for inspection, navigation,
+Use the **webhelm Skill** as your primary browser operation guide. Consult
+SKILL.md and this reference from the installed Skill catalog as needed.
+Use its WebHelm helpers for inspection, navigation,
 DOM interaction and WebMCP discovery on the supplied target Tab. Use
 `session snapshot`, `session tools`, and `session exec` with the supplied CLI.
 Do not use another browser automation tool or raw CDP. This borrowed-Session
@@ -97,8 +98,13 @@ wrapper, Markdown fences, progress or diagnostics. For the example above:
 ## Optional Codex adapter
 
 Use `scripts/healagent-codex.mjs` with Node and an installed Codex CLI.
-It loads the installed SKILL.md and this reference into the prompt, invokes
-`codex --ask-for-approval never exec`, and extracts the last JSON message.
+Its compact prompt references the installed SKILL.md, this reference, a
+private temporary handoff JSON file and an Action source snapshot (when
+available), rather than embedding their contents. The model reads files
+as needed. It invokes `codex --ask-for-approval never exec` and extracts
+the last JSON message. Runtime owns the private context directory and
+removes it when the provider exits or reaches its deadline. The adapter
+also cleans its own temporary files.
 The sandbox stays enabled according to the existing profile. Configure the
 provider's existing permissions for non-interactive Session commands;
 never bypass the sandbox or wait for approval. Real model recovery depends

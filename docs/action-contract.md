@@ -100,8 +100,8 @@ temporarily admits only token-authenticated exec calls for that Session,
 blocks tab lifecycle helpers, validates target continuity, runs the Action
 verifier, and validates the output schema before returning success. The
 agent process inherits scoped WebHelm CLI environment, including the
-absolute executable path in `WEBHELM_HEALAGENT_CLI`. Load the installed
-webhelm Skill and follow its browser helpers as the primary operation guide.
+absolute executable path in `WEBHELM_HEALAGENT_CLI`. Consult the installed
+webhelm Skill as needed and use its browser helpers as the primary operation guide.
 The borrowed-Session contract overrides ordinary setup/start/stop and
 other Action/human-handoff procedures. Treat the supplied Action source
 as read-only diagnostic context. Suggested permanent fixes must not change
@@ -120,8 +120,11 @@ webhelm platform run example read-title --session-id "$SESSION_ID" \
   --healagent "[\"$(command -v node)\",\"$HOME/.agents/skills/webhelm/scripts/healagent-codex.mjs\"]"
 ```
 
-This adapter loads the installed WebHelm Skill and HealAgent reference,
-uses `codex --ask-for-approval never exec`, and extracts its last JSON message. Set
+This adapter references the installed WebHelm Skill, HealAgent reference,
+private handoff JSON and Action source snapshot by absolute file path. The
+model reads those files as needed; their contents are not embedded in the
+prompt. It uses `codex --ask-for-approval never exec` and extracts its last
+JSON message. Set
 `WEBHELM_CODEX_BIN` or `WEBHELM_CODEX_PROFILE` in the provider's environment
 if needed; configure authorized non-interactive execution. Do not bypass
 sandbox or approval settings or wait for human approval.

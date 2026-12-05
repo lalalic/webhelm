@@ -2,6 +2,8 @@
 // independent process/Session ownership, without network or model calls.
 import {spawnSync} from 'node:child_process';
 import assert from 'node:assert/strict';
+import {statSync,writeFileSync} from 'node:fs';
+import {join} from 'node:path';
 let raw='';
 for await(const chunk of process.stdin)raw+=chunk;
 const handoff=JSON.parse(raw);
@@ -17,6 +19,9 @@ assert.equal(handoff.exception,'Fixture recovery needed');
 assert.equal(metadata.output.properties.status.const,'completed');
 assert.equal(metadata.context,'Use the original Tab; no navigation or extra Tabs.');
 assert.equal(process.env.WEBHELM_HEALAGENT_SESSION_ID,session_id);
+const contextDir=process.env.WEBHELM_HEALAGENT_CONTEXT_DIR;
+assert.equal(statSync(contextDir).mode & 0o777,0o700);
+writeFileSync(join(contextDir,'test-marker'),'provider-owned temporary file',{mode:0o600});
 const cli=process.argv[2];
 const call=(args,code)=>spawnSync(cli,args,{encoding:'utf8',input:code,timeout:15000});
 assert.notEqual(call(['session','stop',session_id]).status,0);

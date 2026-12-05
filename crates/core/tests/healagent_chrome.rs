@@ -203,6 +203,14 @@ async fn healagent_reuses_session_and_verifies_action() {
         call(&socket, json!({"op":"list"})).await["session_count"],
         0
     );
+    assert!(
+        std::fs::read_dir(&runtime).unwrap().all(|entry| !entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with("healagent-")),
+        "Provider context directories must be removed after both success and failure"
+    );
     println!(
         "HEALAGENT CHROME PASS: native CLI, original Session/Tab, forbidden operations, independent verifier/schema rejection, caller and auto cleanup"
     );
