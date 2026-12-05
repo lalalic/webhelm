@@ -393,3 +393,47 @@ A real Chrome test verifies these contracts and idle release.
 Production installation/upgrade, production supervisor integration,
 live authenticated Keep Alive, successful native Design Mode, popup
 adoption, full API parity and paid-credit settlement remain open.
+
+
+### R7: Neo Master extended live gate (2026-12-04)
+
+The 900b463 release candidate was tested by exclusively borrowing the
+existing signed-in Chrome 158 (PID 45286), with bundled Node 22.23.5 and
+an isolated queue/wallet. Production SQLite and Keep Alive registrations
+were not modified. The actual ChatGPT MVP1/2/3 passed, in test thread
+6b135663-5dc8-83e9-9130-f330baa25b35. FIFO queue receipts were SENT /
+send-clicked; cumulative attempts were 2 and 1. The first full wrapper
+failed its overly strict attempts==1 assertion and a Design companion
+activation precondition. Read-only queue-receipt IPC subsequently
+confirmed both terminal receipts. Attempts include CHECKING failures,
+not just send clicks. An additional conversation DOM readback matched
+zero messages with its selectors, so actual ACK/content deduplication
+was not established by that readback. No extra messages were sent.
+
+Local HTML relative-script execution and temporary Workspace
+create/resize/lease-protected-delete passed on the live Chrome.
+Free Heartbeat Actions all completed and charged zero: YouTube Studio
+alive, XHS login_required, TikTok login_required, X unknown, WeChat
+Channels unknown. These are direct Action probes, not a scheduled
+Keep Alive registry/report acceptance test. The isolated wallet balance
+was zero and all six usage records were zero-credit. No real purchase,
+credit settlement, or production-wallet mutation was attempted.
+
+The test-only Design companion diagnostic now creates and activates its
+own tab using Chrome's native tabs API through the sole browser CDP
+connection. It is available only on the borrowed-browser test socket,
+not on the regular daemon. It validates the dedicated thread, verifies
+active companion identity, checks native Split View and Agent execution,
+restores the companion, and closes only the test-created tab. The
+design-only retest (send opt-in disabled) passed with splitViewId
+899218143. Both borrow tests drained every lease and restored the
+production Node daemon without restarting the original Chrome.
+Final restored daemon PID 75480, healthy, queue empty.
+
+Local evidence directories: live-full-20261204-191003 and
+live-design-retest-20261204-191342 under webhelm-2-refactor. The combined
+full wrapper was not rerun after the harness assertion/focus corrections.
+Production supervisor integration/installation/auto-upgrade, popup
+adoption, full scheduled Keep Alive, paid settlement, and authenticated
+home98 MVP acceptance remain unverified. Do not treat this as permanent
+Rust production activation.

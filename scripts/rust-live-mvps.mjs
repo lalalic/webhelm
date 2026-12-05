@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdtemp, mkdir, cp, readFile, realpath} from 'node:fs/promises';
+import {mkdtemp, mkdir, cp, readFile, realpath, readdir} from 'node:fs/promises';
 import {homedir} from 'node:os';
 import {resolve,join} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
@@ -12,7 +12,13 @@ import {setTimeout as sleep} from 'node:timers/promises';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const {WEBHELM_MVP_ALLOW_SEND,WEBHELM_LIVE_NODE_ROOT,WEBHELM_LIVE_RUST_BIN,WEBHELM_LIVE_BUNDLED_NODE}=process.env;
-assert.equal(WEBHELM_MVP_ALLOW_SEND,'1','Four actual ChatGPT sends require explicit opt-in');
+const designOnly=process.argv.includes('--design-only');
+if(designOnly){
+ assert.equal(WEBHELM_MVP_ALLOW_SEND,'0','Design-only verification must disable sends');
+ const previous=JSON.parse(await readFile(process.env.WEBHELM_DESIGN_EVIDENCE,'utf8'));
+ assert.equal(previous.pass,true,'Design-only requires an existing successful test thread');
+ assert.match(previous.thread_url,/^https:\/\/chatgpt\.com\/c\/[a-zA-Z0-9-]+$/);
+}else assert.equal(WEBHELM_MVP_ALLOW_SEND,'1','Four actual ChatGPT sends require explicit opt-in');
 assert.ok(WEBHELM_LIVE_NODE_ROOT&&WEBHELM_LIVE_RUST_BIN&&WEBHELM_LIVE_BUNDLED_NODE,
  'Set WEBHELM_LIVE_NODE_ROOT, WEBHELM_LIVE_RUST_BIN, WEBHELM_LIVE_BUNDLED_NODE');
 const prod=await realpath(WEBHELM_LIVE_NODE_ROOT);
@@ -55,10 +61,20 @@ const afterProbe=await request({op:'list'},false);
 assert.ok(afterProbe.sessions.every(x=>process.argv.includes('--allow-wechat')&&x.workspace==='WeChat'),'Production Sessions changed during preflight');
 assert.equal((await request({op:'queue-list'},false)).items.length,0,'Production queue changed during preflight');
 assert.equal((await request({op:'ping'},false)).pid,p.pid,'Production daemon changed during preflight');
+const full=process.argv.includes('--full');
 const scratch=await mkdtemp(join('/tmp','wh-rust-live-'));
 const runtime=join(scratch,'runtime'),platforms=join(scratch,'platforms');
 await mkdir(platforms,{mode:0o700});
 await cp(join(homedir(),'.local/webhelm/platforms/chatgpt'),join(platforms,'chatgpt'),{recursive:true});
+if(full){
+ for(const entry of await readdir(join(homedir(),'.local/webhelm/platforms'),{withFileTypes:true})){
+  if(entry.isFile()&&entry.name.startsWith('_')&&entry.name.endsWith('.mjs'))
+   await cp(join(homedir(),'.local/webhelm/platforms',entry.name),join(platforms,entry.name));
+ }
+ for(const platform of ['youtube','xhs','x','tiktok','wechat-channels']){
+  await cp(join(homedir(),'.local/webhelm/platforms',platform),join(platforms,platform),{recursive:true});
+ }
+}
 const evidence=resolve(process.env.WEBHELM_MVP_EVIDENCE_DIR||join(scratch,'evidence'));
 await mkdir(evidence,{recursive:true});
 const env={...process.env,WEBHELM_RUST_ONLY:'1',WEBHELM_SOURCE_MODE:'1',
@@ -92,9 +108,20 @@ try{
  for(let i=0;i<80&&!ready&&!cancelled&&daemon.exitCode===null&&daemon.signalCode===null;i++)await sleep(250);
  assert.ok(ready&&!cancelled,'Rust daemon failed to borrow production Chrome');
  // Only this child receives the isolated test environment.
- test=spawn(node,[join(root,'scripts/chatgpt-three-mvps.mjs')],{cwd:root,env,stdio:'inherit'});
- const [code]=await once(test,'exit');test=null;
- assert.equal(code,0,'Real ChatGPT MVP gate failed');
+ if(designOnly){
+  test=spawn(node,[join(root,'scripts/rust-live-design-only.mjs')],{cwd:root,env,stdio:'inherit'});
+  const [code]=await once(test,'exit');test=null;
+  assert.equal(code,0,'Native Design Mode retest failed');
+ }else{
+  test=spawn(node,[join(root,'scripts/chatgpt-three-mvps.mjs')],{cwd:root,env,stdio:'inherit'});
+  const [code]=await once(test,'exit');test=null;
+  assert.equal(code,0,'Real ChatGPT MVP gate failed');
+  if(full){
+   test=spawn(node,[join(root,'scripts/rust-live-extra.mjs')],{cwd:root,env,stdio:'inherit'});
+   const [extraCode]=await once(test,'exit');test=null;
+   assert.equal(extraCode,0,'Additional real Chrome gate failed');
+  }
+ }
 }finally{
  try{
   if(daemon){

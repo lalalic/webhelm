@@ -4,6 +4,8 @@ use serde_json::json;
 #[path = "support/runtime.rs"]
 mod runtime;
 use runtime::Runtime;
+#[path = "support/live_design.rs"]
+mod live_design;
 #[path = "support/live_test.rs"]
 mod live_test;
 #[path = "support/supervisor.rs"]
@@ -319,8 +321,14 @@ async fn run(config: Config) -> Result<(), String> {
                 Ok(stream)=>{
                     let registry=registry.clone();
                     let service=service.clone();
+                    let browser=browser.clone();
+                    let borrowed=config.live.is_some();
                     handlers.spawn(async move{
-                        let _=serve_connection(stream,move |req|async move{services::handle(&service,&registry,req).await}).await;
+                        let _=serve_connection(stream,move |req|async move{
+                            if borrowed && req["op"]=="live-test-design-probe"{
+                                live_design::probe(&browser,&registry,req).await
+                            }else{services::handle(&service,&registry,req).await}
+                        }).await;
                     });
                 },
                 Err(error)=>break Err(error.to_string())
