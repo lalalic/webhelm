@@ -151,8 +151,17 @@ export function activateRuntime(stagedPath,{home=os.homedir()}={}) {
   if(fs.existsSync(current)&&fs.realpathSync(current)===fs.realpathSync(stagedPath))return {path:current,updated:false};
   fs.mkdirSync(path.dirname(current),{recursive:true,mode:0o700});
   const temp=`${current}.${process.pid}.${Date.now()}.tmp`;
-  fs.symlinkSync(stagedPath,temp,'dir');
-  try{fs.renameSync(temp,current);}finally{if(fs.existsSync(temp))fs.unlinkSync(temp);}
+  fs.symlinkSync(stagedPath,temp,process.platform==='win32'?'junction':'dir');
+  if(process.platform==='win32'){
+    const backup=current+'.previous-'+process.pid+'-'+Date.now();
+    let moved=false;
+    try{
+      if(fs.existsSync(current)){fs.renameSync(current,backup);moved=true;}
+      fs.renameSync(temp,current);
+    }catch(e){if(moved&&!fs.existsSync(current))fs.renameSync(backup,current);throw e;}
+    finally{if(fs.existsSync(temp))fs.rmdirSync(temp);}
+    if(moved)fs.rmdirSync(backup);
+  }else try{fs.renameSync(temp,current);}finally{if(fs.existsSync(temp))fs.unlinkSync(temp);}
   return {path:current,updated:true};
 }
 

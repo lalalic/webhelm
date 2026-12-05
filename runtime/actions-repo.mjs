@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {ensurePrivateWindowsDir} from './windows-security.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -35,6 +36,7 @@ export async function ensureActions(){
       verifyCheckout();
       return {actions_home:ACTIONS_DIR,platform_dir:path.join(ACTIONS_DIR,'platforms'),revision:await git('-C',ACTIONS_DIR,'rev-parse','--short','HEAD')};
     }
+    if(process.platform==='win32')ensurePrivateWindowsDir(ACTIONS_DIR);
     fs.mkdirSync(path.join(ACTIONS_DIR,'platforms'),{recursive:true});
     return {actions_home:ACTIONS_DIR,platform_dir:path.join(ACTIONS_DIR,'platforms'),revision:'local-registry'};
 

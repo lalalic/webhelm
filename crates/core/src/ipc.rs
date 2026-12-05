@@ -1,100 +1,109 @@
-//! Legacy daemon IPC framing, intentionally separate from Worker Protocol v1.
-//! No default production socket path and no automatic stale-lock removal.
+//! Bounded newline JSON IPC, with platform-specific local endpoints.
 use serde_json::{Value, json};
-use std::{
-    fs::{self, File, OpenOptions},
-    io::{self, Write},
-    os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use std::{io, time::Duration};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-    net::{UnixListener, UnixStream},
+    io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader},
     time::timeout,
 };
-
 const LIMIT: u64 = 8_000_000;
-struct OwnedPath {
-    path: PathBuf,
-    dev: u64,
-    ino: u64,
-}
-impl OwnedPath {
-    fn capture(path: &Path) -> io::Result<Self> {
-        let m = fs::symlink_metadata(path)?;
-        Ok(Self {
-            path: path.to_owned(),
-            dev: m.dev(),
-            ino: m.ino(),
-        })
+#[cfg(unix)]
+mod unix {
+    use std::{
+        fs::{self, File, OpenOptions},
+        io::{self, Write},
+        os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
+        path::{Path, PathBuf},
+    };
+    use tokio::net::{UnixListener, UnixStream};
+
+    struct OwnedPath {
+        path: PathBuf,
+        dev: u64,
+        ino: u64,
     }
-}
-impl Drop for OwnedPath {
-    fn drop(&mut self) {
-        if let Ok(m) = fs::symlink_metadata(&self.path)
-            && m.dev() == self.dev
-            && m.ino() == self.ino
-        {
-            let _ = fs::remove_file(&self.path);
+    impl OwnedPath {
+        fn capture(path: &Path) -> io::Result<Self> {
+            let m = fs::symlink_metadata(path)?;
+            Ok(Self {
+                path: path.to_owned(),
+                dev: m.dev(),
+                ino: m.ino(),
+            })
+        }
+    }
+    impl Drop for OwnedPath {
+        fn drop(&mut self) {
+            if let Ok(m) = fs::symlink_metadata(&self.path)
+                && m.dev() == self.dev
+                && m.ino() == self.ino
+            {
+                let _ = fs::remove_file(&self.path);
+            }
+        }
+    }
+
+    pub struct IpcEndpoint {
+        listener: UnixListener,
+        _socket: OwnedPath,
+        _lock: OwnedPath,
+        _lock_file: File,
+    }
+    impl IpcEndpoint {
+        pub fn bind(path: &Path, lock: &Path) -> io::Result<Self> {
+            let parent = path
+                .parent()
+                .ok_or_else(|| io::Error::other("Socket requires a parent"))?;
+            let m = fs::symlink_metadata(parent)?;
+            if !m.is_dir()
+                || m.mode() & 0o077 != 0
+                || m.uid() != unsafe { libc::geteuid() }
+                || lock.parent() != Some(parent)
+                || path == lock
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "IPC requires a private owned runtime directory",
+                ));
+            }
+            // Do not replace a running daemon, stale lock, or foreign socket.
+            let mut file = OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .mode(0o600)
+                .open(lock)?;
+            let owned_lock = OwnedPath::capture(lock)?;
+            writeln!(file, "{}", std::process::id())?;
+            let listener = UnixListener::bind(path)?;
+            let owned_socket = OwnedPath::capture(path)?;
+            fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+            Ok(Self {
+                listener,
+                _socket: owned_socket,
+                _lock: owned_lock,
+                _lock_file: file,
+            })
+        }
+        pub async fn accept(&self) -> io::Result<UnixStream> {
+            Ok(self.listener.accept().await?.0)
         }
     }
 }
-
-pub struct IpcEndpoint {
-    listener: UnixListener,
-    _socket: OwnedPath,
-    _lock: OwnedPath,
-    _lock_file: File,
-}
-impl IpcEndpoint {
-    pub fn bind(path: &Path, lock: &Path) -> io::Result<Self> {
-        let parent = path
-            .parent()
-            .ok_or_else(|| io::Error::other("Socket requires a parent"))?;
-        let m = fs::symlink_metadata(parent)?;
-        if !m.is_dir()
-            || m.mode() & 0o077 != 0
-            || m.uid() != unsafe { libc::geteuid() }
-            || lock.parent() != Some(parent)
-            || path == lock
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "IPC requires a private owned runtime directory",
-            ));
-        }
-        // Do not replace a running daemon, stale lock, or foreign socket.
-        let mut file = OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .mode(0o600)
-            .open(lock)?;
-        let owned_lock = OwnedPath::capture(lock)?;
-        writeln!(file, "{}", std::process::id())?;
-        let listener = UnixListener::bind(path)?;
-        let owned_socket = OwnedPath::capture(path)?;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
-        Ok(Self {
-            listener,
-            _socket: owned_socket,
-            _lock: owned_lock,
-            _lock_file: file,
-        })
-    }
-    pub async fn accept(&self) -> io::Result<UnixStream> {
-        Ok(self.listener.accept().await?.0)
-    }
-}
-
+#[cfg(unix)]
+pub use unix::IpcEndpoint;
+#[cfg(windows)]
+#[path = "ipc_windows.rs"]
+mod windows;
+#[cfg(windows)]
+pub use windows::IpcEndpoint;
 /// One newline-delimited JSON request, one response. Once a handler starts
 /// it is not cancelled merely because the client disconnects.
-pub async fn serve_connection<F, Fut>(stream: UnixStream, handler: F) -> io::Result<()>
+pub async fn serve_connection<S, F, Fut>(stream: S, handler: F) -> io::Result<()>
 where
+    S: AsyncRead + AsyncWrite + Unpin,
     F: FnOnce(Value) -> Fut,
     Fut: std::future::Future<Output = Result<Value, String>>,
 {
-    let (read, mut write) = stream.into_split();
+    let (read, mut write) = tokio::io::split(stream);
     let mut read = BufReader::new(read).take(LIMIT + 1);
     let mut data = Vec::new();
     let n = timeout(Duration::from_secs(10), read.read_until(b'\n', &mut data))

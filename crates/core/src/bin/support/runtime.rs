@@ -3,53 +3,87 @@
 //! An abrupt exit deliberately leaves no resume token.
 use serde_json::{Value, json};
 use std::{
-    fs::{self, DirBuilder, File, OpenOptions},
+    fs::{self, File, OpenOptions},
     io::Write,
-    os::fd::AsRawFd,
-    os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
 };
 
+#[cfg(unix)]
+use std::{
+    os::fd::AsRawFd,
+    os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt},
+};
+#[cfg(unix)]
+fn private_meta(m: &fs::Metadata) -> bool {
+    m.uid() == unsafe { libc::geteuid() } && m.mode() & 0o077 == 0
+}
+fn parent_pid() -> Result<u32, String> {
+    #[cfg(unix)]
+    {
+        Ok(unsafe { libc::getppid() } as u32)
+    }
+    #[cfg(windows)]
+    {
+        webhelm_core::windows::parent_pid().map_err(|e| e.to_string())
+    }
+}
 const MARKER: &str = "clean-shutdown.json";
 const CRASH: &str = "crash-recovery.json";
 const RUNNING: &str = "running-generation.json";
 pub(super) fn read_receipt(path: &Path) -> Result<Value, String> {
     let m = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
-    if !m.is_file()
-        || m.uid() != unsafe { libc::geteuid() }
-        || m.mode() & 0o077 != 0
-        || m.len() > 16384
-    {
+    #[cfg(windows)]
+    webhelm_core::windows::private_path(path, false).map_err(|e| e.to_string())?;
+    if !m.is_file() || m.len() > 16384 {
         return Err("Invalid runtime receipt".into());
+    }
+    #[cfg(unix)]
+    if !private_meta(&m) {
+        return Err("Invalid runtime receipt permissions".into());
     }
     serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
 pub(super) fn write_receipt(path: &Path, value: &Value) -> Result<(), String> {
-    let mut f = OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .mode(0o600)
-        .open(path)
-        .map_err(|e| e.to_string())?;
+    let mut options = OpenOptions::new();
+    options.create_new(true).write(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let mut f = options.open(path).map_err(|e| e.to_string())?;
     writeln!(f, "{value}").map_err(|e| e.to_string())?;
     f.sync_all().map_err(|e| e.to_string())
 }
 
 pub fn private_dir(path: &Path) -> Result<(), String> {
-    let m = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
-    if !m.is_dir() || m.uid() != unsafe { libc::geteuid() } || m.mode() & 0o077 != 0 {
-        return Err(format!(
-            "Expected private owned directory: {}",
-            path.display()
-        ));
+    #[cfg(unix)]
+    {
+        let m = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+        if !m.is_dir() || !private_meta(&m) {
+            return Err(format!(
+                "Expected private owned directory: {}",
+                path.display()
+            ));
+        }
+        Ok(())
     }
-    Ok(())
+    #[cfg(windows)]
+    {
+        webhelm_core::windows::private_path(path, true)
+            .map_err(|e| format!("Expected private Windows directory {}: {e}", path.display()))
+    }
 }
 pub fn create_private(path: &Path) -> Result<(), String> {
-    DirBuilder::new()
-        .mode(0o700)
-        .create(path)
-        .map_err(|e| e.to_string())
+    #[cfg(unix)]
+    {
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(path)
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(windows)]
+    {
+        fs::create_dir(path).map_err(|e| e.to_string())?;
+        private_dir(path)
+    }
 }
 
 pub(super) fn lifetime_lock(dir: &Path) -> Result<File, String> {
@@ -61,25 +95,35 @@ pub fn supervisor_lock(dir: &Path) -> Result<File, String> {
 }
 fn owned_lock(dir: &Path, name: &str) -> Result<File, String> {
     // Keep one stable inode across clean restarts. Never unlink this file.
-    let file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
+    let path = dir.join(name);
+    let mut options = OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    options
         .mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(dir.join(name))
-        .map_err(|e| e.to_string())?;
-    let m = file.metadata().map_err(|e| e.to_string())?;
-    if !m.is_file()
-        || m.uid() != unsafe { libc::geteuid() }
-        || m.mode() & 0o077 != 0
-        || m.nlink() != 1
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
+    #[cfg(windows)]
     {
-        return Err("Invalid runtime ownership lock".into());
+        if path.exists() {
+            webhelm_core::windows::private_path(&path, false).map_err(|e| e.to_string())?;
+        }
     }
-    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-        return Err("Runtime is owned by another daemon".into());
+    let file = options.open(&path).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        let m = file.metadata().map_err(|e| e.to_string())?;
+        if !m.is_file() || !private_meta(&m) || m.nlink() != 1 {
+            return Err("Invalid runtime ownership lock".into());
+        }
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+            return Err("Runtime is owned by another daemon".into());
+        }
+    }
+    #[cfg(windows)]
+    {
+        webhelm_core::windows::private_path(&path, false).map_err(|e| e.to_string())?;
+        file.try_lock()
+            .map_err(|e| format!("Runtime is owned by another daemon: {e}"))?;
     }
     Ok(file)
 }
@@ -114,7 +158,7 @@ impl Runtime {
             if v["schema"] != 1
                 || v["mode"] != "managed"
                 || v["recovered"] != true
-                || v["supervisor_pid"] != unsafe { libc::getppid() }
+                || v["supervisor_pid"] != parent_pid()?
                 || v["platforms"] != json!(platforms)
                 || v["chrome"] != *chrome
             {
@@ -270,6 +314,7 @@ impl Runtime {
             &json!({"schema":1,"clean":true,"generation":self.generation,"platforms":self.platforms}),
         )
     }
+    #[cfg(unix)]
     fn crash_record(dir: &Path, pid: u32) -> Result<Value, String> {
         private_dir(dir)?;
         let v = read_receipt(&dir.join(RUNNING))?;
@@ -278,6 +323,7 @@ impl Runtime {
         }
         Ok(v)
     }
+    #[cfg(unix)]
     pub fn crash_profile(dir: &Path, pid: u32) -> Result<PathBuf, String> {
         let v = Self::crash_record(dir, pid)?;
         let g = v["profile_generation"]
@@ -292,6 +338,7 @@ impl Runtime {
     }
     // Only the supervisor calls this after killing its own child group
     // and proving no matching profile process remains.
+    #[cfg(unix)]
     pub fn managed_crash(dir: &Path, pid: u32) -> Result<Value, String> {
         let v = Self::crash_record(dir, pid)?;
         if v["mode"] != "managed" || v["supervisor_pid"] != std::process::id() {
@@ -299,9 +346,11 @@ impl Runtime {
         }
         Ok(v["chrome"].clone())
     }
+    #[cfg(unix)]
     pub fn record_recovered(dir: &Path, pid: u32) -> Result<(), String> {
         Self::record_recovered_mode(dir, pid, false)
     }
+    #[cfg(unix)]
     pub fn record_recovered_mode(dir: &Path, pid: u32, managed: bool) -> Result<(), String> {
         private_dir(dir)?;
         let _owner = lifetime_lock(dir)?;

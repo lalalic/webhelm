@@ -3,10 +3,11 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
+import {ensurePrivateWindowsDir,verifyPrivateWindowsPath} from './windows-security.mjs';
 import {createReadStream} from 'node:fs';
 
 const manifestName='release-integrity.json';
-const required=['bin/webhelm-rust-dev','bin/webhelm','bin/webhelm-dev-daemon',
+const required=[
  'bin/webhelm.mjs','package.json','bundle-manifest.json','runtime/service-worker/bridge.mjs',
  'runtime/action-worker/session-process.mjs','runtime/extension/manifest.json','node_modules/yaml/package.json'];
 const hash=value=>createHash('sha256').update(value).digest('hex');
@@ -21,7 +22,7 @@ async function inventory(root,relative=''){
   if(rel===manifestName)continue;
   const file=path.join(root,rel),st=await fs.lstat(file);
   if(st.isDirectory())out.push(...await inventory(root,rel));
-  else if(st.isFile())out.push({path:rel,bytes:st.size,executable:Boolean(st.mode&0o111),sha256:await fileHash(file)});
+  else if(st.isFile())out.push({path:rel,bytes:st.size,executable:process.platform==='win32'?rel.toLowerCase().endsWith('.exe'):Boolean(st.mode&0o111),sha256:await fileHash(file)});
   else throw Error('Unsupported release entry (symlinks forbidden): '+rel);
  }
  return out;
@@ -39,10 +40,13 @@ async function metadata(root){
 }
 function checkInventory(meta,files){
  const legacy=meta.node_mode!=='device';
- if(!legacy&&files.some(f=>f.path==='bin/node'||f.path==='NODE-LICENSE'))throw Error('Device Node release must not bundle Node');
- for(const rel of [...required,...(legacy?['bin/node']:['bin/webhelm-cli'])])if(!files.some(f=>f.path===rel))throw Error('Incomplete release: '+rel);
- for(const rel of ['bin/webhelm-rust-dev','bin/webhelm','bin/webhelm-dev-daemon',...(legacy?['bin/node']:['bin/webhelm-cli'])])
-  if(!files.find(f=>f.path===rel)?.executable)throw Error('Missing executable: '+rel);
+ const win=meta.platform==='win32';
+ if(win&&legacy)throw Error('Windows requires device Node');
+ if(!legacy&&files.some(f=>['bin/node','bin/node.exe','NODE-LICENSE'].includes(f.path)))throw Error('Device Node release must not bundle Node');
+ const executables=win?['bin/webhelm-rust-dev.exe','bin/webhelm-cli.exe']:['bin/webhelm-rust-dev','bin/webhelm','bin/webhelm-dev-daemon',...(legacy?['bin/node']:['bin/webhelm-cli'])];
+ for(const rel of [...required,...executables])if(!files.some(f=>f.path===rel))throw Error('Incomplete release: '+rel);
+ for(const rel of executables)if(!files.find(f=>f.path===rel)?.executable)throw Error('Missing executable: '+rel);
+
 }
 export async function sealRelease(root){
  root=await fs.realpath(root);
@@ -73,11 +77,13 @@ export async function verifyRelease(root,expected){
 }
 async function privateDir(dir){
  const st=await fs.lstat(dir);
+ if(process.platform==='win32'){verifyPrivateWindowsPath(dir,true);return;}
  if(!st.isDirectory()||st.isSymbolicLink()||st.uid!==process.getuid()||(st.mode&0o077)!==0)throw Error('Expected private owned release store: '+dir);
 }
 export async function stageRelease(source,expected,store){
  const receipt=await verifyRelease(source,expected);
- await fs.mkdir(store,{recursive:true,mode:0o700});
+ if(process.platform==='win32'){ensurePrivateWindowsDir(path.dirname(store));ensurePrivateWindowsDir(store);}
+ else await fs.mkdir(store,{recursive:true,mode:0o700});
  await privateDir(store);
  store=await fs.realpath(store);
  const dest=path.join(store,receipt.version+'-'+receipt.arch+'-'+expected.slice(0,24));

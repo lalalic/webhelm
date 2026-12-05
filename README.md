@@ -29,6 +29,9 @@ cd webhelm
 sh skills/webhelm/scripts/install.sh
 ```
 
+On Windows, use `powershell -NoProfile -File skills/webhelm/scripts/install.ps1`.
+The Windows installer requires a matching native release asset.
+
 Prerequisites: device Node.js with working `node:sqlite`, Chrome, Git and tar.
 There is no fixed Node version requirement or bundled Node executable.
 Setup downloads and verifies the native Core for the device architecture

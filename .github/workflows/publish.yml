@@ -22,6 +22,7 @@ jobs:
           - {runner: macos-15-intel, platform: darwin, arch: x64}
           - {runner: ubuntu-24.04, platform: linux, arch: x64}
           - {runner: ubuntu-24.04-arm, platform: linux, arch: arm64}
+          - {runner: windows-latest, platform: win32, arch: x64}
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -31,9 +32,12 @@ jobs:
           package-manager-cache: false
       - uses: dtolnay/rust-toolchain@stable
       - run: npm ci --no-audit --no-fund
-      - run: npm test
-      - run: cargo test --locked --workspace
+      - if: runner.os != 'Windows'
+        run: npm test
+      - if: runner.os != 'Windows'
+        run: cargo test --locked --workspace
       - name: Build verified native bundle
+        if: runner.os != 'Windows'
         shell: bash
         env:
           MACOSX_DEPLOYMENT_TARGET: '11.0'
@@ -58,6 +62,27 @@ jobs:
             archive_sha256:sha('dist/'+name),manifest_sha256:sha(root+'/release-integrity.json')};
           fs.writeFileSync('dist/'+manifest.platform+'-'+manifest.arch+'.json',JSON.stringify(asset));
           JS
+      - name: Build and test Windows native bundle
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version=(node -p "require('./package.json').version").Trim()
+          if ($env:GITHUB_REF -ne "refs/tags/v$version") { throw 'Release tag mismatch' }
+          node scripts/sync-extension-version.mjs --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./scripts/build-windows-bundle.ps1 -Output "$env:RUNNER_TEMP/wh-release/bundle"
+          node scripts/test-windows-native.mjs "$env:RUNNER_TEMP/wh-release/bundle"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          $name="webhelm-$version-win32-x64.tar.gz"
+          tar.exe -czf "dist/$name" -C "$env:RUNNER_TEMP/wh-release" bundle
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $asset=@{
+            platform='win32';arch='x64';url="https://github.com/lalalic/webhelm/releases/download/v$version/$name";
+            archive_sha256=(Get-FileHash "dist/$name" -Algorithm SHA256).Hash.ToLower();
+            manifest_sha256=(Get-FileHash "$env:RUNNER_TEMP/wh-release/bundle/release-integrity.json" -Algorithm SHA256).Hash.ToLower()
+          } | ConvertTo-Json -Compress
+          [IO.File]::WriteAllText((Join-Path $PWD 'dist/win32-x64.json'),$asset,[Text.UTF8Encoding]::new($false))
       - uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.platform }}-${{ matrix.arch }}
@@ -94,7 +119,7 @@ jobs:
           import fs from 'node:fs';
           const version=JSON.parse(fs.readFileSync('package.json')).version;
           const assets=fs.readdirSync('dist').filter(f=>f.endsWith('.json')).map(f=>JSON.parse(fs.readFileSync('dist/'+f)));
-          if(assets.length!==4)throw Error('Incomplete native release');
+          if(assets.length!==5)throw Error('Incomplete native release');
           fs.writeFileSync('runtime/release-index.json',JSON.stringify({schema:1,version,node_mode:'device',assets},null,2)+'\n');
           JS
           npm ci --no-audit --no-fund

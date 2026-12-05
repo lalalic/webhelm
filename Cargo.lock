@@ -453,12 +453,14 @@ version = "3.0.0"
 dependencies = [
  "base64",
  "futures-util",
+ "getrandom",
  "libc",
  "serde_json",
  "sha2",
  "tokio",
  "tokio-tungstenite",
  "webhelm-protocol",
+ "windows-sys",
 ]
 
 [[package]]

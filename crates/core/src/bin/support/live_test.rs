@@ -1,6 +1,8 @@
 //! Explicit, temporary exclusive borrow of an already-running local Chrome.
 //! Production IPC is fenced; test Sessions and SQLite remain isolated.
-use std::{path::PathBuf, process::Command, sync::Arc, time::Duration};
+#[cfg(unix)]
+use std::process::Command;
+use std::{path::PathBuf, sync::Arc, time::Duration};
 use tokio::{sync::watch, time::interval};
 use webhelm_core::{ipc::IpcEndpoint, session::registry::SessionRegistry};
 
@@ -16,38 +18,46 @@ impl LiveTest {
             return Err("Invalid borrowed Chrome identity".into());
         }
         super::runtime::private_dir(&self.owner_dir)?;
-        let ps = Command::new("ps")
-            .args(["-p", &self.pid.to_string(), "-o", "command="])
-            .output()
-            .map_err(|e| e.to_string())?;
-        let command = String::from_utf8(ps.stdout).map_err(|e| e.to_string())?;
-        if !ps.status.success()
-            || !command.contains(&format!("--user-data-dir={}", self.profile.display()))
-            || !command.contains(&format!("--remote-debugging-port={}", self.port))
-            || !command.to_ascii_lowercase().contains("chrome")
+        #[cfg(windows)]
         {
-            return Err("Borrowed Chrome PID/profile/port mismatch".into());
+            return webhelm_core::windows::verify_chrome(self.pid, self.port, &self.profile)
+                .map_err(|e| e.to_string());
         }
-        let lsof = if cfg!(target_os = "macos") {
-            "/usr/sbin/lsof"
-        } else {
-            "lsof"
-        };
-        let output = Command::new(lsof)
-            .args([
-                "-nP",
-                "-a",
-                "-p",
-                &self.pid.to_string(),
-                &format!("-iTCP:{}", self.port),
-                "-sTCP:LISTEN",
-            ])
-            .output()
-            .map_err(|e| format!("Cannot inspect Chrome listening port using {lsof}: {e}"))?;
-        if !output.status.success() {
-            return Err("Borrowed Chrome PID is not listening on expected port".into());
+        #[cfg(unix)]
+        {
+            let ps = Command::new("ps")
+                .args(["-p", &self.pid.to_string(), "-o", "command="])
+                .output()
+                .map_err(|e| e.to_string())?;
+            let command = String::from_utf8(ps.stdout).map_err(|e| e.to_string())?;
+            if !ps.status.success()
+                || !command.contains(&format!("--user-data-dir={}", self.profile.display()))
+                || !command.contains(&format!("--remote-debugging-port={}", self.port))
+                || !command.to_ascii_lowercase().contains("chrome")
+            {
+                return Err("Borrowed Chrome PID/profile/port mismatch".into());
+            }
+            let lsof = if cfg!(target_os = "macos") {
+                "/usr/sbin/lsof"
+            } else {
+                "lsof"
+            };
+            let output = Command::new(lsof)
+                .args([
+                    "-nP",
+                    "-a",
+                    "-p",
+                    &self.pid.to_string(),
+                    &format!("-iTCP:{}", self.port),
+                    "-sTCP:LISTEN",
+                ])
+                .output()
+                .map_err(|e| format!("Cannot inspect Chrome listening port using {lsof}: {e}"))?;
+            if !output.status.success() {
+                return Err("Borrowed Chrome PID is not listening on expected port".into());
+            }
+            Ok(())
         }
-        Ok(())
     }
     pub fn fence(&self) -> Result<IpcEndpoint, String> {
         self.verify()?;

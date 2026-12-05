@@ -19,9 +19,10 @@ pub(super) fn config() -> Result<Config, String> {
     {
         let supervisor_pid = super::supervisor::managed_parent()?;
         let recover = mode.as_deref() == Some(std::ffi::OsStr::new("--managed-recover"));
-        let repo = PathBuf::from(args.next().ok_or("Managed release root required")?)
-            .canonicalize()
-            .map_err(|e| e.to_string())?;
+        let repo = super::platform::canonical(&PathBuf::from(
+            args.next().ok_or("Managed release root required")?,
+        ))
+        .map_err(|e| e.to_string())?;
         if args.next().is_some() {
             return Err("Unexpected managed arguments".into());
         }
@@ -32,7 +33,7 @@ pub(super) fn config() -> Result<Config, String> {
         if !node.is_absolute() {
             return Err("Managed Node must be an absolute path".into());
         }
-        let node = node.canonicalize().map_err(|e| e.to_string())?;
+        let node = super::platform::canonical(&node).map_err(|e| e.to_string())?;
         let (managed, runtime, browser) = super::managed::Managed::prepare(&repo, &node, recover)?;
         let platforms = runtime.platforms.clone();
         return Ok(Config {
@@ -96,29 +97,21 @@ pub(super) fn config() -> Result<Config, String> {
     if !runtime.is_absolute() {
         return Err("Runtime must be an absolute directory".into());
     }
-    let parent = runtime
-        .parent()
-        .ok_or("Missing runtime parent")?
-        .canonicalize()
+    let parent = super::platform::canonical(runtime.parent().ok_or("Missing runtime parent")?)
         .map_err(|e| e.to_string())?;
     let name = runtime.file_name().ok_or("Invalid runtime name")?;
     let runtime = parent.join(name);
-    if let Some(home) = std::env::var_os("HOME") {
-        let home = PathBuf::from(home);
+    if let Ok(home) = super::platform::home() {
         for p in [home.join(".local/webhelm"), home.join(".config/webhelm")] {
-            let p = p.canonicalize().unwrap_or(p);
+            let p = super::platform::canonical(&p).unwrap_or(p);
             if runtime.starts_with(p) {
                 return Err("Production WebHelm directories are forbidden".into());
             }
         }
     }
-    let repo = take("--repo-root")?
-        .canonicalize()
-        .map_err(|e| e.to_string())?;
+    let repo = super::platform::canonical(&take("--repo-root")?).map_err(|e| e.to_string())?;
     let node = take("--node")?;
-    let chrome = take("--chrome")?
-        .canonicalize()
-        .map_err(|e| e.to_string())?;
+    let chrome = super::platform::canonical(&take("--chrome")?).map_err(|e| e.to_string())?;
     if !repo
         .join("runtime/action-worker/session-process.mjs")
         .is_file()
@@ -166,7 +159,7 @@ pub(super) fn config() -> Result<Config, String> {
     }
     let explicit = values.remove("--platforms-root");
     let platforms = if let Some(p) = explicit {
-        let p = p.canonicalize().map_err(|e| e.to_string())?;
+        let p = super::platform::canonical(&p).map_err(|e| e.to_string())?;
         if !p.is_dir() {
             return Err("Platform root must be a directory".into());
         }
@@ -174,6 +167,10 @@ pub(super) fn config() -> Result<Config, String> {
     } else {
         runtime.join("platforms")
     };
+    #[cfg(windows)]
+    if recover || live.is_some() {
+        return Err("Windows live borrowing and crash resume are not supported".into());
+    }
     let runtime = Runtime::prepare_mode(runtime, platforms.clone(), resume, recover)?;
     Ok(Config {
         platforms,

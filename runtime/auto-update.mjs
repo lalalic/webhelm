@@ -4,6 +4,7 @@ import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {request} from './core/ipc/client.mjs';
 import {selection,candidate,switchEngine} from './engine-selection.mjs';
+import {installWindowsControl} from './windows-control.mjs';
 import {releaseNode} from './device-node.mjs';
 import {fetchRelease,githubReleaseIndex} from './release-fetch.mjs';
 import {activateRuntime,currentRuntimePath,installLoginGuard,installRuntimeUpdate,migrateLegacyRuntimeCli} from './login-guard.mjs';
@@ -56,6 +57,7 @@ export function installControlPlane(choice,{home=os.homedir(),apply=true}={}){
  activateRuntime(choice.release,{home});
  const cliPath=path.join(currentRuntimePath(home),'bin/webhelm.mjs');
  const nodePath=releaseNode(choice.release,{home});
+ if(process.platform==='win32')return installWindowsControl({home,cliPath:path.join(currentRuntimePath(home),'bin/webhelm-cli.exe'),nodePath,apply});
  return {global_cli:migrateLegacyRuntimeCli({home,nodePath}),
    login_guard:fs.existsSync(path.join(choice.release,'bin/webhelm-cli'))?installLoginGuard({home,cliPath:path.join(currentRuntimePath(home),'bin/webhelm-cli'),deviceNodePath:nodePath,apply}):installLoginGuard({home,cliPath,nodePath,apply}),
    auto_update:installRuntimeUpdate({home,cliPath,nodePath,apply})};
@@ -65,6 +67,7 @@ export async function upgradeRuntime({home=os.homedir(),latest=null,index=null,d
  requestFn=request,apply=true,force=false}={}){
  if(force)throw Error('3.x upgrade never force-stops active work');
  if(process.env.WEBHELM_SOURCE_MODE==='1')return {status:'source_checkout',upgraded:false};
+ if(process.platform==='win32')return {status:'deferred',upgraded:false,reason:'windows_cross_version_rollback_not_verified'};
  const selected=selection();
  if(selected.engine!=='rust')return {status:'deferred',upgraded:false,reason:'explicit_rust_migration_required'};
  const official=latest?null:await githubReleaseIndex();

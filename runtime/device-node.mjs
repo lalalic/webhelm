@@ -10,7 +10,7 @@ if(vm.runInNewContext('6*7')!==42)throw Error('Node VM unavailable');
 process.stdout.write(JSON.stringify({platform:process.platform,arch:process.arch}));`;
 export function deviceNode({home=os.homedir(),preferred=process.execPath,env=process.env}={}){
  const managed=path.join(home,'.local/share/webhelm')+path.sep;
- const locations=[...(env.PATH||'').split(path.delimiter).filter(p=>path.isAbsolute(p)).map(p=>path.join(p,'node')),'/opt/homebrew/bin/node','/usr/local/bin/node','/usr/bin/node',preferred];
+ const locations=[...(env.PATH||'').split(path.delimiter).filter(p=>path.isAbsolute(p)).map(p=>path.join(p,process.platform==='win32'?'node.exe':'node')),'/opt/homebrew/bin/node','/usr/local/bin/node','/usr/bin/node',preferred];
  // Preserve a stable package-manager symlink when it resolves to the
  // chosen Node. Revalidate it on each launch rather than pinning Cellar.
  let preferredReal;try{preferredReal=fs.realpathSync(preferred);}catch{}
@@ -22,7 +22,7 @@ export function deviceNode({home=os.homedir(),preferred=process.execPath,env=pro
   try{
    if(!path.isAbsolute(entry))continue;
    const node=fs.realpathSync(entry);
-   if(node.startsWith(managed)||!fs.statSync(node).isFile())continue;
+   if((process.platform==='win32'?node.toLowerCase().startsWith(managed.toLowerCase()):node.startsWith(managed))||!fs.statSync(node).isFile())continue;
    const result=JSON.parse(execFileSync(node,['--input-type=module','-e',probe],{encoding:'utf8',timeout:5000,stdio:['ignore','pipe','ignore']}));
    if(result.platform===process.platform&&result.arch===process.arch)return entry;
   }catch{}

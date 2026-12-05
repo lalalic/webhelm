@@ -20,15 +20,36 @@ fn bin_dir() -> Result<PathBuf, String> {
 // adapters until their filesystem transactions are migrated separately.
 fn adapter(args: &[String], capture: bool) -> Result<(i32, String), String> {
     let bin = bin_dir()?;
-    let node = env::var_os("WEBHELM_DEVICE_NODE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            if bin.join("node").is_file() {
-                bin.join("node")
-            } else {
-                PathBuf::from("node")
+    let device = env::var_os("WEBHELM_DEVICE_NODE").map(PathBuf::from);
+    #[cfg(windows)]
+    let device = if device.is_some() {
+        device
+    } else {
+        let receipt = ipc::config()?.join("device-node.json");
+        if receipt.exists() {
+            webhelm_core::windows::private_path(&receipt, false).map_err(|e| e.to_string())?;
+            let v: Value =
+                serde_json::from_slice(&std::fs::read(&receipt).map_err(|e| e.to_string())?)
+                    .map_err(|e| e.to_string())?;
+            if v["schema"] != 1 {
+                return Err("Invalid Windows device Node receipt".into());
             }
-        });
+            let p = PathBuf::from(v["node"].as_str().ok_or("Missing device Node path")?);
+            if !p.is_absolute() {
+                return Err("Absolute device Node path required".into());
+            }
+            Some(p)
+        } else {
+            None
+        }
+    };
+    let node = device.unwrap_or_else(|| {
+        if bin.join("node").is_file() {
+            bin.join("node")
+        } else {
+            PathBuf::from("node")
+        }
+    });
     let mut cmd = Command::new(node);
     cmd.arg(bin.join("webhelm.mjs"))
         .args(args)

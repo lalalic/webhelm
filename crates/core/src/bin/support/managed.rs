@@ -26,40 +26,38 @@ impl Managed {
         node: &Path,
         recover: bool,
     ) -> Result<(Self, Runtime, Option<LiveTest>), String> {
-        let home = PathBuf::from(std::env::var_os("HOME").ok_or("HOME required")?)
-            .canonicalize()
-            .map_err(|e| e.to_string())?;
+        let home =
+            super::platform::canonical(&super::platform::home()?).map_err(|e| e.to_string())?;
         let config = home.join(".config/webhelm");
         let local = home.join(".local/webhelm");
         let dir = config.join("runtime");
         private_dir(&config)?;
         private_dir(&dir)?;
-        let profile = local
-            .join("chrome")
-            .canonicalize()
-            .map_err(|e| e.to_string())?;
+        let profile =
+            super::platform::canonical(&local.join("chrome")).map_err(|e| e.to_string())?;
         if config.join("chrome").exists()
-            && config
-                .join("chrome")
-                .canonicalize()
-                .map_err(|e| e.to_string())?
+            && super::platform::canonical(&config.join("chrome")).map_err(|e| e.to_string())?
                 != profile
         {
             return Err("Conflicting Chrome Profiles".into());
         }
-        let platforms = local
-            .join("platforms")
-            .canonicalize()
-            .map_err(|e| e.to_string())?;
+        let platforms =
+            super::platform::canonical(&local.join("platforms")).map_err(|e| e.to_string())?;
         if !platforms.is_dir() {
             return Err("Managed platform root missing".into());
         }
+        #[cfg(windows)]
+        for p in [&local, &profile, &platforms] {
+            webhelm_core::windows::private_path(p, true).map_err(|e| e.to_string())?;
+        }
+
         let metadata: Value = serde_json::from_slice(
             &std::fs::read(repo.join("bundle-manifest.json")).map_err(|e| e.to_string())?,
         )
         .map_err(|e| e.to_string())?;
         if metadata["node_mode"] == "device" {
-            if node.starts_with(home.join(".local/share/webhelm")) || repo.join("bin/node").exists()
+            if node.starts_with(home.join(".local/share/webhelm"))
+                || (repo.join("bin/node").exists() || repo.join("bin/node.exe").exists())
             {
                 return Err("Device Node prerequisite required; bundled Node forbidden".into());
             }
@@ -104,9 +102,7 @@ impl Managed {
                 Err(e) => {
                     // A running or recycled PID is not proof that Chrome
                     // is stopped. Never launch in this ambiguous state.
-                    if unsafe { libc::kill(candidate.pid as i32, 0) } == 0
-                        || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
-                    {
+                    if super::platform::pid_alive(candidate.pid).ok() != Some(false) {
                         return Err(e);
                     }
                 }
@@ -148,7 +144,7 @@ impl Managed {
         if chrome["profile_dir"]
             .as_str()
             .map(Path::new)
-            .and_then(|p| p.canonicalize().ok())
+            .and_then(|p| super::platform::canonical(p).ok())
             .as_deref()
             != Some(profile)
         {
@@ -162,28 +158,46 @@ impl Managed {
         })
     }
     fn independent(browser: &LiveTest) -> Result<(), String> {
-        let group = unsafe { libc::getpgid(browser.pid as i32) };
-        if group <= 0 || group == unsafe { libc::getpgrp() } {
-            return Err("Managed Chrome must be outside the Core process group".into());
+        #[cfg(windows)]
+        {
+            if browser.pid == std::process::id() {
+                return Err("Chrome cannot be Core".into());
+            }
+            return Ok(());
         }
-        Ok(())
+        #[cfg(unix)]
+        {
+            let group = unsafe { libc::getpgid(browser.pid as i32) };
+            if group <= 0 || group == unsafe { libc::getpgrp() } {
+                return Err("Managed Chrome must be outside the Core process group".into());
+            }
+            Ok(())
+        }
     }
     fn assert_profile_stopped(profile: &Path) -> Result<(), String> {
-        let result = std::process::Command::new("ps")
-            .args(["-axo", "stat=,command="])
-            .output()
-            .map_err(|e| e.to_string())?;
-        if !result.status.success() {
-            return Err("Cannot inspect Chrome Profile processes".into());
-        }
-        let needle = format!("--user-data-dir={}", profile.display());
-        if String::from_utf8_lossy(&result.stdout)
-            .lines()
-            .any(|line| !line.trim_start().starts_with('Z') && line.contains(&needle))
+        #[cfg(windows)]
         {
-            return Err("Managed Profile has a live process; refusing cold launch".into());
+            return webhelm_core::windows::assert_profile_stopped(profile)
+                .map_err(|e| e.to_string());
         }
-        Ok(())
+        #[cfg(unix)]
+        {
+            let result = std::process::Command::new("ps")
+                .args(["-axo", "stat=,command="])
+                .output()
+                .map_err(|e| e.to_string())?;
+            if !result.status.success() {
+                return Err("Cannot inspect Chrome Profile processes".into());
+            }
+            let needle = format!("--user-data-dir={}", profile.display());
+            if String::from_utf8_lossy(&result.stdout)
+                .lines()
+                .any(|line| !line.trim_start().starts_with('Z') && line.contains(&needle))
+            {
+                return Err("Managed Profile has a live process; refusing cold launch".into());
+            }
+            Ok(())
+        }
     }
     // A closed CDP socket is not proof of browser death. Only a vanished
     // recorded PID and a quiescent exact Profile allow a later cold start.
@@ -202,6 +216,15 @@ impl Managed {
         Self::independent(old)?;
         // Cross-version activation restarts the independently owned browser
         // gracefully on the exact same profile. Never SIGKILL or remove it.
+        #[cfg(windows)]
+        {
+            // Chrome has already been positively identified. Use its own
+            // CDP Browser.close to perform an orderly profile flush.
+            let mut connection = webhelm_core::browser::BrowserConnection::new(old.port);
+            let client = connection.get().await.map_err(|e| e.to_string())?;
+            let _ = client.send("Browser.close", json!({}), None).await;
+        }
+        #[cfg(unix)]
         if unsafe { libc::kill(old.pid as i32, libc::SIGTERM) } != 0 {
             return Err(std::io::Error::last_os_error().to_string());
         }
@@ -216,14 +239,9 @@ impl Managed {
             .ok_or("Invalid managed Chrome PID")?;
         tokio::time::timeout(std::time::Duration::from_secs(15), async {
             loop {
-                if unsafe { libc::kill(pid, 0) } != 0 {
-                    let e = std::io::Error::last_os_error();
-                    if e.raw_os_error() != Some(libc::ESRCH) {
-                        return Err(e.to_string());
-                    }
-                    if Self::assert_profile_stopped(&self.profile).is_ok() {
-                        return Ok(());
-                    }
+                if !super::platform::pid_alive(pid as u32).map_err(|e| e.to_string())? {
+                    Self::assert_profile_stopped(&self.profile)?;
+                    return Ok(());
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(200)).await;
             }
@@ -271,6 +289,7 @@ impl Managed {
     pub fn identity(&self) -> Value {
         json!({"pid":self.chrome["pid"],"port":self.chrome["port"],"profile_dir":self.chrome["profile_dir"]})
     }
+    #[cfg(unix)]
     pub fn verify_recovery_chrome(dir: &Path, identity: &Value, group: u32) -> Result<(), String> {
         let pid = identity["pid"]
             .as_u64()

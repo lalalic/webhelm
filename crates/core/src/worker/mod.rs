@@ -38,7 +38,7 @@ fn deadline(label: &str, duration: Duration) -> io::Error {
 
 impl SessionWorker {
     pub async fn spawn(node: &Path, entry: &Path, startup: Duration) -> io::Result<Self> {
-        let (mut child, mut channels) = process::spawn(node, entry)?;
+        let (mut child, mut channels) = process::spawn(node, entry).await?;
         let ready = timeout(startup, channels.async_read.receive())
             .await
             .map_err(|_| deadline("Session worker startup", startup))

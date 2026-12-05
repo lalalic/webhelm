@@ -1,7 +1,8 @@
 //! Rust daemon: explicit isolated development or supervised managed mode.
 //! Managed ownership is never inferred from an unverified remote endpoint.
 use serde_json::json;
-#[path = "support/abandoned.rs"]
+#[cfg_attr(unix, path = "support/abandoned.rs")]
+#[cfg_attr(windows, path = "support/abandoned_windows.rs")]
 mod abandoned;
 #[path = "support/config.rs"]
 mod config;
@@ -14,15 +15,16 @@ use config::{Config, config};
 mod live_design;
 #[path = "support/live_test.rs"]
 mod live_test;
-#[path = "support/supervisor.rs"]
+#[path = "support/platform.rs"]
+mod platform;
+#[cfg_attr(unix, path = "support/supervisor.rs")]
+#[cfg_attr(windows, path = "support/supervisor_windows.rs")]
 mod supervisor;
 #[path = "support/upgrade.rs"]
 mod upgrade;
-use std::os::unix::fs::DirBuilderExt;
 use std::{process::Stdio, sync::Arc, time::Duration};
 use tokio::{
     process::{Child, Command},
-    signal::unix::{SignalKind, signal},
     sync::watch,
     task::JoinSet,
     time::{sleep, timeout},
@@ -34,15 +36,19 @@ use webhelm_core::{
     session::{extension::ExtensionRpc, lease::LeasePool, registry::SessionRegistry},
 };
 
+#[cfg(unix)]
+use tokio::signal::unix::{SignalKind, signal};
+#[cfg(windows)]
+async fn stop_signal() -> Result<(), String> {
+    tokio::signal::ctrl_c().await.map_err(|e| e.to_string())
+}
+
 async fn start_chrome(config: &Config) -> Result<(Child, u16), String> {
     let profile = config.runtime.profile();
     if config.runtime.recovered {
         runtime::private_dir(&profile)?;
     } else {
-        std::fs::DirBuilder::new()
-            .mode(0o700)
-            .create(&profile)
-            .map_err(|e| e.to_string())?;
+        runtime::create_private(&profile)?;
     }
     let log =
         std::fs::File::create(config.runtime.dir.join("chrome.log")).map_err(|e| e.to_string())?;
@@ -82,8 +88,21 @@ async fn start_chrome(config: &Config) -> Result<(Child, u16), String> {
 }
 
 async fn run(mut config: Config) -> Result<(), String> {
+    #[cfg(unix)]
     let mut term = signal(SignalKind::terminate()).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
     let mut interrupt = signal(SignalKind::interrupt()).map_err(|e| e.to_string())?;
+    let stop_signal = async {
+        #[cfg(unix)]
+        {
+            tokio::select! {_=term.recv()=>Ok(()),_=interrupt.recv()=>Ok(())}
+        }
+        #[cfg(windows)]
+        {
+            stop_signal().await
+        }
+    };
+    tokio::pin!(stop_signal);
     let endpoint = IpcEndpoint::bind(
         &config.runtime.dir.join("session-node.sock"),
         &config.runtime.dir.join("session-node.lock"),
@@ -122,6 +141,9 @@ async fn run(mut config: Config) -> Result<(), String> {
             .ok_or("Missing managed configuration")?;
         config.managed_browser = Some(managed.cold_start(&config.node, &config.repo).await?);
     }
+    #[cfg(windows)]
+    webhelm_core::windows::own_worker_tree()
+        .map_err(|e| format!("Cannot establish Windows worker Job: {e}"))?;
     let (mut chrome, port) = match config.live.as_ref().or(config.managed_browser.as_ref()) {
         Some(live) => (None, live.port),
         None => {
@@ -262,9 +284,8 @@ async fn run(mut config: Config) -> Result<(), String> {
                 eprintln!("Managed supervisor exited; draining Core without stopping Chrome");
                 break Ok(())
             },
-            _=term.recv()=>break Ok(()),
+            result=&mut stop_signal=>break result,
             _=upgrade_rx.changed()=>break Ok(()),
-            _=interrupt.recv()=>break Ok(()),
             _=browser.wait_closed()=>{
                 // Only the idle, unambiguously fenced case may clear its
                 // owner receipt after browser death. Active leases or an

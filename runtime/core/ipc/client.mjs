@@ -2,6 +2,7 @@ import net from 'node:net';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
+import {verifyPrivateWindowsPath} from '../../windows-security.mjs';
 import {RUNTIME_DIR} from '../../config-paths.mjs';
 import {selection,assertNoSwitch,assertNoUnresolvedOwner,matches,startSelected,candidate,installSelected} from '../../engine-selection.mjs';
 export const RUNTIME=process.env.WEBHELM_RUNTIME_DIR||RUNTIME_DIR;
@@ -20,8 +21,15 @@ export function ipcTimeoutMs(op) {
 }
 export async function request(payload,ensure=true){
   if(ensure)await ensureDaemon();
+  let endpoint=SOCKET;
+  if(process.platform==='win32'){
+    verifyPrivateWindowsPath(LOCK,false);
+    const v=JSON.parse(await fs.readFile(LOCK,'utf8'));
+    if(!Number.isSafeInteger(v.pid)||v.pid<=1||!/^([a-f0-9]{32})$/.test(v.nonce||''))throw Error('Invalid Windows IPC receipt');
+    endpoint=String.raw`\\.\pipe\webhelm-${v.nonce}`;
+  }
   return new Promise((resolve,reject)=>{
-    const conn=net.createConnection(SOCKET);
+    const conn=net.createConnection(endpoint);
     const op=payload?.op||'unknown';
     let data='',settled=false,deadlineTimer;
     const finish=(error,result)=>{

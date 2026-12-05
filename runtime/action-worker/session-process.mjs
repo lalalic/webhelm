@@ -1,4 +1,6 @@
 import net from 'node:net';
+import fs from 'node:fs';
+import {once} from 'node:events';
 import {ASYNC_FD,createJsonChannel} from '../protocol/worker-wire.mjs';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {createHelperSdk} from './helper-sdk.mjs';
@@ -6,10 +8,13 @@ import {createSyncClient} from '../protocol/sync-channel.mjs';
 import {executeActionModule} from './action-module.mjs';
 import {createVmExecution} from './session-execution.mjs';
 
-const syncRequest=createSyncClient();
+const win=process.platform==='win32';
+const asyncPipe=win?net.createConnection(process.env.WEBHELM_WORKER_ASYNC_PIPE):new net.Socket({fd:ASYNC_FD,readable:true,writable:true});
+if(win)await once(asyncPipe,'connect');
+const syncRequest=createSyncClient(win?fs.openSync(process.env.WEBHELM_WORKER_SYNC_PIPE,'r+'):undefined);
 const runScope=new AsyncLocalStorage();
 let pending=new Map(),serial=0,busy=false,executeVm;
-const channel=createJsonChannel(new net.Socket({fd:ASYNC_FD,readable:true,writable:true}),onMessage,()=>process.exit(0));
+const channel=createJsonChannel(asyncPipe,onMessage,()=>process.exit(0));
 const send=message=>channel.send(message);
 function call(run,name,args) {
   const id=++serial;

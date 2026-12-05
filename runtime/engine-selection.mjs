@@ -7,6 +7,7 @@ import {spawn,execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {CONFIG_ROOT,RUNTIME_DIR} from './config-paths.mjs';
+import {ensurePrivateWindowsDir,verifyPrivateWindowsPath} from './windows-security.mjs';
 import {releaseNode} from './device-node.mjs';
 import {verifyRelease} from './release-integrity.mjs';
 
@@ -19,7 +20,8 @@ const nodeChoice={schema:1,engine:'node'};
 function present(p){try{fs.lstatSync(p);return true;}catch(e){if(e.code==='ENOENT')return false;throw e;}}
 function readPrivate(file){
  const st=fs.lstatSync(file);
- if(!st.isFile()||st.uid!==process.getuid()||(st.mode&0o077)!==0||st.size>16384)throw Error('Invalid private engine receipt: '+file);
+ if(process.platform==='win32')verifyPrivateWindowsPath(file,false);
+ if(!st.isFile()||(process.platform!=='win32'&&(st.uid!==process.getuid()||(st.mode&0o077)!==0))||st.size>16384)throw Error('Invalid private engine receipt: '+file);
  return JSON.parse(fs.readFileSync(file,'utf8'));
 }
 function validateChoice(v){
@@ -68,7 +70,7 @@ async function launch(choice,nodeEntry,{prepared=false,upgradeExtension=false,co
  if(!coldRecovery)assertVacant();
  else if(choice.engine!=='rust'||!present(running)||present(abandoned)||present(path.join(RUNTIME_DIR,'crash-recovery.json')))throw Error('Unresolved Rust owner receipt; refusing cold recovery');
  if(choice.engine==='rust')await verifyRelease(choice.release,choice.sha256);
- const exe=choice.engine==='rust'?path.join(choice.release,'bin/webhelm-rust-dev'):process.execPath;
+ const exe=choice.engine==='rust'?path.join(choice.release,process.platform==='win32'?'bin/webhelm-rust-dev.exe':'bin/webhelm-rust-dev'):process.execPath;
  const args=choice.engine==='rust'?['--supervise','--managed',choice.release]:[nodeEntry,'daemon'];
  const env={...process.env};
  delete env.WEBHELM_MANAGED_NODE;
@@ -82,7 +84,7 @@ async function launch(choice,nodeEntry,{prepared=false,upgradeExtension=false,co
  if(prepared&&choice.engine==='rust')env.WEBHELM_MANAGED_PREPARED='1';
  const log=fs.openSync(path.join(RUNTIME_DIR,'session-node.log'),'a',0o600);
  let child;
- try{child=spawn(exe,args,{detached:true,stdio:['ignore',log,log],env});}finally{fs.closeSync(log);}
+ try{child=spawn(exe,args,{detached:true,stdio:['ignore',log,log],env,windowsHide:true});}finally{fs.closeSync(log);}
  const handle={child,exit:null,exited:null};
  handle.exit=new Promise(resolve=>{
   const finish=result=>{handle.exited=result;resolve(result);};
@@ -150,6 +152,7 @@ export async function startSelected(choice,request,nodeEntry){
  if(choice.engine!=='rust')throw Error('Explicit Rust selection required');
  // Do not create a persistent start journal for a still-live owner.
  const previous=present(running)?readPrivate(running):null;
+ if(previous&&process.platform==='win32')throw Error('Unresolved Windows owner receipt; refusing automatic recovery');
  if(previous){
   if(previous.schema!==1||previous.mode!=='managed'||[previous.pid,previous.supervisor_pid,previous.chrome?.pid].some(p=>!Number.isSafeInteger(p)||p<=1||alive(p)))throw Error('Unresolved Rust owner receipt; previous process is live or invalid');
   if(present(abandoned)||present(path.join(RUNTIME_DIR,'crash-recovery.json')))throw Error('Unresolved Rust owner receipt; recovery already pending');
@@ -178,7 +181,8 @@ export async function installSelected(next,request){
  assertDefaultLayout();validateChoice(next);
  if(next.engine!=='rust')throw Error('Rust release required');
  await verifyRelease(next.release,next.sha256);
- await fsp.mkdir(RUNTIME_DIR,{recursive:true,mode:0o700});
+ if(process.platform==='win32'){ensurePrivateWindowsDir(CONFIG_ROOT);ensurePrivateWindowsDir(RUNTIME_DIR);}
+ else await fsp.mkdir(RUNTIME_DIR,{recursive:true,mode:0o700});
  const fd=await fsp.open(switchPath,'wx',0o600);
  let clear=false,attempt;
  try{
@@ -191,6 +195,7 @@ export async function installSelected(next,request){
   if(present(stateFile)){
    const state=JSON.parse(await fsp.readFile(stateFile,'utf8'));
    if(alive(state.pid)){
+    if(process.platform==='win32')throw Error('Windows first installation cannot adopt an existing Chrome; explicit verified migration required');
     const installed=JSON.parse(await fsp.readFile(path.join(path.dirname(path.dirname(CONFIG_ROOT)),'.local/webhelm/extension/manifest.json'),'utf8')).version;
     upgradeExtension=installed!==next.version;
    }
@@ -242,6 +247,7 @@ export async function switchEngine(next,{request,nodeEntry}){
   if((old.engine==='node'||next.engine==='node')&&(!nodeEntry||!fs.existsSync(nodeEntry)))throw Error('Exact previous Node release is required for rollback');
   if(old.engine==='node'&&nodeVersion!==incumbent.version)throw Error('Rollback Node runtime must exactly match the incumbent version');
   const versionChange=next.engine==='rust'?next.version!==incumbent.version:nodeVersion!==incumbent.version;
+  if(process.platform==='win32'&&versionChange)throw Error('Windows cross-version rollback is not yet verified; keep the current Runtime');
   if(versionChange&&next.engine==='node')throw Error('Use the archived legacy release for an explicit operator rollback');
   if(versionChange&&next.engine==='rust'&&next.version.split('.').map(Number)[0]<incumbent.version.split('.').map(Number)[0])throw Error('Refusing major version downgrade');
   if(JSON.stringify(old)===JSON.stringify(next)){clear=true;return {changed:false,engine:old.engine,pid:incumbent.pid};}
@@ -251,7 +257,7 @@ export async function switchEngine(next,{request,nodeEntry}){
   // First production selector intentionally refuses active or pending
   // delivery work. Upgrade protocol separately supports durable pending.
   if(!Array.isArray(queue.items)||queue.items.length)throw Error('Nonempty Queue; refusing engine switch');
-  if(!Number.isSafeInteger(incumbent.pid)||incumbent.pid<=1||Number(fs.readFileSync(lock,'utf8').trim())!==incumbent.pid)throw Error('Incumbent IPC lock identity mismatch');
+  if(!Number.isSafeInteger(incumbent.pid)||incumbent.pid<=1||(process.platform==='win32'?readPrivate(lock).pid:Number(fs.readFileSync(lock,'utf8').trim()))!==incumbent.pid)throw Error('Incumbent IPC lock identity mismatch');
   const p=await prepare(request);prepared=true;
   if(p.pid!==incumbent.pid)throw Error('Incumbent changed during prepare');
   const stopped=await request({op:'upgrade-commit'},false);

@@ -4,6 +4,7 @@ import net from 'node:net';
 import { spawn, execFileSync } from 'node:child_process';
 
 import { CONFIG_ROOT, PROFILE_DIR, OLD_PROFILE_DIR, assertProfileConsistency } from './config-paths.mjs';
+import {powershell,windowsChromeCommand} from './windows-security.mjs';
 import { stageExtension } from './extension-manager.mjs';
 const ROOT = CONFIG_ROOT;
 const PROFILE = PROFILE_DIR;
@@ -24,7 +25,12 @@ function alive(pid) {
   catch {return false;}
 }
 function matchesManagedChromeProcess(pid,port) {
-  if(process.platform==='win32')return alive(pid); // Windows command-line discovery needs a separate provider.
+  if(process.platform==='win32'){
+   try{const command=windowsChromeCommand(pid,port);
+    return (command.includes('--user-data-dir='+PROFILE)||command.includes('"--user-data-dir='+PROFILE+'"'))&&
+      new RegExp('(?:^|[ \"\\t])--remote-debugging-port='+port+'(?:[ \"\\t]|$)').test(command)&&!command.includes('--type=');
+   }catch{return false;}
+  }
   try {
     const command=execFileSync('ps',['-p',String(pid),'-o','command='],{encoding:'utf8',timeout:2500});
     return command.includes(`--user-data-dir=${PROFILE}`) &&
@@ -65,6 +71,7 @@ function browserExecutable(){
   ] : process.platform==='win32' ? [
     path.join(process.env.LOCALAPPDATA||'', 'Google/Chrome/Application/chrome.exe'),
     path.join(process.env.PROGRAMFILES||'', 'Google/Chrome/Application/chrome.exe'),
+    path.join(process.env['ProgramFiles(x86)']||'', 'Google/Chrome/Application/chrome.exe'),
   ] : ['/usr/bin/google-chrome-stable','/usr/bin/google-chrome','/usr/bin/chromium'];
   const chosen=candidates.find(candidate=>fs.existsSync(candidate));
   if(!chosen) throw Error('Chrome not found; set WEBHELM_CHROME_PATH');
@@ -108,6 +115,10 @@ export function chromeMajorFromVersion(versionText){
 }
 export function chromeMajor(chromePath,{platform=process.platform,exec=execFileSync,realpath=fs.realpathSync}={}){
   const options={encoding:'utf8',timeout:5000};
+  if(platform==='win32'){
+    const version=powershell('(Get-Item -LiteralPath $env:WH_CHROME).VersionInfo.ProductVersion',{WH_CHROME:chromePath});
+    return chromeMajorFromVersion('Chrome '+version);
+  }
   if(platform==='darwin'){
     // Launching Chrome --version can initialize its Framework and crash during
     // an application auto-update. Read the selected bundle instead, including
@@ -139,6 +150,7 @@ export async function ensureManagedChrome(){
   assertProfileConsistency();
   return lockOwnership(async()=>{
     const existing=await fromState()||await discover();
+    if(!existing&&process.platform==='win32'&&fs.existsSync(STATE)){const old=JSON.parse(fs.readFileSync(STATE,'utf8'));if(alive(old.pid))throw Error('Unverified Windows Chrome owner; refusing a second browser');}
     if(existing)return {...existing, mode:'managed',reused:true,endpoint:`http://127.0.0.1:${existing.port}`};
     // An explicit endpoint takes precedence only when there is no managed instance.
     const override=process.env.WEBHELM_CDP_URL||process.env.BU_CDP_URL;

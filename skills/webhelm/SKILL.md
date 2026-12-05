@@ -9,33 +9,34 @@ Use WebHelm to work in the user's managed Chrome, including already signed-in si
 
 ## Initial setup and prerequisites (one time)
 
-- Device Node.js. No pinned or minimum version: validate the required capabilities with `node -e 'new (require("node:sqlite").DatabaseSync)(":memory:").close()'`. Node is never bundled or installed by WebHelm.
-- Google Chrome installed, Git (for installing Actions), and tar. No Rust compiler, npm package install, or npx is needed on the user device.
-- macOS or Linux on arm64/x64 with a compatible Chrome and native release.
+Device Node.js with working `node:sqlite`, Google Chrome, Git and tar. No
+pinned Node version, bundled Node, npm install or Rust compiler. Use a
+published native Core matching the device OS and CPU.
 
-When asked to install WebHelm from GitHub, install this Skill from
-`https://github.com/lalalic/webhelm/tree/main/skills/webhelm` using the agent's
-Skill installer (or copy the Skill directory). Then run the following from
-the discovered Skill directory. Also run this once on first use when Core
-is absent; a Skill installation alone does not install Core.
+Install the Skill from `https://github.com/lalalic/webhelm/tree/main/skills/webhelm`
+using the agent's Skill installer or copy its directory. Run setup from the
+discovered Skill directory on first use if Core is missing.
 
+macOS/Linux:
 ```sh
 sh ~/.agents/skills/webhelm/scripts/install.sh
 ```
 
-Alternatively, if the CLI is already installed, run `webhelm setup`.
-The setup script checks prerequisites, installs the global CLI, downloads the matching
-lightweight Core from the official GitHub Release index, checks SHA-256,
-stages an immutable release, initializes managed Chrome and Actions, and
-runs a health check. No manual architecture choice is required. If Node or
-Chrome is missing, report the prerequisite and let the user install it;
-do not download Node or silently replace an existing Runtime. If the global
-CLI directory is not on PATH, use `~/.local/bin/webhelm` directly.
+Windows (PowerShell; see [Windows usage](references/windows.md)):
+```powershell
+powershell -NoProfile -File "$env:USERPROFILE\.agents\skills\webhelm\scripts\install.ps1"
+```
 
-For a previously installed healthy Core, skip bootstrap. Use
-`webhelm ensure` if recovery is needed and `webhelm platform list` to discover
-Actions. An existing 2.x daemon requires an explicit upgrade, not a fresh
-install. Never start a second unmanaged Chrome.
+Setup selects and verifies the official GitHub Core, initializes Chrome and
+Actions, installs the CLI, and checks health. Report missing prerequisites
+or unavailable release assets; never install Node automatically.
+Use `~/.local/bin/webhelm` (Windows: `$env:USERPROFILE\.local\bin\webhelm.cmd`)
+if it is not on PATH.
+
+If the CLI exists, run `webhelm setup` once if needed. Skip setup when
+configured; use `webhelm ensure` for recovery and `webhelm platform list`
+to discover Actions. Existing 2.x installations require an explicit
+upgrade. Never start a second unmanaged Chrome.
 
 ## Sessions: always start and stop as a pair
 
