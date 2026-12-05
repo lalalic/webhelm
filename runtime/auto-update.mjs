@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {request} from './core/ipc/client.mjs';
-import {selection,candidate,switchEngine} from './engine-selection.mjs';
+import {selection,candidate,switchEngine,sessionsPermitRestart} from './engine-selection.mjs';
 import {releaseNode} from './device-node.mjs';
 import {fetchRelease,githubReleaseIndex} from './release-fetch.mjs';
 import {activateRuntime,currentRuntimePath,installLoginGuard,installRuntimeUpdate,migrateLegacyRuntimeCli} from './login-guard.mjs';
@@ -74,7 +74,7 @@ export async function upgradeRuntime({home=os.homedir(),latest=null,index=null,d
  const staged=await download(metadata,version,{home});
  const next=await candidate(staged.path,staged.sha256);
  const before=await requestFn({op:'ping'},false);
- if(before.session_count!==0||(await requestFn({op:'queue-list'},false)).items.length)return {status:'deferred',upgraded:false,reason:'daemon_busy',latest:version};
+ if(!await sessionsPermitRestart(requestFn,before.session_count)||(await requestFn({op:'queue-list'},false)).items.length)return {status:'deferred',upgraded:false,reason:'daemon_busy',latest:version};
  const result=await switchEngine(next,{request:requestFn,nodeEntry:null});
  if(result.rolled_back)return {status:'rolled_back',upgraded:false,...result};
  const control=installControlPlane(next,{home,apply});

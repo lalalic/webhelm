@@ -136,6 +136,15 @@ async function resetUpgradeBrowser(incumbent){
  }
  throw Error('Rollback Chrome did not relinquish original Profile');
 }
+// Legacy daemons lack restart-state and must keep their old blocking behavior.
+export async function sessionsPermitRestart(request, count){
+ if(count===0)return true;
+ if(!Number.isSafeInteger(count)||count<0)return false;
+ try{
+  const state=await request({op:'restart-state'},false);
+  return state.restart_allowed===true&&state.blocking_session_count===0&&state.blocking_lease_count===0;
+ }catch{return false;}
+}
 async function prepare(request){
  for(let i=0;i<80;i++){
   const r=await request({op:'upgrade-prepare'},false);
@@ -246,7 +255,7 @@ export async function switchEngine(next,{request,nodeEntry}){
   if(versionChange&&next.engine==='rust'&&next.version.split('.').map(Number)[0]<incumbent.version.split('.').map(Number)[0])throw Error('Refusing major version downgrade');
   if(JSON.stringify(old)===JSON.stringify(next)){clear=true;return {changed:false,engine:old.engine,pid:incumbent.pid};}
   const sessions=await request({op:'list'},false);
-  if(sessions.session_count!==0)throw Error('Active Sessions; refusing engine switch');
+  if(!await sessionsPermitRestart(request,sessions.session_count))throw Error('Active Sessions; refusing engine switch');
   const queue=await request({op:'queue-list'},false);
   // First production selector intentionally refuses active or pending
   // delivery work. Upgrade protocol separately supports durable pending.

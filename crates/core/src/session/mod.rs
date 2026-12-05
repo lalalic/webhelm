@@ -163,6 +163,9 @@ impl ManagedSession {
         }
         result
     }
+    pub(super) fn restart_quiescent(&self) -> bool {
+        self.available() && self.collectable(true) && self.broker.restart_quiescent()
+    }
     pub(super) fn collectable(&self, idle: bool) -> bool {
         if self.closing.load(Ordering::Acquire) {
             return false;

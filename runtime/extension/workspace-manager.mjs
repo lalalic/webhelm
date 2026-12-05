@@ -80,16 +80,20 @@ export class WorkspaceManager extends WorkspaceAdoption {
     return await this.status(name);
   }
 
-  async ensureWorkspace(name, poolSize = null, showInMenu = undefined) {
+  async ensureWorkspace(name, poolSize = null, showInMenu = undefined, blockRuntimeRestart = undefined) {
     const normalizedName = normalizeWorkspaceName(name);
     const { entry } = await this.configuredWorkspace(normalizedName);
     const wanted = normalizePoolSize(poolSize, entry?.poolSize ?? 8);
     if (showInMenu !== undefined && typeof showInMenu !== 'boolean')
       throw Error('showInMenu must be a boolean');
-    if (!entry || entry.poolSize !== wanted || (showInMenu !== undefined && entry.showInMenu !== showInMenu)) {
+    if (blockRuntimeRestart !== undefined && typeof blockRuntimeRestart !== 'boolean')
+      throw Error('blockRuntimeRestart must be a boolean');
+    if (!entry || entry.poolSize !== wanted || (showInMenu !== undefined && entry.showInMenu !== showInMenu) ||
+        (blockRuntimeRestart !== undefined && entry.blockRuntimeRestart !== blockRuntimeRestart)) {
       const {config} = await this.configuredWorkspace(normalizedName);
       config.workspaces[normalizedName] = {...(entry || {}), poolSize:wanted,
-        ...(showInMenu === undefined ? {} : {showInMenu})};
+        ...(showInMenu === undefined ? {} : {showInMenu}),
+        ...(blockRuntimeRestart === undefined ? {} : {blockRuntimeRestart})};
       await this.saveConfig(config);
     }
 
@@ -127,6 +131,7 @@ export class WorkspaceManager extends WorkspaceAdoption {
         initialized: false,
         poolSize: entry.poolSize,
         showInMenu: entry.showInMenu !== false,
+        blockRuntimeRestart: entry.blockRuntimeRestart !== false,
         reason: "group-missing",
       };
     }
@@ -139,6 +144,7 @@ export class WorkspaceManager extends WorkspaceAdoption {
       groupId: group.id,
       poolSize: entry.poolSize,
       showInMenu: entry.showInMenu !== false,
+      blockRuntimeRestart: entry.blockRuntimeRestart !== false,
       maxCapacity: entry.poolSize,
       physicalTabs: this.poolTabCount(tabs),
       idle: idle.length,
@@ -223,8 +229,8 @@ export class WorkspaceManager extends WorkspaceAdoption {
     );
   }
 
-  async create(name, poolSize = 8, showInMenu = undefined) {
-    return await this.ensureWorkspace(name, normalizePoolSize(poolSize), showInMenu);
+  async create(name, poolSize = 8, showInMenu = undefined, blockRuntimeRestart = undefined) {
+    return await this.ensureWorkspace(name, normalizePoolSize(poolSize), showInMenu, blockRuntimeRestart);
   }
 
   async resize(name, poolSize) {
@@ -433,8 +439,8 @@ export class WorkspaceManager extends WorkspaceAdoption {
   async rpc(request) {
     const method = String(request?.method || "");
     const args = request?.args || {};
-    if (method === "workspace.create") return await this.create(args.name, args.poolSize, args.showInMenu);
-    if (method === "workspace.configure") return await this.configure(args.name, {showInMenu:args.showInMenu});
+    if (method === "workspace.create") return await this.create(args.name, args.poolSize, args.showInMenu, args.blockRuntimeRestart);
+    if (method === "workspace.configure") return await this.configure(args.name, {showInMenu:args.showInMenu, blockRuntimeRestart:args.blockRuntimeRestart});
     if (method === "workspace.ensure") return await this.ensure(args.name, args.poolSize);
     if (method === "workspace.status") return await this.status(args.name);
     if (method === "workspace.list") return await this.list();

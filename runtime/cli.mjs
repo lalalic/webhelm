@@ -194,6 +194,7 @@ async function main(args = process.argv.slice(2)) {
       managed_chrome:daemon.managed_chrome, chrome_guard:daemon.chrome_guard,
       daemon:{running:true, pid:daemon.pid, session_count:daemon.session_count, queue_paused:daemon.queue_paused, socket:SOCKET}});
   }
+  if (group === 'restart-state') return emit(await request({op:'restart-state'}));
   if (group === 'capacity') {
     rejectWorkspaceOverride(args);
     const payload={op:'capacity',workspace:CLI_WORKSPACE};

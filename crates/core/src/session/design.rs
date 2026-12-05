@@ -10,6 +10,11 @@ pub(super) struct DesignState {
     enabled: bool,
     url: Option<String>,
 }
+impl DesignState {
+    pub(super) fn active(&self) -> bool {
+        self.owned || self.enabled
+    }
+}
 fn url(input: &str) -> Result<String, String> {
     let uri: Uri = input
         .parse()

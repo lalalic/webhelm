@@ -301,7 +301,7 @@ async fn run(mut config: Config) -> Result<(), String> {
                     handlers.spawn(async move{
                         let _=serve_connection(stream,move |req|async move{
                             if parent.is_some_and(|pid|!supervisor::parent_alive(pid)){return Err("Managed supervisor exited; Core is draining".into());}
-                            if !borrowed && let Some(result)=upgrade::handshake(&gate,&registry,&pool,&req,&upgrade_stop).await{return result;}
+                            if !borrowed && let Some(result)=upgrade::handshake(&gate,&registry,&req,&upgrade_stop).await{return result;}
                             let _admission=upgrade::admit(&gate,&req)?;
                             if req["op"]=="management-cli"{
                                 return registry.management_cli(req,_admission.as_ref().ok_or("Missing admission")?).await;

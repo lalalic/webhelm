@@ -1,7 +1,7 @@
 // Run the actual Rust executable and the unchanged Node CLI in separate
 // processes. The executable launches its own isolated Chrome and refuses
 // to reuse any existing profile directory.
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{
     path::{Path, PathBuf},
     process::Stdio,
@@ -45,6 +45,29 @@ async fn json_cli(root: &Path, node: &Path, runtime: &Path, args: &[&str]) -> Va
         String::from_utf8_lossy(&output.stderr)
     );
     serde_json::from_slice(&output.stdout).unwrap()
+}
+async fn call(socket: &Path, req: Value) -> Value {
+    let mut stream = UnixStream::connect(socket).await.unwrap();
+    stream
+        .write_all(format!("{req}\n").as_bytes())
+        .await
+        .unwrap();
+    let mut reply = String::new();
+    BufReader::new(stream).read_line(&mut reply).await.unwrap();
+    serde_json::from_str(&reply).unwrap()
+}
+async fn prepare(socket: &Path) -> Value {
+    timeout(Duration::from_secs(10), async {
+        loop {
+            let v = call(socket, json!({"op":"upgrade-prepare"})).await;
+            if v.get("blocking_session_count").is_some() {
+                return v;
+            }
+            sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap()
 }
 async fn ping(socket: &Path) -> Option<Value> {
     timeout(Duration::from_millis(400), async {
@@ -231,8 +254,66 @@ async fn isolated_executable_legacy_cli_and_graceful_cleanup() {
             .is_err()
     );
     println!("RUST LOCAL FILE PASS: relative script executed, per-session HTTP server closed");
-    // Leave the Session active. SIGTERM must drain/release it and reap Chrome.
-    assert_eq!(unsafe { libc::kill(pid as i32, libc::SIGTERM) }, 0);
+    let config=call(&socket,json!({"op":"workspace-create","name":"ResidentService","pool_size":1,"block_runtime_restart":false})).await;
+    assert_eq!(config["blockRuntimeRestart"], false, "{config}");
+    let service = call(
+        &socket,
+        json!({"op":"start","workspace":"ResidentService","url":"about:blank"}),
+    )
+    .await;
+    let service_id = service["session_id"].as_str().unwrap();
+    let mixed = prepare(&socket).await;
+    assert_eq!(mixed["session_count"], 2);
+    assert_eq!(mixed["blocking_session_count"], 1);
+    assert_eq!(mixed["blocking_lease_count"], 1);
+    assert_eq!(mixed["deferred"], true);
+    assert_eq!(
+        call(&socket, json!({"op":"stop","session_id":id})).await["returned_to_idle"],
+        true
+    );
+    let state = call(&socket, json!({"op":"restart-state"})).await;
+    assert_eq!(state["session_count"], 1);
+    assert_eq!(state["blocking_session_count"], 0);
+    assert_eq!(state["restart_allowed"], true);
+    assert_eq!(call(&socket,json!({"op":"workspace-configure","name":"ResidentService","block_runtime_restart":true})).await["blockRuntimeRestart"],true);
+    assert_eq!(prepare(&socket).await["blocking_session_count"], 1);
+    assert_eq!(call(&socket,json!({"op":"workspace-configure","name":"ResidentService","block_runtime_restart":false})).await["blockRuntimeRestart"],false);
+    // A waiting user action is not restart-tolerant even in an opted-in group.
+    let handoff = call(
+        &socket,
+        json!({"op":"ask-user","session_id":service_id,"message":"Fixture request"}),
+    )
+    .await;
+    assert_eq!(handoff["status"], "waiting_user", "{handoff}");
+    assert_eq!(prepare(&socket).await["blocking_session_count"], 1);
+    assert_eq!(
+        call(
+            &socket,
+            json!({"op":"resume-user","session_id":service_id,"request_id":handoff["request_id"]})
+        )
+        .await["ok"],
+        true
+    );
+    let prepared = prepare(&socket).await;
+    assert_eq!(prepared["ready"], true, "{prepared}");
+    assert_eq!(prepared["session_count"], 1);
+    assert!(
+        call(&socket, json!({"op":"heartbeat","session_id":service_id})).await["error"].is_string()
+    );
+    assert_eq!(
+        call(&socket, json!({"op":"upgrade-release"})).await["released"],
+        true
+    );
+    assert_eq!(
+        call(&socket, json!({"op":"heartbeat","session_id":service_id})).await["alive"],
+        true
+    );
+    assert_eq!(prepare(&socket).await["ready"], true);
+    // Actual cutover must drain only the explicitly restart-tolerant Session.
+    assert_eq!(
+        call(&socket, json!({"op":"upgrade-commit"})).await["stopping"],
+        true
+    );
     let output = timeout(Duration::from_secs(30), child.wait_with_output())
         .await
         .unwrap()
@@ -260,6 +341,6 @@ async fn isolated_executable_legacy_cli_and_graceful_cleanup() {
     assert!(!socket.exists());
     assert!(!runtime.join("session-node.lock").exists());
     println!(
-        "RUST DEV DAEMON PASS: independent executable, legacy CLI, exclusive fresh profile, SIGTERM Session drain and Chrome reap, Rust-only no fallback"
+        "RUST DEV DAEMON PASS: independent executable, legacy CLI, exclusive fresh profile, upgrade policy and commit Session drain and Chrome reap, Rust-only no fallback"
     );
 }

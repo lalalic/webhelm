@@ -25,6 +25,7 @@ Commands:
   webhelm ensure                           Check and recover managed Chrome health
   webhelm upgrade [--force]                Check GitHub Releases and upgrade the Runtime
   webhelm capacity                         Report available browser capacity (JSON)
+  webhelm restart-state                    Report restart-blocking Sessions and leases (JSON)
   webhelm session start [--url URL | --file HTML_FILE]        Start a persistent browser Session
   webhelm session list                    List CLI-owned Sessions
   webhelm chatgpt identify MARKER         Resolve calling ChatGPT conversation (experimental)
@@ -90,7 +91,7 @@ Usage:
 Status reads persistent selection without starting Chrome.
 Stage verifies the trusted manifest digest and installs a local candidate
 alongside the existing Runtime. It does not activate the candidate.
-Switch requires a healthy incumbent, no active
+Switch requires a healthy incumbent, no blocking
 Sessions or pending Queue work, and explicit --confirm. Failed clean launch
 rolls back; uncertain ownership blocks takeover. Version-changing upgrades restart Chrome using the original Profile.
 The updater downloads a verified platform release using its exact-version release index.
@@ -107,7 +108,7 @@ Output: JSON with status, Actions checkout path, daemon and browser details.
 
 Example:
   webhelm setup`,
-  upgrade: `webhelm upgrade — update the npm Runtime when safely idle\n\nUsage:\n  webhelm upgrade [--force]\n\nChecks npm once. Stages newer Runtime without executing install scripts.\nCutover waits until all Sessions and in-flight queue workers are idle;\notherwise reports deferred and retries on the next hourly LaunchAgent run.\nOld daemons without the upgrade protocol defer safely.\n--force bypasses idle checks and sends SIGTERM to the verified WebHelm\ndaemon (including legacy versions), which is then restarted.\nActive Sessions and in-flight queue work may be interrupted.\nThe hourly updater never uses --force.\nNever updates a source-mode checkout or deliberately restarts Chrome.\n\nOutput: JSON current, upgraded, deferred, or source_checkout.`,
+  upgrade: `webhelm upgrade — update the npm Runtime when safely idle\n\nUsage:\n  webhelm upgrade [--force]\n\nChecks npm once. Stages newer Runtime without executing install scripts.\nCutover waits until blocking Sessions and in-flight queue workers are idle;\notherwise reports deferred and retries on the next hourly LaunchAgent run.\nOld daemons without the upgrade protocol defer safely.\n--force bypasses idle checks and sends SIGTERM to the verified WebHelm\ndaemon (including legacy versions), which is then restarted.\nActive Sessions and in-flight queue work may be interrupted.\nThe hourly updater never uses --force.\nNever updates a source-mode checkout or deliberately restarts Chrome.\n\nOutput: JSON current, upgraded, deferred, or source_checkout.`,
   status: `webhelm status — inspect managed browser and daemon
 
 Usage:
@@ -129,6 +130,12 @@ Output: JSON health or deferred-upgrade result.
 
 Example:
   webhelm ensure`,
+  'restart-state': `webhelm restart-state — report advisory Runtime restart eligibility
+
+Usage:
+  webhelm restart-state
+
+Reports all Sessions and blocking counts; the upgrade gate rechecks operation and Queue state at cutover.`,
   capacity: `webhelm capacity — inspect browser availability
 
 Usage:

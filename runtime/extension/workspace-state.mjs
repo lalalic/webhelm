@@ -230,13 +230,17 @@ export class WorkspaceState {
     await this.saveConfig(config);
   }
 
-  async configure(name, {showInMenu} = {}) {
+  async configure(name, {showInMenu, blockRuntimeRestart} = {}) {
     const normalizedName = normalizeWorkspaceName(name);
-    if (typeof showInMenu !== 'boolean') throw Error('showInMenu must be a boolean');
+    if ((showInMenu !== undefined && typeof showInMenu !== 'boolean') ||
+        (showInMenu === undefined && blockRuntimeRestart === undefined)) throw Error('showInMenu must be a boolean');
+    if (blockRuntimeRestart !== undefined && typeof blockRuntimeRestart !== 'boolean') throw Error('blockRuntimeRestart must be a boolean');
     return this.workspaceLock(normalizedName).run(async () => {
       const { config, entry } = await this.configuredWorkspace(normalizedName);
       if (!entry) throw Error(`Workspace ${normalizedName} does not exist`);
-      config.workspaces[normalizedName] = {...entry, showInMenu};
+      config.workspaces[normalizedName] = {...entry,
+        ...(showInMenu === undefined ? {} : {showInMenu}),
+        ...(blockRuntimeRestart === undefined ? {} : {blockRuntimeRestart})};
       await this.saveConfig(config);
       // Visibility is presentation-only: never navigate, close or regroup tabs.
       return this.status(normalizedName);

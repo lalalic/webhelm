@@ -283,6 +283,7 @@ impl SessionRegistry {
                 json!({"ok":true,"version":env!("CARGO_PKG_VERSION"),"pid":std::process::id(),
                 "implementation":"rust-development","session_count":self.sessions.lock().await.len()}),
             ),
+            "restart-state" => self.restart_state().await,
             "list" => {
                 let sessions = self.list().await;
                 Ok(json!({"session_count":sessions.len(),"sessions":sessions}))

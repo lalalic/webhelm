@@ -123,6 +123,17 @@ impl SessionBroker {
         );
         names
     }
+    pub(super) fn restart_quiescent(&self) -> bool {
+        self.available()
+            && self.capture.try_lock().is_ok_and(|c| c.is_none())
+            && self
+                .state
+                .lock()
+                .unwrap()
+                .tabs
+                .values()
+                .all(|t| t.pins == 0 && !t.closing)
+    }
     pub fn available(&self) -> bool {
         self.check().is_ok()
     }

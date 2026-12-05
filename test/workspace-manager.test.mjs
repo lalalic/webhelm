@@ -120,6 +120,30 @@ test("showInMenu rejects invalid values or missing workspaces without changing c
   assert.equal((await manager.status("WeChat")).showInMenu,true);
 });
 
+test("restart policy is independent, persisted and explicitly opted in", async () => {
+  const chrome = fakeChrome();
+  const manager = new WorkspaceManager(chrome);
+  const standard = await manager.create("Standard", 1, false);
+  assert.equal(standard.blockRuntimeRestart, true);
+  const service = await manager.rpc({method:"workspace.create",args:{name:"Service",poolSize:1,blockRuntimeRestart:false}});
+  assert.equal(service.showInMenu,true);
+  assert.equal(service.blockRuntimeRestart,false);
+  const lease = await manager.acquire("Service","https://example.com/");
+  await manager.ensure("Service");
+  await manager.resize("Service",2);
+  const restarted = new WorkspaceManager(chrome);
+  await restarted.restoreConfiguredWorkspaces();
+  assert.equal((await restarted.status("Service")).blockRuntimeRestart,false);
+  assert.deepEqual((await restarted.status("Service")).leasedTabIds,[lease.tabId]);
+  assert.equal((await restarted.configure("Service",{showInMenu:false})).blockRuntimeRestart,false);
+  assert.equal((await restarted.configure("Service",{blockRuntimeRestart:true})).showInMenu,false);
+  assert.equal((await restarted.status("Service")).blockRuntimeRestart,true);
+  for (const invalid of [null,0,"false",{}]) {
+    await assert.rejects(restarted.configure("Service",{blockRuntimeRestart:invalid}),/must be a boolean/);
+    await assert.rejects(restarted.create("Service",2,undefined,invalid),/must be a boolean/);
+  }
+});
+
 test("delete rejects leased tabs unless forced and removes persisted workspace", async () => {
   const chrome = fakeChrome();
   const manager = new WorkspaceManager(chrome);

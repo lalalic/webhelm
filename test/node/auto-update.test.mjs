@@ -60,6 +60,16 @@ test('legacy global CLI migrates pinned runtime link, preserving all foreign lin
 });
 
 
+test('restart policy permits only explicit zero-blocker receipts; legacy and uncertain state defer',async()=>{
+ const {sessionsPermitRestart}=await import('../../runtime/engine-selection.mjs');
+ assert.equal(await sessionsPermitRestart(()=>{throw Error('unexpected')},0),true);
+ assert.equal(await sessionsPermitRestart(async()=>({restart_allowed:true,blocking_session_count:0,blocking_lease_count:0}),1),true);
+ for(const state of [{},{restart_allowed:true,blocking_session_count:0},{restart_allowed:true,blocking_session_count:1,blocking_lease_count:0},{restart_allowed:true,blocking_session_count:0,blocking_lease_count:1}]){
+  assert.equal(await sessionsPermitRestart(async()=>state,1),false);
+ }
+ assert.equal(await sessionsPermitRestart(async()=>{throw Error('unsupported')},1),false);
+});
+
 test('Rust updater refuses forceful upgrade of active ownership',async()=>{
  await assert.rejects(upgradeRuntime({force:true}),/never force-stops/);
 });

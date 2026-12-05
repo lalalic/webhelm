@@ -371,6 +371,37 @@ impl LeasePool {
     pub(super) async fn control(&self, method: &str, args: Value) -> Result<Value, String> {
         self.extension.call(method, args).await
     }
+    // Only fully registered, restart-tolerant leases may be drained on cutover.
+    // Unresolved allocations and popup children remain blocking.
+    pub(super) async fn blocking_lease_count(
+        &self,
+        exempt: &std::collections::HashMap<String, (String, std::collections::HashSet<u64>)>,
+    ) -> usize {
+        let held = self.held.lock().await;
+        let blocking = held
+            .iter()
+            .filter(|(tab, h)| {
+                h.lease.is_none()
+                    || !exempt.get(&h.session_id).is_some_and(|(workspace, tabs)| {
+                        workspace == &h.workspace && tabs.contains(tab)
+                    })
+            })
+            .count();
+        // A missing registry-owned lease is also an ownership inconsistency.
+        let missing = exempt
+            .iter()
+            .map(|(id, (workspace, tabs))| {
+                tabs.iter()
+                    .filter(|tab| {
+                        !held.get(tab).is_some_and(|h| {
+                            h.session_id == *id && h.workspace == *workspace && h.lease.is_some()
+                        })
+                    })
+                    .count()
+            })
+            .sum::<usize>();
+        blocking + missing + self.popups.lock().await.len()
+    }
     pub async fn held_count(&self) -> usize {
         self.held.lock().await.len() + self.popups.lock().await.len()
     }

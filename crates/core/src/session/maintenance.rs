@@ -33,6 +33,45 @@ impl Entry {
     }
 }
 impl SessionRegistry {
+    // Advisory outside upgrade-prepare, authoritative only under its admission fence.
+    pub async fn restart_state(&self) -> Result<Value, String> {
+        let entries: Vec<_> = self.sessions.lock().await.values().cloned().collect();
+        let mut exempt = std::collections::HashMap::new();
+        if !entries.is_empty() {
+            let workspaces = self.pool.list_workspaces().await?;
+            let policies = workspaces["workspaces"]
+                .as_array()
+                .ok_or("Invalid Workspace policies")?;
+            for e in &entries {
+                let opted_in = policies.iter().any(|p| {
+                    p["name"] == e.session.lease.workspace
+                        && p["initialized"] == true
+                        && p["blockRuntimeRestart"] == false
+                });
+                if opted_in
+                    && !e.session.broker.tab_ids().is_empty()
+                    && *e.activity.lock().unwrap() == 0
+                    && e.session.restart_quiescent()
+                    && e.user_action_view().is_null()
+                    && e.design.try_lock().is_ok_and(|d| !d.active())
+                {
+                    exempt.insert(
+                        e.session.id.clone(),
+                        (
+                            e.session.lease.workspace.clone(),
+                            e.session.broker.tab_ids().into_iter().collect(),
+                        ),
+                    );
+                }
+            }
+        }
+        let blocking = entries.len() - exempt.len();
+        let leases = self.pool.blocking_lease_count(&exempt).await;
+        Ok(
+            json!({"session_count":entries.len(),"blocking_session_count":blocking,
+            "blocking_lease_count":leases,"restart_allowed":blocking==0 && leases==0}),
+        )
+    }
     pub async fn collect_idle(&self, ttl: Duration) -> Vec<(String, Result<Value, String>)> {
         let entries: Vec<_> = self.sessions.lock().await.values().cloned().collect();
         let mut selected = Vec::new();
@@ -86,6 +125,12 @@ impl SessionRegistry {
         }
         let op = required(req, "op")?;
         let mut args = json!({"name":name});
+        if let Some(v) = req.get("block_runtime_restart") {
+            if !v.is_boolean() {
+                return Err("block_runtime_restart must be a boolean".into());
+            }
+            args["blockRuntimeRestart"] = v.clone();
+        }
         let method = match op {
             "workspace-create" => {
                 args["poolSize"] = req["pool_size"].clone();
