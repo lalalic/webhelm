@@ -128,6 +128,8 @@ export async function upgradeRuntime({home=os.homedir(),source=SOURCE,nodePath=p
     const target=compareVersions(published,local)>0?published:local;
     let daemon=null;
     try{daemon=await ipc({op:'ping'});}catch{}
+    if(daemon?.implementation==='rust-development'||daemon?.implementation==='rust-production')
+      return {status:'deferred',upgraded:false,reason:'rust_runtime_requires_verified_bundle',daemon_version:daemon.version};
     if(daemon?.version && compareVersions(daemon.version,target)>0)
       return {status:'daemon_newer',upgraded:false,daemon_version:daemon.version,latest:published};
     const current=currentRuntimePath(home);

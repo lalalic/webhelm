@@ -37,6 +37,7 @@ chmod 755 "$stage/bin/node" "$stage/bin/webhelm" "$stage/bin/webhelm-dev-daemon"
 cd "$stage"
 PATH="$stage/bin:$PATH" "$stage/bin/node" "$node_root/lib/node_modules/npm/bin/npm-cli.js" ci --omit=dev --ignore-scripts --no-audit --no-fund
 # Build for the host only; do not claim cross-target or older OS compatibility.
+rm -rf -- "$stage/node_modules/.bin"
 cd "$root"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/target}"
 case "$CARGO_TARGET_DIR" in /*) ;; *) CARGO_TARGET_DIR="$root/$CARGO_TARGET_DIR";; esac
@@ -45,6 +46,7 @@ cp "$CARGO_TARGET_DIR/release/webhelm-rust-dev" "$stage/bin/"
 chmod 755 "$stage/bin/webhelm-rust-dev"
 "$stage/bin/node" --input-type=module -e "import {DatabaseSync} from 'node:sqlite';import vm from 'node:vm';const db=new DatabaseSync(':memory:');db.exec('CREATE TABLE test (id INTEGER)');db.close();if(vm.runInNewContext('6*7')!==42)process.exit(1)"
 printf '{"implementation":"rust-development","node":"%s","platform":"%s","arch":"%s","node_archive_sha256":"%s"}\n' "$version" "$os" "$arch" "$hash" > "$stage/bundle-manifest.json"
+"$stage/bin/node" "$root/scripts/rust-release.mjs" seal "$stage"
 [ ! -e "$out" ] && [ ! -L "$out" ] || { echo "Output appeared during build" >&2; exit 1; }
 mv "$stage" "$out"
 printf '%s\n' "$out"

@@ -10,6 +10,8 @@ mod live_design;
 mod live_test;
 #[path = "support/supervisor.rs"]
 mod supervisor;
+#[path = "support/upgrade.rs"]
+mod upgrade;
 use live_test::LiveTest;
 use std::os::unix::fs::DirBuilderExt;
 use std::{path::PathBuf, process::Stdio, sync::Arc, time::Duration};
@@ -281,12 +283,19 @@ async fn run(config: Config) -> Result<(), String> {
     .await?;
     registry.attach_policy_service(&service);
     let (stop, rx) = watch::channel(false);
-    let mut scheduler = tokio::spawn(services::scheduler(service.clone(), rx.clone()));
+    let gate = webhelm_core::upgrade::UpgradeGate::new(Duration::from_secs(60));
+    let (upgrade_stop, mut upgrade_rx) = watch::channel(false);
+    let mut scheduler = tokio::spawn(services::scheduler(
+        service.clone(),
+        rx.clone(),
+        gate.clone(),
+    ));
     let mut scheduler_result = None;
     let keepalive = if config.live.is_none() {
         Some(tokio::spawn(services::keepalive(
             service.clone(),
             rx.clone(),
+            gate.clone(),
         )))
     } else {
         None
@@ -304,6 +313,7 @@ async fn run(config: Config) -> Result<(), String> {
     let outcome = loop {
         tokio::select! {
             _=term.recv()=>break Ok(()),
+            _=upgrade_rx.changed()=>break Ok(()),
             _=interrupt.recv()=>break Ok(()),
             _=browser.wait_closed()=>break Err("Isolated Chrome disconnected".to_owned()),
             result=&mut scheduler=>{
@@ -323,8 +333,19 @@ async fn run(config: Config) -> Result<(), String> {
                     let service=service.clone();
                     let browser=browser.clone();
                     let borrowed=config.live.is_some();
+                    let gate=gate.clone();
+                    let pool=pool.clone();
+                    let upgrade_stop=upgrade_stop.clone();
                     handlers.spawn(async move{
                         let _=serve_connection(stream,move |req|async move{
+                            if !borrowed && let Some(result)=upgrade::handshake(&gate,&registry,&pool,&req,&upgrade_stop).await{return result;}
+                            let _admission=upgrade::admit(&gate,&req)?;
+                            if req["op"]=="ping"{
+                                let mut v=registry.handle(req).await?;
+                                v["upgrade_pending"]=json!(gate.paused());
+                                v["queue_paused"]=json!(gate.paused());
+                                return Ok(v);
+                            }
                             if borrowed && req["op"]=="live-test-design-probe"{
                                 live_design::probe(&browser,&registry,req).await
                             }else if borrowed && req["op"]=="live-test-site-list"{

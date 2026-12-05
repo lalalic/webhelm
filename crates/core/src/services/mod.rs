@@ -1,6 +1,6 @@
 //! Isolated Node policy service. Browser and worker authority remain Rust.
 mod bridge;
-use crate::session::registry::SessionRegistry;
+use crate::{session::registry::SessionRegistry, upgrade::UpgradeGate};
 pub use bridge::PolicyService;
 use serde_json::{Value, json};
 use std::{path::Path, sync::Arc, time::Duration};
@@ -27,6 +27,7 @@ pub(super) async fn callback(
 pub async fn scheduler(
     service: Arc<PolicyService>,
     mut shutdown: watch::Receiver<bool>,
+    gate: Arc<UpgradeGate>,
 ) -> Result<(), String> {
     let mut tick = interval(Duration::from_millis(250));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -38,11 +39,16 @@ pub async fn scheduler(
         tokio::select! {
             changed=shutdown.changed()=>{if changed.is_err()||*shutdown.borrow(){break Ok(());}},
             _=tick.tick()=>{
+                let Ok(admission)=gate.enter()else{continue;};
+                // A claim owns the admission until every dispatched callback
+                // finishes. Sharing it across jobs prevents a gap at dispatch.
+                let admission=Arc::new(admission);
                 let claims=match service.request("queue-claim",json!({})).await{Ok(v)=>v,Err(e)=>break Err(e)};
                 let Some(ids)=claims.as_array()else{break Err("Invalid queue claim receipt".into());};
                 for id in ids{
                     let service=service.clone();let id=id.clone();
-                    jobs.spawn(async move{service.request("queue-process",json!({"id":id})).await});
+                    let admission=admission.clone();
+                    jobs.spawn(async move{let _admission=admission;service.request("queue-process",json!({"id":id})).await});
                 }
             },
             result=jobs.join_next(),if !jobs.is_empty()=>{
@@ -95,6 +101,7 @@ pub struct ServicePaths<'a> {
 pub async fn keepalive(
     service: Arc<PolicyService>,
     mut shutdown: watch::Receiver<bool>,
+    gate: Arc<UpgradeGate>,
 ) -> Result<(), String> {
     let mut tick = interval(Duration::from_secs(30));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -102,6 +109,7 @@ pub async fn keepalive(
         tokio::select! {
             changed=shutdown.changed()=>{if changed.is_err()||*shutdown.borrow(){break;}},
             _=tick.tick()=>{
+                let Ok(_admission)=gate.enter()else{continue;};
                 if let Err(e)=service.request("keepalive-tick",json!({})).await{
                     eprintln!("Rust site keep-alive: {e}");
                 }

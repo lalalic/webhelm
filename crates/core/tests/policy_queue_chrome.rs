@@ -232,7 +232,62 @@ async fn rust_scheduler_runs_unchanged_js_policy_and_actual_node_actions() {
     })
     .await
     .unwrap();
-    assert_eq!(unsafe { libc::kill(pid as i32, libc::SIGTERM) }, 0);
+    // The pending durable item must remain untouched throughout the
+    // prepare/commit interval, even when the readiness condition changes.
+    let prepared = timeout(Duration::from_secs(8), async {
+        loop {
+            let v = call(&socket, json!({"op":"upgrade-prepare"})).await;
+            if v["ready"] == true {
+                break v;
+            }
+            assert_eq!(v["deferred"], true);
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(prepared["pid"], pid);
+    assert_eq!(
+        call(&socket, json!({"op":"ping"})).await["queue_paused"],
+        true
+    );
+    assert!(
+        call(&socket, json!({"op":"start","url":"about:blank"})).await["error"]
+            .as_str()
+            .unwrap()
+            .contains("upgrade in progress")
+    );
+    assert!(call(&socket, enqueue(cfg("blocked", "BLOCKED", false))).await["error"].is_string());
+    std::fs::write(&ready, "ready").unwrap();
+    sleep(Duration::from_millis(600)).await;
+    assert_eq!(std::fs::read_to_string(&output).unwrap().lines().count(), 2);
+    std::fs::remove_file(&ready).unwrap();
+    assert_eq!(
+        call(&socket, json!({"op":"upgrade-release"})).await["released"],
+        true
+    );
+    assert_eq!(
+        call(&socket, json!({"op":"ping"})).await["queue_paused"],
+        false
+    );
+    timeout(Duration::from_secs(8), async {
+        loop {
+            if call(&socket, json!({"op":"upgrade-prepare"})).await["ready"] == true {
+                break;
+            }
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        call(&socket, json!({"op":"upgrade-commit"})).await["stopping"],
+        true
+    );
+    println!(
+        "RUST UPGRADE CHROME PASS: prepare fence, blocked IPC and scheduling, release, commit, durable queue retained"
+    );
+
     let stopped = timeout(Duration::from_secs(30), child.wait_with_output())
         .await
         .unwrap()

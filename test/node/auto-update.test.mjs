@@ -308,3 +308,19 @@ test('npm ETARGET during registry propagation defers without stopping daemon',as
     assert.ok(!calls.includes('upgrade-commit'));
   }finally{fs.rmSync(home,{recursive:true,force:true});}
 });
+
+test('npm updater defers rather than silently replacing a selected Rust engine',async()=>{
+ const home=tempHome();
+ try{
+  const old=stageRuntimeForLoginGuard({home,source});
+  activateRuntime(old.path,{home});
+  let downloaded=false;
+  const result=await upgradeRuntime({home,source,latest:async()=>newer,
+    ipc:async({op})=>{assert.equal(op,'ping');return {version:local,pid:12345,implementation:'rust-production'};},
+    download:()=>{downloaded=true;throw Error('must not download');},force:true});
+  assert.equal(result.reason,'rust_runtime_requires_verified_bundle');
+  assert.equal(result.upgraded,false);
+  assert.equal(downloaded,false);
+  assert.equal(fs.realpathSync(currentRuntimePath(home)),fs.realpathSync(old.path));
+ }finally{fs.rmSync(home,{recursive:true,force:true});}
+});

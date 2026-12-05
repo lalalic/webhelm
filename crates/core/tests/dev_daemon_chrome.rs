@@ -159,6 +159,17 @@ async fn isolated_executable_legacy_cli_and_graceful_cleanup() {
         json_cli(&root, &node, &runtime, &["session", "list"]).await["session_count"],
         1
     );
+    // An active Session blocks upgrade; no existing Session is evicted.
+    let mut stream = UnixStream::connect(&socket).await.unwrap();
+    stream
+        .write_all(b"{\"op\":\"upgrade-prepare\"}\n")
+        .await
+        .unwrap();
+    let mut reply = String::new();
+    BufReader::new(stream).read_line(&mut reply).await.unwrap();
+    let deferred: Value = serde_json::from_str(&reply).unwrap();
+    assert_eq!(deferred["deferred"], true);
+    assert_eq!(deferred["reason"], "daemon_busy");
     // A real local HTML file and relative script are served on an isolated
     // loopback port, and that port closes when its Session is stopped.
     let dir = scratch.0.join("site");

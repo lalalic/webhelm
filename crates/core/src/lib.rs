@@ -12,3 +12,6 @@ pub mod ipc;
 
 #[cfg(unix)]
 pub mod services;
+
+#[cfg(unix)]
+pub mod upgrade;
