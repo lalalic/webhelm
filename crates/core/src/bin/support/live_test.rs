@@ -28,7 +28,12 @@ impl LiveTest {
         {
             return Err("Borrowed Chrome PID/profile/port mismatch".into());
         }
-        let output = Command::new("lsof")
+        let lsof = if cfg!(target_os = "macos") {
+            "/usr/sbin/lsof"
+        } else {
+            "lsof"
+        };
+        let output = Command::new(lsof)
             .args([
                 "-nP",
                 "-a",
@@ -38,7 +43,7 @@ impl LiveTest {
                 "-sTCP:LISTEN",
             ])
             .output()
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| format!("Cannot inspect Chrome listening port using {lsof}: {e}"))?;
         if !output.status.success() {
             return Err("Borrowed Chrome PID is not listening on expected port".into());
         }

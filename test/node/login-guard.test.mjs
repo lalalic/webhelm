@@ -61,3 +61,20 @@ test('source-mode login guard uses the checkout path without staging a package',
     assert.doesNotMatch(xml,/runtime-1\./);
   }finally{fs.rmSync(temp,{recursive:true,force:true});}
 });
+
+test('same-version engine selector changes are not hidden by unchanged CLI entry points',()=>{
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'webhelm-stage-engine-'));
+  try{
+    const repo=path.resolve(path.dirname(new URL(import.meta.url).pathname),'../..');
+    const source=path.join(home,'fixture');
+    for(const name of ['bin','runtime'])fs.cpSync(path.join(repo,name),path.join(source,name),{recursive:true});
+    fs.copyFileSync(path.join(repo,'package.json'),path.join(source,'package.json'));
+    const a=stageRuntimeForLoginGuard({home,source});
+    const selector=path.join(source,'runtime/engine-selection.mjs');
+    fs.appendFileSync(selector,'\n// same-version selector update\n');
+    const b=stageRuntimeForLoginGuard({home,source});
+    assert.equal(b.updated,true);
+    assert.equal(fs.readFileSync(path.join(b.path,'runtime/engine-selection.mjs'),'utf8'),fs.readFileSync(selector,'utf8'));
+    assert.equal(stageRuntimeForLoginGuard({home,source}).updated,false);
+  }finally{fs.rmSync(home,{recursive:true,force:true});}
+});

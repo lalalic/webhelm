@@ -13,8 +13,23 @@ export function stageRuntimeForLoginGuard({home=os.homedir(),source=fileURLToPat
   if(manifest.name!=='webhelm'||!/^\d+\.\d+\.\d+$/.test(manifest.version))throw Error('Invalid WebHelm runtime package');
   const parent=path.join(home,'.local/share/webhelm');
   const target=path.join(parent,`runtime-${manifest.version}`);
-  const keyfiles=['package.json','bin/webhelm.mjs','runtime/cli.mjs','runtime/node-daemon.mjs','runtime/login-guard.mjs'];
-  const equal=()=>keyfiles.every(name=>fs.existsSync(path.join(target,name))&&fs.readFileSync(path.join(target,name)).equals(fs.readFileSync(path.join(source,name))))&&fs.existsSync(path.join(target,'node_modules/yaml/package.json'));
+  // Compare the complete staged control plane, not only entry points.
+  // Same-version fixes to the engine selector/client must reach launchd.
+  const sameTree=(a,b)=>{
+    if(!fs.existsSync(b))return false;
+    const left=fs.readdirSync(a).sort(),right=fs.readdirSync(b).sort();
+    return JSON.stringify(left)===JSON.stringify(right)&&left.every(name=>{
+      const x=path.join(a,name),y=path.join(b,name);
+      const xs=fs.lstatSync(x),ys=fs.lstatSync(y);
+      if(xs.isDirectory())return ys.isDirectory()&&sameTree(x,y);
+      return xs.isFile()&&ys.isFile()&&xs.size===ys.size&&
+        fs.readFileSync(x).equals(fs.readFileSync(y));
+    });
+  };
+  const equal=()=>fs.existsSync(path.join(target,'package.json'))&&
+    fs.readFileSync(path.join(target,'package.json')).equals(fs.readFileSync(path.join(source,'package.json')))&&
+    ['bin','runtime'].every(name=>sameTree(path.join(source,name),path.join(target,name)))&&
+    fs.existsSync(path.join(target,'node_modules/yaml/package.json'));
   if(equal())return {path:target,version:manifest.version,updated:false};
   const yamlDir=yamlSource||path.resolve(fileURLToPath(import.meta.resolve('yaml')),'../..');
   if(!fs.existsSync(path.join(yamlDir,'package.json')))throw Error('Bundled Runtime yaml dependency missing');
@@ -42,7 +57,7 @@ export function loginGuardDefinition(home=os.homedir(),{cliPath=path.join(home,'
   const program=nodePath||cli;
   const args=nodePath?`<string>${escapeXml(cli)}</string><string>ensure</string>`:'<string>ensure</string>';
   const environment=[path.join(home,'.local/bin'),path.join(home,'.local/opt/node22/bin'),
-    '/opt/homebrew/bin','/usr/local/bin','/usr/bin','/bin'].join(':');
+    '/opt/homebrew/bin','/usr/local/bin','/usr/bin','/bin','/usr/sbin','/sbin'].join(':');
   // Use a pinned local Runtime (or the source checkout on Neo Master), not
   // npm/network at login or after Chrome updates. This must call
   // 'ensure', not 'status': a live daemon does not imply a live Chrome.
@@ -87,7 +102,7 @@ export function runtimeUpdateDefinition(home=os.homedir(),{cliPath,nodePath}={})
   const cli=cliPath||path.join(home,'.local/bin/webhelm');
   const node=nodePath||process.execPath;
   const environment=[path.join(home,'.local/bin'),path.join(home,'.local/opt/node22/bin'),
-    '/opt/homebrew/bin','/usr/local/bin','/usr/bin','/bin'].join(':');
+    '/opt/homebrew/bin','/usr/local/bin','/usr/bin','/bin','/usr/sbin','/sbin'].join(':');
   const log=path.join(home,'.config/webhelm/runtime/auto-update.log');
   return `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>\n<key>Label</key><string>${UPDATE_LABEL}</string>\n<key>ProgramArguments</key><array><string>${escapeXml(node)}</string><string>${escapeXml(cli)}</string><string>upgrade</string></array>\n<key>EnvironmentVariables</key><dict><key>PATH</key><string>${escapeXml(environment)}</string><key>HOME</key><string>${escapeXml(home)}</string></dict>\n<key>RunAtLoad</key><true/>\n<key>StartInterval</key><integer>3600</integer>\n<key>StandardOutPath</key><string>${escapeXml(log)}</string>\n<key>StandardErrorPath</key><string>${escapeXml(log)}</string>\n</dict></plist>\n`;
 }

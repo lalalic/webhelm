@@ -16,6 +16,10 @@ Usage:
 
 Commands:
   webhelm setup                            Set up managed Chrome and local Actions
+  webhelm engine status                    Show persistent engine selection (offline)
+  webhelm engine stage RELEASE SHA256      Verify and stage a local Rust candidate
+  webhelm engine switch node --confirm     Explicitly switch to Node
+  webhelm engine switch rust RELEASE SHA256 --confirm   Explicitly switch to Rust
   webhelm status                           Report browser and daemon status (JSON)
   webhelm ensure                           Check and recover managed Chrome health
   webhelm upgrade [--force]                Check npm and upgrade the Runtime
@@ -71,6 +75,22 @@ Usage:
   webhelm stats status | enable | disable
 
 New installations report published Action counts and ad receipts every 15 minutes. Existing preferences remain unchanged. Disable stops future collection and uploads.
+`,
+  engine: `webhelm engine — explicit managed runtime selection
+
+Usage:
+  webhelm engine status
+  webhelm engine stage RELEASE SHA256
+  webhelm engine switch node --confirm
+  webhelm engine switch rust RELEASE SHA256 --confirm
+
+Status reads persistent selection without starting Chrome.
+Stage verifies the trusted manifest digest and installs a local candidate
+alongside the existing Runtime. It does not activate the candidate.
+Switch requires the same Runtime version, a healthy incumbent, no active
+Sessions or pending Queue work, and explicit --confirm. Failed clean launch
+rolls back; uncertain ownership blocks takeover. Chrome is not restarted.
+The npm updater defers when Rust is selected; no remote Rust upgrade yet.
 `,
   setup: `webhelm setup — prepare local Actions and managed Chrome
 

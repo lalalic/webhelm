@@ -156,3 +156,19 @@ removing its private HOME. The staged arm64 candidate contains 348
 files, bundled Node 22.23.5, and manifest SHA-256
 `89550a9bdd10b41e0f205f693ab4395688f4d2a40768111fabfc12cf527b0a91`.
 Staging does not activate it.
+
+## CLI and LoginGuard acceptance
+
+The production CLI exposes explicit engine status/stage/switch commands.
+The managed Skill launcher uses the staged control CLI, never npm, when
+an engine selection or switch journal exists. Same-version login Runtime
+staging compares the complete bin/runtime tree. The generated LaunchAgent
+command was executed with its actual environment in a disposable HOME
+(no production launchd service installed). An initial cold-start failure
+revealed that macOS lsof resides in /usr/sbin; absolute lsof lookup and
+the LaunchAgent PATH were corrected. The final managed fixture passed
+CLI staging and switch, guard health and cold start, npm update deferral,
+Core crash recovery, rollback, and preserved browser storage and SQLite.
+Full regression: 18 Rust, 11 Chrome E2E, 276 Node22 and 276 Node25.
+Candidate: 2.0.0-arm64-61fd6b559420182d8b5957f14, 348 files.
+Manifest SHA256: 61fd6b559420182d8b5957f14c4784f8bfffbc67dd573d2069eeb68b99a89821.

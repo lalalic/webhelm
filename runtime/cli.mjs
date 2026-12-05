@@ -9,6 +9,8 @@ import { PLATFORMS, listPlatforms, platformProfile, actionProfile, actionPath, r
 import { ACTIONS_DIR, ensureActions, syncActions, publishActions } from './actions-repo.mjs';
 import { activateRuntime, currentRuntimePath, installLoginGuard, installRuntimeUpdate, migrateLegacyRuntimeCli, stageRuntimeForLoginGuard } from './login-guard.mjs';
 import { upgradeRuntime } from './auto-update.mjs';
+import { candidate,selection,switchEngine,assertNoSwitch } from './engine-selection.mjs';
+import { stageRelease } from './release-integrity.mjs';
 import { cliHelp } from './cli-help.mjs';
 import { installRegistryPack, rollbackRegistryPack, installAllOfficialActions } from './registry-packs.mjs';
 import { installPublicPack } from './public-packs.mjs';
@@ -83,7 +85,7 @@ async function requireCliSession(sessionId) {
 async function main(args = process.argv.slice(2)) {
   const [group, command] = args;
   if (!group || ['--help', '-h', 'help'].includes(group) || has(args, '--help') || has(args, '-h') ||
-      ((group === 'session' || group === 'platform' || group === 'pack' || group === 'design' || group === 'demo' || group === 'chatgpt') && (!command || command === 'help'))) {
+      ((group === 'session' || group === 'platform' || group === 'pack' || group === 'design' || group === 'demo' || group === 'chatgpt' || group === 'engine') && (!command || command === 'help'))) {
     const topics = group === 'help'
       ? args.slice(1).filter(item => !['--help', '-h'].includes(item))
       : ['--help', '-h'].includes(group) ? [] : args.filter(item => !['--help', '-h', 'help'].includes(item));
@@ -97,6 +99,24 @@ async function main(args = process.argv.slice(2)) {
   }
   rejectWorkspaceOverride(args);
   if (group === '--version' || group === '-V') return console.log(JSON.parse(fs.readFileSync(path.join(ROOT,'..','package.json'),'utf8')).version);
+  if(group==='engine'){
+    if(command==='status'&&args.length===2)return emit(selection());
+    if(command==='stage'&&args.length===4){
+      const choice=await candidate(args[2],args[3]);
+      return emit(await stageRelease(choice.release,choice.sha256,path.join(os.homedir(),'.local/share/webhelm/rust-releases')));
+    }
+    if(command==='switch'){
+      const engine=args[2];
+      if(!['node','rust'].includes(engine)||args.at(-1)!=='--confirm'||args.length!==(engine==='rust'?6:4))
+        throw Error('engine switch node --confirm | engine switch rust RELEASE SHA256 --confirm');
+      const next=engine==='rust'?await candidate(args[3],args[4]):{schema:1,engine:'node'};
+      const result=await switchEngine(next,{request,nodeEntry:path.join(ROOT,'node-daemon.mjs')});
+      emit(result);
+      if(result.rolled_back)process.exitCode=1;
+      return;
+    }
+    throw Error('engine status | stage RELEASE SHA256 | switch node --confirm | switch rust RELEASE SHA256 --confirm');
+  }
   if(group==='stats'){
     if(args.length!==2||!['status','enable','disable'].includes(command))throw Error('stats status | enable | disable');
     return emit(await request(command==='status'?{op:'stats-status'}:{op:'stats-settings',enabled:command==='enable'}));
@@ -122,6 +142,7 @@ async function main(args = process.argv.slice(2)) {
     throw Error('unsupported pack command');
   }
   if (group === 'setup') {
+    assertNoSwitch();
     const repo=await ensureActions();
     const chrome=await ensureDaemon();
     const sourceMode=process.env.WEBHELM_SOURCE_MODE==='1';
@@ -132,7 +153,7 @@ async function main(args = process.argv.slice(2)) {
     const global_cli=sourceMode?{status:'source_checkout'}:migrateLegacyRuntimeCli();
     const login_guard=installLoginGuard({cliPath,nodePath:process.execPath,sourceMode});
     const auto_update=installRuntimeUpdate({cliPath,nodePath:process.execPath,sourceMode});
-    return emit({status:'ready',...repo,daemon_pid:chrome.pid,managed_chrome:chrome.managed_chrome,global_cli,login_guard,auto_update});
+    return emit({status:'ready',...repo,engine:chrome.implementation==='rust-production'?'rust':'node',daemon_pid:chrome.pid,managed_chrome:chrome.managed_chrome,global_cli,login_guard,auto_update});
   }
   if (group === 'upgrade') {
     if(args.some(value=>value!=='upgrade'&&value!=='--force'))
@@ -140,7 +161,11 @@ async function main(args = process.argv.slice(2)) {
     return emit(await upgradeRuntime({force:has(args,'--force')}));
   }
   if (group === 'ensure') {
-    try { return emit(await request({op:'guard-check'})); }
+    const daemon=await ensureDaemon();
+    try {
+      const result=await request({op:'guard-check'},false);
+      return emit({...result,implementation:daemon.implementation||'node',daemon_pid:daemon.pid});
+    }
     catch(error) {
       // An older, still-busy daemon can hold the same socket during a
       // rolling source upgrade. Preserve its Sessions; never hot-swap it.
@@ -159,7 +184,7 @@ async function main(args = process.argv.slice(2)) {
     let installed_version=null;
     try{installed_version=JSON.parse(fs.readFileSync(path.join(link,'package.json'),'utf8')).version;}catch{}
     const auto_update_installed=fs.existsSync(path.join(os.homedir(),'Library/LaunchAgents/com.lalalic.webhelm.runtime-update.plist'));
-    return emit({version:daemon.version, installed_version, auto_update_installed,
+    return emit({version:daemon.version, implementation:daemon.implementation||'node', release_root:daemon.release_root||null, supervisor_pid:daemon.supervisor_pid||null, installed_version, auto_update_installed,
       source_mode:process.env.WEBHELM_SOURCE_MODE==='1',platform_dir:PLATFORMS, root:ROOT,
       cli:fileURLToPath(import.meta.url),
       admin_helper:process.env.WEBHELM_ADMIN_HELPER || (fs.existsSync(path.join(os.homedir(),'.agents/skills/webhelm/scripts/admin.mjs')) ? path.join(os.homedir(),'.agents/skills/webhelm/scripts/admin.mjs') : path.join(ROOT,'admin.mjs')),

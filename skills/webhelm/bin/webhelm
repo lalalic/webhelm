@@ -16,4 +16,14 @@ if [ -f "$REPO_DIR/package.json" ] && [ -f "$REPO_DIR/runtime/cli.mjs" ] && [ -f
   export WEBHELM_SOURCE_MODE=1
   exec node "$REPO_DIR/bin/webhelm.mjs" "$@"
 fi
+# A managed selection is authoritative even when Rust is stopped.
+# Never run a potentially older npm CLI against a selected Rust runtime.
+if [ -e "$HOME/.config/webhelm/engine-selection.json" ] || [ -L "$HOME/.config/webhelm/engine-selection.json" ] || [ -e "$HOME/.config/webhelm/engine-switch.lock" ]; then
+  STABLE="$HOME/.local/share/webhelm/runtime-current/bin/webhelm.mjs"
+  if [ ! -f "$STABLE" ]; then
+    echo "WebHelm managed selection exists but the staged control CLI is missing" >&2
+    exit 1
+  fi
+  exec node "$STABLE" "$@"
+fi
 exec npm exec --yes --package=webhelm@latest -- webhelm "$@"
