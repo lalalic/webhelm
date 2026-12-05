@@ -368,3 +368,22 @@ upgrade-commit signal and fresh session-handoff receipt. The isolated
 `scripts/test-session-handoff.mjs` test now performs **two consecutive**
 Runtime swaps and verifies the same resident Session ID, Tab ID, Chrome PID,
 Group identity, and uninterrupted foreground focus.
+
+
+### Extension reload without stopping Runtime (v3.0.13)
+
+The explicit `rust-engine.mjs extension RELEASE SHA256` command no longer
+calls `switchEngine()`, `upgrade-prepare` or `upgrade-commit`. It verifies
+the signed target bundle and incumbent Runtime/Chrome ownership, serializes
+against Runtime updates via `auto-upgrade.lock`, then stages the Extension
+at the known installed directory. A separate CDP connection requests
+`chrome.runtime.reload()` from the MV3 worker, checks the new manifest
+version, and atomically pins the independent Extension release receipt.
+The old Runtime, its Sessions, Chrome process and foreground user tab are
+never stopped or explicitly navigated. If reload fails, the previous verified
+Extension files are restored and reloaded. An uncertain rollback retains a
+private journal for manual recovery.
+
+Chrome may independently unload extension-owned pages during reload;
+this is distinct from WebHelm actively navigating them. Live acceptance
+must check focus/activation events and the actual Tab/Group state.

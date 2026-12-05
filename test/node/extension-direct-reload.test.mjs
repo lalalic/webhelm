@@ -14,3 +14,15 @@ test('Extension refresh stages files and reloads its worker without parking brow
  assert.doesNotMatch(selector,/preflightSilentUpgrade|checkSilentUpgradeTabs/);
  assert.match(core,/chrome\.runtime\.reload\(\)/);
 });
+
+
+test('independent Extension update does not invoke Runtime hot replacement',()=>{
+ const selector=src('../../runtime/engine-selection.mjs');
+ const start=selector.indexOf('export async function updateExtension(');
+ const end=selector.indexOf('export async function switchEngine(',start);
+ const body=selector.slice(start,end);
+ assert.ok(start>=0&&end>start);
+ assert.doesNotMatch(body,/switchEngine\(|upgrade-prepare|upgrade-commit|preflightSilentUpgrade|Parking/);
+ assert.match(body,/reloadAndVerify/);
+ assert.match(body,/writeExtensionChoice/);
+});

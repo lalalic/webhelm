@@ -6,9 +6,11 @@ import path from 'node:path';
 import {spawn,execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as sleep} from 'node:timers/promises';
-import {CONFIG_ROOT,RUNTIME_DIR} from './config-paths.mjs';
+import {CONFIG_ROOT,RUNTIME_DIR,LOCAL_ROOT} from './config-paths.mjs';
 import {releaseNode} from './device-node.mjs';
 import {verifyRelease} from './release-integrity.mjs';
+import {installedVersion,reloadAndVerify} from './extension-direct-update.mjs';
+import {pathToFileURL} from 'node:url';
 
 const selectionPath=path.join(CONFIG_ROOT,'engine-selection.json');
 const extensionSelectionPath=path.join(CONFIG_ROOT,'extension-selection.json');
@@ -241,9 +243,73 @@ export function legacyEntry(){
 // throughout stop/start. Failed activation can roll back only after the
 // attempted child exits and all ownership markers are absent.
 // Separate Extension maintenance from Runtime-only replacement.
-export async function updateExtension(target,{request,nodeEntry,force=false}){
+// Extension reload is independent of the Runtime lifecycle. In particular,
+// do not stop a healthy WebHelm Session just to update the MV3 worker.
+export async function updateExtension(target,{request,force=false}){
  if(!force&&process.env.WEBHELM_EXTENSION_UPDATE_APPROVED!=='1')throw Error('Explicit Extension update approval required');
- return switchEngine(selection(),{request,nodeEntry,extensionTarget:target,force});
+ assertDefaultLayout();validateChoice(target);
+ if(target.engine!=='rust')throw Error('Extension requires a verified Rust release');
+ await verifyRelease(target.release,target.sha256);
+ const current=selection(),previous=extensionSelection();
+ if(current.engine!=='rust'||target.version!==current.version)throw Error('Extension target must match the running Runtime version');
+ await verifyRelease(previous.release,previous.sha256);
+ const updateLock=path.join(RUNTIME_DIR,'auto-upgrade.lock');
+ const journal=path.join(CONFIG_ROOT,'extension-update.lock');
+ const updater=await fsp.open(updateLock,'wx',0o600);
+ let receipt,staged=false,chromePid,uncertain=false;
+ try{
+  if(present(switchPath))throw Error('Runtime upgrade already in progress');
+  receipt=await fsp.open(journal,'wx',0o600);
+  await updater.writeFile(String(process.pid));await updater.sync();
+  const owner=await request({op:'ping'},false);
+  if(!matches(current,owner)||owner.chrome_guard?.status!=='healthy'||!owner.managed_chrome?.pid)
+   throw Error('Runtime/Chrome identity mismatch; Extension update deferred');
+  chromePid=owner.managed_chrome.pid;
+  const endpoint=owner.managed_chrome.endpoint;
+  const before=await installedVersion(endpoint);
+  if(before!==previous.version)throw Error('Installed Extension differs from saved release');
+  await receipt.writeFile(JSON.stringify({schema:1,pid:process.pid,chrome_pid:chromePid,previous,target})+'\n');
+  await receipt.sync();
+  const destination=path.join(LOCAL_ROOT,'extension');
+  const stage=async choice=>{
+   const source=path.join(choice.release,'runtime/extension-manager.mjs');
+   const {stageExtension}=await import(pathToFileURL(source).href);
+   return stageExtension(destination);
+  };
+  try{
+   const result=await stage(target);staged=result.updated||before!==target.version;
+   if(staged||before!==target.version)await reloadAndVerify(endpoint,target.version);
+   if(await installedVersion(endpoint)!==target.version)throw Error('Extension version verification failed');
+   const after=await request({op:'ping'},false);
+   if(!matches(current,after)||after.managed_chrome?.pid!==chromePid)
+    throw Error('Runtime or Chrome identity changed during Extension update');
+   await writeExtensionChoice(target);
+   return {changed:false,extension_updated:true,engine:'rust',pid:after.pid,chrome_pid:chromePid,version:target.version,reloaded:staged||before!==target.version};
+  }catch(error){
+   if(!staged)throw error;
+   try{
+    await stage(previous);
+    await reloadAndVerify(endpoint,previous.version);
+    if(await installedVersion(endpoint)!==previous.version)throw Error('Rollback version not verified');
+    await writeExtensionChoice(previous);
+    return {changed:false,rolled_back:true,extension_updated:false,chrome_pid:chromePid,error:String(error.message)};
+   }catch(rollback){
+    uncertain=true;
+    throw Error('Extension update and rollback failed; private journal retained: '+error.message+'; '+rollback.message);
+   }
+  }
+ }finally{
+  await receipt?.close();
+  await updater.close();
+  // Retain journal on uncertain or unverified rollback; never imply success.
+  if(!uncertain&&receipt&&present(journal)){
+   try{
+    const active=JSON.parse(await fsp.readFile(journal,'utf8'));
+    if(active.pid===process.pid)await fsp.unlink(journal);
+   }catch{}
+  }
+  await fsp.unlink(updateLock).catch(()=>{});
+ }
 }
 export async function switchEngine(next,{request,nodeEntry,extensionTarget=null,force=false}){
  if(typeof force!=='boolean')throw Error('force must be boolean');

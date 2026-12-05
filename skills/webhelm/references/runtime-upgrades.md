@@ -53,3 +53,11 @@ the **same Session ID and Tab ID**, without calling `Page.navigate`.
 The old Runtime must support this handoff; initial migration from 3.0.8
 may still use its legacy shutdown. Never use `--force` to test continuity:
 force deliberately bypasses this protection.
+
+
+From v3.0.13, the Extension command uses a **separate** transaction that
+does not stop, prepare, commit, or relaunch the Runtime. It reloads only the
+existing MV3 worker through an independent Chrome CDP connection and checks
+the new manifest version. It acquires the Runtime auto-update lock to avoid
+concurrent hot swaps, but does not require the Session restart-state gate.
+Chrome can still close extension-origin tabs during a reload.
