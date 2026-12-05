@@ -42,8 +42,8 @@ impl ExtensionRpc {
         }
         Ok(())
     }
-    // Legacy Chrome lacks Extensions.loadUnpacked. Trigger its installed
-    // worker's reload without creating or activating a browser Tab.
+    // Reload the installed Extension directly through its running MV3 worker.
+    // Do not create, activate, park, or navigate browser Tabs.
     pub async fn reload_installed(&self) -> Result<(), String> {
         self.wait_ready_silent().await?;
         let reply = self

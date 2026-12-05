@@ -5,8 +5,6 @@ use serde_json::json;
 mod abandoned;
 #[path = "support/config.rs"]
 mod config;
-#[path = "support/extension_parking.rs"]
-mod extension_parking;
 #[path = "support/extension_upgrade.rs"]
 mod extension_upgrade;
 #[path = "support/managed.rs"]

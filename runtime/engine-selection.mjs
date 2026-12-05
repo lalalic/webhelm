@@ -8,7 +8,6 @@ import {randomUUID} from 'node:crypto';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {CONFIG_ROOT,RUNTIME_DIR} from './config-paths.mjs';
 import {releaseNode} from './device-node.mjs';
-import {preflightSilentUpgrade} from './extension-upgrade-preflight.mjs';
 import {verifyRelease} from './release-integrity.mjs';
 
 const selectionPath=path.join(CONFIG_ROOT,'engine-selection.json');
@@ -299,7 +298,6 @@ export async function switchEngine(next,{request,nodeEntry,extensionTarget=null,
   prepared=p.ready===true;
   if(!p.force_fallback&&p.pid!==incumbent.pid)throw Error('Incumbent changed during prepare');
   if(p.force_fallback&&!force)throw Error('Unapproved forced daemon stop');
-  if(refresh&&!force)await preflightSilentUpgrade(incumbent.managed_chrome.endpoint);
   if(previousExtension&&!present(extensionSelectionPath))await writeExtensionChoice(previousExtension);
   if(p.force_fallback){
    // Older daemons cannot acknowledge forced preparation. Stop the

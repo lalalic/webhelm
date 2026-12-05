@@ -33,13 +33,16 @@ Runtime-only path does not modify it.
 
 ```sh
 WEBHELM_EXTENSION_UPDATE_APPROVED=1   node scripts/rust-engine.mjs extension RELEASE SHA256
-# --force deliberately bypasses the Extension busy-page preflight,
-# but not upgrade-helper identity and browser ownership checks.
+# --force bypasses Session/Queue restart readiness, not identity or
+# exclusive ownership checks. It may interrupt active Sessions.
 node scripts/rust-engine.mjs extension RELEASE SHA256 --force
 ```
 
-An ordinary Extension update defers on non-idle, loading, or active
-Extension pages and preserves native Chrome Tab and Group identities.
+An ordinary Extension update stages the files and calls
+`chrome.runtime.reload()` directly, without inspecting Idle URL roles,
+temporarily navigating any Tab, or invoking `Extensions.loadUnpacked`.
+Chrome may itself close extension-origin pages; verify Tab activation,
+focus and any missing Workspace group after the reload.
 For full implementation and E2E test instructions, read
 `docs/rust-managed-engine.md` in the development repository.
 

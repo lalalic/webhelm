@@ -288,11 +288,14 @@ same version as the running Runtime:
 WEBHELM_EXTENSION_UPDATE_APPROVED=1 node scripts/rust-engine.mjs extension RELEASE SHA256
 ```
 
-This operation runs the Extension-specific preflight and exclusive refresh
-helper, preserves inactive idle tabs by parking them, and verifies restoration
-and rollback. A non-idle or visible Extension page defers **only** this
-separate update; it does not block a Runtime-only replacement. The Runtime
-selector remains unchanged by Extension updates.
+This explicit Extension operation uses a version-verified, exclusive refresh
+helper. Starting with v3.0.11, it stages the Extension at the existing
+installed path, calls chrome.runtime.reload() through the installed worker,
+and verifies the new worker's manifest. It no longer inspects Idle URLs,
+parks Chrome Tabs or uses Extensions.loadUnpacked for updates.
+Chrome may still invalidate extension-origin pages; live acceptance must
+observe actual activation and focus events. The Runtime selection remains
+unchanged by Extension updates.
 
 Resident Session readiness follows the existing per-Workspace
 `blockRuntimeRestart: false` policy, including WeChat. The upgrade
@@ -335,3 +338,21 @@ v3.0.9+ Runtime use the handoff protocol. The isolated test
 foreground focus/visibility events, continued Session ID and actual
 helper execution after the cutover. Runtime-only updates never touch the
 installed Chrome Extension.
+
+
+### Direct Extension reload (v3.0.11)
+
+The explicit Extension update path no longer inspects Idle page URLs, parks
+Idle tabs on a localhost URL, invokes `Extensions.loadUnpacked` for a live
+reload, or restores page URLs. It stages verified files at the existing
+installed path and invokes `chrome.runtime.reload()` from the installed
+MV3 worker, then checks the new worker's manifest version. Runtime-only
+upgrades remain a separate operation and never reload the Extension.
+
+**Chrome may close extension-origin tabs when the unpacked extension reloads.**
+WebHelm does not promise those tabs remain alive simply because the reload
+did not explicitly navigate them. The extension's normal startup workspace
+reconciliation can create a replacement if a group was actually destroyed.
+Track `chrome.tabs.onActivated`, `chrome.windows.onFocusChanged`,
+foreground focus/visibility, Tab IDs, Group IDs and URLs to establish the
+observed effect. Do not automatically activate any user tab afterward.
