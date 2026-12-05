@@ -257,7 +257,32 @@ try{
  assert.equal((await call('credits-status')).balance,2);
  assert.equal((await call('queue-receipt',{queue_id:b.queue_id})).state,'SENT');
  console.log('MANAGED_COLD_START',JSON.stringify({old_chrome:chrome.pid,new_chrome:coldPid,same_profile:true,persistent_local_storage:true}));
- console.log(JSON.stringify({pass:true,same_chrome_pid:chrome.pid,queue_aliases_preserved:true,credits_before:3,credits_after:2,rollback:true,crash_recovery:true,supervisor_loss:true,cold_start:true,delivery_count:lines.length,old_wallet_present:Boolean(oldWallet)}));
+ // Idle-browser loss: kill the exact fixture Chrome, not Core. Core
+ // must release its own IPC and ownership only after confirming death.
+ const beforeLoss=await call('ping');
+ assert.equal((await call('list')).session_count,0);
+ assert.equal((await call('queue-list')).items.length,0);
+ process.kill(coldPid,'SIGKILL');
+ await wait(async()=>{
+  for(const name of ['session-node.lock','session-node.sock','running-generation.json','crash-recovery.json']){
+   try{await fs.lstat(path.join(runtime,name));return false;}catch(e){if(e.code!=='ENOENT')throw e;}
+  }
+  try{process.kill(beforeLoss.supervisor_pid,0);return false;}catch(e){return e.code==='ESRCH';}
+ },'idle Chrome loss clean release',30000);
+ const browserGuard=await guardRun();
+ assert.equal(browserGuard.implementation,'rust-production');
+ assert.equal(browserGuard.chrome_guard.status,'healthy');
+ const afterLoss=await call('ping');
+ assert.notEqual(afterLoss.managed_chrome.pid,coldPid);
+ assert.equal(afterLoss.managed_chrome.profile_dir,profile);
+ assert.equal((await call('credits-status')).balance,2);
+ assert.equal((await call('queue-receipt',{queue_id:b.queue_id})).state,'SENT');
+ const recoveredPage=await call('start',{url:siteUrl});
+ try{assert.equal((await call('exec',{session_id:recoveredPage.session_id,code:'await wait_for_load();\nawait js("localStorage.getItem(\'wh-cold-proof\')")'})).value,'retained');}
+ finally{await call('stop',{session_id:recoveredPage.session_id});}
+ console.log('MANAGED_IDLE_CHROME_LOSS',JSON.stringify({old_chrome:coldPid,new_chrome:afterLoss.managed_chrome.pid,old_core:beforeLoss.pid,new_core:afterLoss.pid,same_profile:true,storage_retained:true}));
+ coldPid=afterLoss.managed_chrome.pid;
+ console.log(JSON.stringify({pass:true,same_chrome_pid:chrome.pid,queue_aliases_preserved:true,credits_before:3,credits_after:2,rollback:true,crash_recovery:true,supervisor_loss:true,cold_start:true,idle_chrome_loss:true,delivery_count:lines.length,old_wallet_present:Boolean(oldWallet)}));
  success=true;
 }finally{
  // The dedicated fixture socket is the only daemon we address.

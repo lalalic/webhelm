@@ -227,6 +227,7 @@ async fn run(mut config: Config) -> Result<(), String> {
     let parent = config.supervisor_pid;
     let parent_lost = supervisor::wait_parent_lost(parent);
     tokio::pin!(parent_lost);
+    let mut idle_browser_loss = false;
     let outcome = loop {
         if parent.is_some_and(|pid| !supervisor::parent_alive(pid)) {
             eprintln!("Managed supervisor exited; draining Core without stopping Chrome");
@@ -240,7 +241,17 @@ async fn run(mut config: Config) -> Result<(), String> {
             _=term.recv()=>break Ok(()),
             _=upgrade_rx.changed()=>break Ok(()),
             _=interrupt.recv()=>break Ok(()),
-            _=browser.wait_closed()=>break Err("Isolated Chrome disconnected".to_owned()),
+            _=browser.wait_closed()=>{
+                // Only the idle, unambiguously fenced case may clear its
+                // owner receipt after browser death. Active leases or an
+                // in-flight claim/Action must not be silently discarded.
+                if config.managed.is_some()&&gate.begin().is_ok()&&pool.held_count().await==0&&
+                    registry.handle(json!({"op":"list"})).await.is_ok_and(|v|v["session_count"]==0){
+                    idle_browser_loss=true;
+                    break Ok(());
+                }
+                break Err("Chrome disconnected with unresolved runtime ownership".to_owned());
+            },
             result=&mut scheduler=>{
                 scheduler_result=Some(result);
                 break Err("Rust queue scheduler stopped unexpectedly".into());
@@ -358,6 +369,20 @@ async fn run(mut config: Config) -> Result<(), String> {
     queue_result?;
     service_result?;
     outcome?;
+    if idle_browser_loss {
+        let m = config.managed.as_ref().ok_or("Missing managed browser")?;
+        m.confirm_browser_stopped().await?;
+        // Do not clear the receipt during an unresolved engine switch.
+        match std::fs::symlink_metadata(m.config.join("engine-switch.lock")) {
+            Ok(_) => return Err("Chrome exited during unresolved engine switch".into()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.to_string()),
+        }
+        println!(
+            "{}",
+            json!({"idle_browser_loss":true,"clean_restart_allowed":true})
+        );
+    }
     if config.managed.is_some() {
         config.runtime.mark_managed_clean()?;
     }

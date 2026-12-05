@@ -204,3 +204,33 @@ This is graceful orphan-Core recovery, not recovery of a simultaneously
 dead supervisor and Core, a permanently hung Core, or a failed Chrome.
 Uncertain cleanup still blocks takeover. No production launchd domain,
 profile or wallet was changed during this fault injection.
+
+## Final migration checkpoint: idle managed Chrome loss
+
+If browser CDP closes while the managed Runtime has no admitted work,
+no Session and no held lease, the Core fences admissions and drains
+the scheduler and Policy service. Only after the recorded Chrome PID
+is gone, the exact Profile has no live process, and there is no
+unresolved engine switch does it clear the running receipt and exit
+cleanly. The existing LoginGuard then starts the selected Rust release
+and cold-launches Chrome on the same Profile. Disconnection alone
+does not authorize browser replacement. Active or uncertain ownership
+fails closed; this is not recovery of all arbitrary browser crashes.
+
+Final real managed-layout test: idle Chrome 8409 was SIGKILLed.
+LoginGuard recovered Chrome 8494, Core 8376 -> 8461, with the same
+Profile, localStorage, durable SENT receipt and wallet balance.
+The combined managed fixture passed same-version engine switch,
+rollback, Core crash, Supervisor loss, clean restart, cold start and
+idle Chrome loss. Final Rust regression: 18 unit tests and 11 real
+Chrome E2E passed. Node runtime was unchanged in this last checkpoint;
+the preceding complete Node 22/25 regression passed 276 each.
+Candidate manifest SHA-256:
+`eb604515d85b252644fbc9e5b740304ff8d8c3ca7551cb24f4ecb9a5323c0bfd`.
+
+Migration closes as a locally verified release candidate, not a
+production rollout. Actual production remains Node 2.0.0 with an
+active WeChat Session. Version-changing signed distribution, production
+activation, authenticated three-node acceptance, active-browser failure,
+simultaneous Supervisor/Core failure and ambiguous ownership recovery
+remain deferred release gates.

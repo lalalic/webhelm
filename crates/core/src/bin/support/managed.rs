@@ -172,6 +172,33 @@ impl Managed {
         }
         Ok(())
     }
+    // A closed CDP socket is not proof of browser death. Only a vanished
+    // recorded PID and a quiescent exact Profile allow a later cold start.
+    pub async fn confirm_browser_stopped(&self) -> Result<(), String> {
+        let pid = self.chrome["pid"]
+            .as_u64()
+            .and_then(|p| i32::try_from(p).ok())
+            .filter(|p| *p > 1)
+            .ok_or("Invalid managed Chrome PID")?;
+        tokio::time::timeout(std::time::Duration::from_secs(15), async {
+            loop {
+                if unsafe { libc::kill(pid, 0) } != 0 {
+                    let e = std::io::Error::last_os_error();
+                    if e.raw_os_error() != Some(libc::ESRCH) {
+                        return Err(e.to_string());
+                    }
+                    if Self::assert_profile_stopped(&self.profile).is_ok() {
+                        return Ok(());
+                    }
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            }
+        })
+        .await
+        .map_err(|_| {
+            "Chrome death or Profile quiescence not confirmed; ownership retained".to_owned()
+        })?
+    }
     pub async fn cold_start(&mut self, node: &Path, repo: &Path) -> Result<LiveTest, String> {
         Self::assert_profile_stopped(&self.profile)?;
         let output = tokio::time::timeout(
