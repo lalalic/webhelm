@@ -6,7 +6,7 @@ import {listRegistryCatalog,installMarketplacePack,installOfficialPlatform,remov
 import {listPublicCatalog,installPublicPack,removePublicPack,installedPublicCatalog} from '../../public-packs.mjs';
 import {installationStats} from '../../installation-stats.mjs';
 import {localCredits} from '../../local-credits.mjs';
-export function createExtensionControl({state,sessions,pendingLeaseTabIds,extensionCall,heartbeatSession,stopSession,visibleSessions,getQueueRegistry,stopAllSessions,stopWorkspaceSessions,syncInstallationStats}) {
+export function createExtensionControl({state,sessions,pendingLeaseTabIds,extensionCall,heartbeatSession,stopSession,visibleSessions,getQueueRegistry,stopAllSessions,stopWorkspaceSessions,syncInstallationStats,resumeUser}) {
 async function pollExtensionControl() {
   if (state.controlPollActive || state.shuttingDown || state.actionsActivating || process.env.WEBHELM_NO_PROFILE_EXTENSION_PROBE === '1') return;
   state.controlPollActive = true;
@@ -48,6 +48,8 @@ async function pollExtensionControl() {
         response = await stopWorkspaceSessions(pendingAction.workspace);
       } else if (action === 'stop') {
         response = {ok:true,stopped:await stopSession(sessionId)};
+      } else if (action === 'resume-user') {
+        response=await resumeUser({session_id:sessionId,request_id:pendingAction.requestId});
       } else if (action === 'actions-catalog') {
         const local=listActionCatalog();
         const results=await Promise.allSettled([listRegistryCatalog(),listPublicCatalog()]);

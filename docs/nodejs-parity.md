@@ -14,6 +14,9 @@ Extension source parity does not establish behavioral parity.
 The initial synchronization targets main c7e6f42 (3.0.14).
 This branch is private for npm publication until a separate release channel
 and engine migration/upgrade strategy are verified.
-Remaining Core work includes HealAgent handoff and verification, human-action
-resume, and silent upgrade/lease recovery. Do not deploy this branch as a
+Human-action ask/resume is implemented in Node Core, CLI and control mailbox.
+Local regression tests cover callback success/failure, duplicate requests and
+normal idle expiry; real Chrome acceptance is still pending.
+Remaining Core work includes scoped HealAgent handoff and verification,
+and silent upgrade/lease recovery. Do not deploy this branch as a
 drop-in 3.0.14 replacement before equivalent live acceptance.

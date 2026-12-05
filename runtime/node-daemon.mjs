@@ -4,6 +4,7 @@ import {createIpcServer} from './protocol/server.mjs';
 import {createBrowserHelpers} from './core/browser/helpers.mjs';
 import {createSessionDemo} from './core/demo/session-demo.mjs';
 import {createSessionManager} from './core/session/manager.mjs';
+import {createUserActions,userActionView} from './core/session/user-action.mjs';
 import {createSessionExecution} from './core/session/execution.mjs';
 import {createSessionSupervisor} from './core/worker/session-supervisor.mjs';
 import {createActionRunner} from './core/session/action-runner.mjs';
@@ -374,7 +375,7 @@ function visibleSessions() {
   return [...sessions.values()].map(s => ({
     session_id:s.session_id,workspace:s.workspace,last_used_at:s.last_used_at,
     tabId:s.leasedTabs.get(s.targetId) ?? s.leasedTabs.get(s.rootTargetId) ?? null,
-    tabIds:[...s.leasedTabs.values()],
+    tabIds:[...s.leasedTabs.values()],user_action:userActionView(s),
   }));
 }
 function stopWorkspaceSessions(workspace) {
@@ -403,12 +404,13 @@ const {createSession,startDesignMode,attachDesignMode,stopDesignMode,designStatu
   state,sessions,targets,pendingLeaseTabIds,connectBrowser,defaultWorkspaceName,Mutex,extensionSupported,
   acquireIdentityLease,attach,sidFor,makeExtendedHelpers,extensionCall,visibleSessions,removeInitScripts,leaseMutex,delay,disposeSessionWorker:workerSupervisor.dispose,
 });
+const {askUser,resumeUser}=createUserActions({sessions,heartbeatSession});
 const {execute}=createSessionExecution({sessions,workerSupervisor});
 const {actionOutput,runPlatform}=createActionRunner({sessions,createSession,stopSession,makeExtendedHelpers,workerSupervisor});
 export {actionOutput};
 const {pollExtensionControl}=createExtensionControl({
   state,sessions,pendingLeaseTabIds,extensionCall,heartbeatSession,stopSession,visibleSessions,getQueueRegistry,
-  stopAllSessions,stopWorkspaceSessions,syncInstallationStats,
+  stopAllSessions,stopWorkspaceSessions,syncInstallationStats,resumeUser,
 });
 
 const siteKeepalive = createSiteKeepaliveScheduler({
@@ -445,6 +447,8 @@ export async function handle(req){
     'queue-enqueue','queue-list','queue-cancel'].includes(req.op))
     throw Error('WebHelm Runtime upgrade in progress; retry request');
   switch(req.op){
+  case'ask-user':return askUser(req);
+  case'resume-user':return resumeUser(req);
   case'upgrade-prepare':return prepareUpgrade();
   case'upgrade-release':releaseUpgrade();return {ok:true,released:true};
   case'upgrade-commit':{
@@ -453,7 +457,7 @@ export async function handle(req){
     setTimeout(()=>process.kill(process.pid,'SIGTERM'),150).unref();
     return {ok:true,stopping:true,pid:process.pid};
   }
-  case'ping':return {ok:true,pid:process.pid,version:PACKAGE_VERSION,queue_paused:process.env.WEBHELM_QUEUE_PAUSED==='1',session_count:sessions.size,managed_chrome:managedChrome||{profile_dir:PROFILE_DIR, endpoint:process.env.WEBHELM_CDP_URL||'http://127.0.0.1:9222',reused:true},chrome_guard:managedChromeGuard.status()};case'guard-check':{let status=await managedChromeGuard.tick();for(let retry=0;retry<6 && status.status!=='healthy' && !status.skipped;retry++){await delay(800);status=await managedChromeGuard.tick();}if(status.status!=='healthy' && !status.skipped)throw Error(`WebHelm Chrome health degraded: ${status.error||status.status}`);return {ok:true,chrome_guard:status};}case'heartbeat':return heartbeatSession(req.session_id);case'list':return {session_count:sessions.size,sessions:[...sessions.values()].map(s=>({session_id:s.session_id,workspace:s.workspace,target_id:s.targetId,last_used_at:s.last_used_at}))};case'start-local-file':if(typeof req.file!=='string')throw Error('--file required');return createSession(req);case'start':return createSession(req);case'exec':return execute(req);case'stop':return stopSession(req.session_id);case'stop-all':return stopAllSessions();case'stop-workspace':{if(typeof req.workspace!=='string'||!req.workspace.trim())throw Error('workspace required');return stopWorkspaceSessions(req.workspace)}case'capacity':return workspaceCapacity(req);case'workspace-create':case'workspace-configure':case'workspace-resize':case'workspace-delete':return workspaceOp(req);case'queue-enqueue':return (await getQueueRegistry()).enqueue(req);case'queue-list':return (await getQueueRegistry()).list();case'queue-cancel':return (await getQueueRegistry()).cancel(req.queue_id);case'design-start-local-file':if(typeof req.file!=='string')throw Error('--file required');return startDesignMode(req);case'design-start':return startDesignMode(req);case'design-attach':return attachDesignMode(req.session_id);case'design-stop':return stopDesignMode(req.session_id);case'design-status':return designStatus();case'demo':return demoRequest(req);case'stats-status':return installationStats().status();case'stats-settings':{if(typeof req.enabled!=='boolean')throw Error('Expected boolean statistics setting');const stats=installationStats();stats.setEnabled(req.enabled);const result=stats.setAdsEnabled(req.enabled);if(!req.enabled){adViewAck=[];await extensionCall(null,'ads.collect',{installationId:null,ack:[]}).catch(()=>{})}else syncInstallationStats();return result}case'credits-status':return localCredits().status();case'credits-topup':return localCredits().topup(req.cents);case'credits-refresh':return localCredits().refresh();case'credits-import':return localCredits().importReceipt(req.receipt);case'platform-run':return runPlatform(req);default:throw Error(`unknown op: ${req.op}`)}}
+  case'ping':return {ok:true,pid:process.pid,version:PACKAGE_VERSION,queue_paused:process.env.WEBHELM_QUEUE_PAUSED==='1',session_count:sessions.size,managed_chrome:managedChrome||{profile_dir:PROFILE_DIR, endpoint:process.env.WEBHELM_CDP_URL||'http://127.0.0.1:9222',reused:true},chrome_guard:managedChromeGuard.status()};case'guard-check':{let status=await managedChromeGuard.tick();for(let retry=0;retry<6 && status.status!=='healthy' && !status.skipped;retry++){await delay(800);status=await managedChromeGuard.tick();}if(status.status!=='healthy' && !status.skipped)throw Error(`WebHelm Chrome health degraded: ${status.error||status.status}`);return {ok:true,chrome_guard:status};}case'heartbeat':return heartbeatSession(req.session_id);case'list':return {session_count:sessions.size,sessions:[...sessions.values()].map(s=>({session_id:s.session_id,workspace:s.workspace,target_id:s.targetId,last_used_at:s.last_used_at,user_action:userActionView(s)}))};case'start-local-file':if(typeof req.file!=='string')throw Error('--file required');return createSession(req);case'start':return createSession(req);case'exec':return execute(req);case'stop':return stopSession(req.session_id);case'stop-all':return stopAllSessions();case'stop-workspace':{if(typeof req.workspace!=='string'||!req.workspace.trim())throw Error('workspace required');return stopWorkspaceSessions(req.workspace)}case'capacity':return workspaceCapacity(req);case'workspace-create':case'workspace-configure':case'workspace-resize':case'workspace-delete':return workspaceOp(req);case'queue-enqueue':return (await getQueueRegistry()).enqueue(req);case'queue-list':return (await getQueueRegistry()).list();case'queue-cancel':return (await getQueueRegistry()).cancel(req.queue_id);case'design-start-local-file':if(typeof req.file!=='string')throw Error('--file required');return startDesignMode(req);case'design-start':return startDesignMode(req);case'design-attach':return attachDesignMode(req.session_id);case'design-stop':return stopDesignMode(req.session_id);case'design-status':return designStatus();case'demo':return demoRequest(req);case'stats-status':return installationStats().status();case'stats-settings':{if(typeof req.enabled!=='boolean')throw Error('Expected boolean statistics setting');const stats=installationStats();stats.setEnabled(req.enabled);const result=stats.setAdsEnabled(req.enabled);if(!req.enabled){adViewAck=[];await extensionCall(null,'ads.collect',{installationId:null,ack:[]}).catch(()=>{})}else syncInstallationStats();return result}case'credits-status':return localCredits().status();case'credits-topup':return localCredits().topup(req.cents);case'credits-refresh':return localCredits().refresh();case'credits-import':return localCredits().importReceipt(req.receipt);case'platform-run':return runPlatform(req);default:throw Error(`unknown op: ${req.op}`)}}
 export const serve=createIpcServer({handle,onStart:()=>{activeRequests++},onFinish:()=>{activeRequests--}});
 
 function syncInstallationStats(){
