@@ -20,7 +20,7 @@ try {
  $target=if($env:CARGO_TARGET_DIR){$env:CARGO_TARGET_DIR}else{Join-Path $root 'target'}
  foreach($exe in @('webhelm-rust-dev.exe','webhelm-cli.exe')){Copy-Item (Join-Path $target "release/$exe") (Join-Path $stage "bin/$exe")}
  $manifest=@{implementation='rust-development';node='device';node_mode='device';platform='win32';arch=$arch}|ConvertTo-Json -Compress
- [IO.File]::WriteAllText((Join-Path $stage 'bundle-manifest.json'),$manifest+"\n",[Text.UTF8Encoding]::new($false))
+ [IO.File]::WriteAllText((Join-Path $stage 'bundle-manifest.json'),$manifest+[Environment]::NewLine,[Text.UTF8Encoding]::new($false))
  & node (Join-Path $root 'scripts/rust-release.mjs') seal $stage
  if($LASTEXITCODE -ne 0){throw 'Release seal failed'}
  Move-Item $stage $Output
