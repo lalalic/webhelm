@@ -13,13 +13,18 @@ test('Codex adapter passes the original handoff and scoped lease and extracts on
 const fs=require('fs');
 const assert=require('assert/strict');
 const args=process.argv.slice(2);
-assert.equal(args[0],'exec');
+assert.deepEqual(args.slice(0,3),['--ask-for-approval','never','exec']);
 assert(!args.some(a=>a.includes('bypass')));
 assert.equal(process.env.WEBHELM_HEALAGENT_TOKEN,'lease');
 assert.equal(process.env.WEBHELM_HEALAGENT_CLI,'/tmp/test-cli');
 const raw=fs.readFileSync(0,'utf8');
 assert(raw.includes('"session_id":"borrowed"'));
 assert(raw.includes('"description":"original goal"'));
+assert(raw.includes('[webhelm SKILL.md]'));
+assert(raw.includes('[webhelm references/healagent.md]'));
+assert(raw.includes('borrowed Session contract overrides'));
+assert(raw.includes('WebMCP'));
+assert(!raw.includes('WEBHELM_HEALAGENT_TOKEN=lease'));
 fs.writeFileSync(args[args.indexOf('-o')+1],JSON.stringify({status:'completed'}));
 `,{mode:0o700});
     const script=fileURLToPath(new URL('../../skills/webhelm/scripts/healagent-codex.mjs',import.meta.url));
@@ -31,4 +36,27 @@ fs.writeFileSync(args[args.indexOf('-o')+1],JSON.stringify({status:'completed'})
     const invalid=spawnSync(process.execPath,[script],{encoding:'utf8',input:JSON.stringify({...input,session_id:'other'}),env,timeout:10000});
     assert.notEqual(invalid.status,0);
   }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test('HealAgent help and installed reference document the same non-interactive protocol',async()=>{
+  const {platformHelp}=await import('../../runtime/cli-platform-help.mjs');
+  const {readFile}=await import('node:fs/promises');
+  const read=relative=>readFile(new URL(relative,import.meta.url),'utf8');
+  const native=JSON.parse(await read('../../crates/core/src/bin/cli/help.json'));
+  const reference=await read('../../skills/webhelm/references/healagent.md');
+  const help=platformHelp['platform run'];
+  assert.equal(native['platform run'],help);
+  for(const fragment of ['non-interactive','webhelm.healagent.v1','session_id','target_id','metadata.output','stderr','150s','webhelm Skill']){
+    assert.ok(help.includes(fragment),fragment);
+  }
+  const examples=[...reference.matchAll(/```json\n([\s\S]+?)\n```/g)].map(m=>JSON.parse(m[1]));
+  assert.equal(examples.length,2);
+  const [handoff,result]=examples;
+  assert.equal(handoff.protocol,'webhelm.healagent.v1');
+  for(const field of ['cli','instructions','platform','action','session_id','target_id','metadata','input','source','exception','context','logs']){
+    assert.ok(Object.hasOwn(handoff,field),field);
+  }
+  const {validateOutputSchema,validateOutput}=await import('../../runtime/action-output.mjs');
+  validateOutputSchema(handoff.metadata.output);
+  validateOutput(handoff.metadata.output,result);
 });

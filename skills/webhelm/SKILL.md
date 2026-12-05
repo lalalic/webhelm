@@ -5,7 +5,7 @@ description: Use when a task needs real Google Chrome browser control (websites,
 
 # WebHelm
 
-Use WebHelm to work in the user's managed Chrome, including already signed-in sites. For native-site visual collaboration on web, iPhone/app UI or video, read [Design Mode](references/design-mode.md) before opening a Session. Choose an installed platform Action when it supports the user goal; otherwise use a browser Session. Do not create a Session just because a platform exists. **CLI `--help` is authoritative** for syntax and options; do not guess flags.
+Use WebHelm to work in the user's managed Chrome, including already signed-in sites. For native-site visual collaboration on web, iPhone/app UI or video, read [Design Mode](references/design-mode.md) before opening a Session. Choose an installed platform Action when it supports the user goal; otherwise use a browser Session. Do not create a Session just because a platform exists. **CLI `--help` is authoritative**. **HealAgent:** follow the [borrowed Session contract](references/healagent.md) first.
 
 ## Initial setup and prerequisites (one time)
 
@@ -39,7 +39,7 @@ install. Never start a second unmanaged Chrome.
 
 ## Sessions: always start and stop as a pair
 
-Before using a Session, plan **all three commands**: `webhelm session start --url URL` → `webhelm session exec SESSION_ID` → `webhelm session stop SESSION_ID`. Always stop your own Session, even on failure. Human-action handoff may defer cleanup. **HealAgent must never stop its borrowed Session**; read [HealAgent](references/healagent.md). `session start` without `--url` opens `about:blank`—it cannot attach to arbitrary existing tabs. Obtain the URL first:
+Before using a Session, plan **all three commands**: `webhelm session start --url URL` → `webhelm session exec SESSION_ID` → `webhelm session stop SESSION_ID`. Always stop your own Session, even on failure. Human-action handoff may defer cleanup. HealAgent skips setup/start/stop and uses only its borrowed Session. `session start` without `--url` opens `about:blank`—it cannot attach to arbitrary existing tabs. Obtain the URL first:
 
 ```sh
 set -eu

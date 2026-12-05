@@ -37,8 +37,8 @@ Example:
   'platform run': `webhelm platform run — execute an installed site Action
 
 Usage:
-  webhelm platform run PLATFORM ACTION --session-id SESSION_ID [--config FILE] [--url URL]
-  webhelm platform run PLATFORM ACTION --auto-session [--config FILE] [--url URL]
+  webhelm platform run PLATFORM ACTION --session-id SESSION_ID [--config FILE] [--url URL] [--healagent JSON_ARGV]
+  webhelm platform run PLATFORM ACTION --auto-session [--config FILE] [--url URL] [--healagent JSON_ARGV]
   webhelm platform run PLATFORM QUEUED_ACTION [--config FILE]
 
 Arguments:
@@ -60,12 +60,24 @@ Use webhelm platform run PLATFORM ACTION --help for the Action contract, or
 webhelm platform profile PLATFORM ACTION for machine-readable JSON.
 Legacy Actions without declared metadata may require platform source.
 HealAgent runs only if the Action explicitly calls helpers.ai.healagent().
-The command reads a JSON handoff on stdin and returns a single output JSON.
-It borrows the original Session/Tab and must not close or activate it.
+The provider must be non-interactive: no TTY, prompts or waiting for approvals.
+JSON_ARGV and WEBHELM_HEALAGENT are JSON arrays, e.g. ["/path/to/provider","--flag"], not shell strings.
+The flag overrides the CLI environment, then the daemon environment.
+stdin: one JSON document followed by EOF, protocol webhelm.healagent.v1.
+Fields: protocol, cli, instructions, platform, action, session_id, target_id,
+metadata (including output schema), input, source, exception, context, logs.
+stdout: exactly one JSON value matching metadata.output; no wrapper or logs.
+stderr: diagnostics only. Exit 0 on success, nonzero on failure. Deadline: 150s.
+Use the webhelm Skill (SKILL.md and references/healagent.md) as the primary
+browser operation guide. Use the supplied CLI and inherited environment on
+the original Session/Tab; no setup, start, switch, activate or stop.
+The borrowed-Session contract overrides normal Skill lifecycle instructions.
+The original caller owns cleanup.
 Queued Actions use only the Runtime environment's WEBHELM_HEALAGENT.
 Output: JSON Action result. An accepted submission may require later verification.
 
 Examples:
+  webhelm platform run example read-title --session-id SESSION_ID --healagent '["/path/to/provider"]'
   webhelm platform run z new-turn --session-id SESSION_ID --config ./turn.json
   webhelm platform run chatgpt new-turn --config ./turn.json
   webhelm platform run chatgpt new-turn --session-id SESSION_ID --config ./turn.json`,

@@ -82,11 +82,17 @@ export WEBHELM_HEALAGENT='["/absolute/path/to/healagent-adapter"]'
 webhelm platform run example read-title --session-id "$SESSION_ID"
 ```
 
-The adapter reads a single JSON document from stdin (protocol
+The provider must be non-interactive: no TTY, prompts, menus, waiting for
+approval or human input. If blocked by existing permissions, exit nonzero;
+never bypass them. The adapter reads a single UTF-8 JSON document from stdin
+until EOF (protocol
 `webhelm.healagent.v1`, metadata, input, Action source, exception, checkpoint,
 logs, session_id, target_id and absolute cli path), invokes its preferred agent, and emits one
-JSON Action result on stdout. Adapt provider-specific output streams in the
-adapter. Exit nonzero on failure. The trusted adapter receives Action inputs
+JSON Action result on stdout without a wrapper, Markdown or progress.
+Diagnostics belong on stderr only. Exit 0 on success and nonzero on failure.
+See the complete handoff and response examples in
+[HealAgent provider protocol](../skills/webhelm/references/healagent.md).
+Adapt provider-specific output streams in the adapter. The trusted adapter receives Action inputs
 and page access, so opt in only with an appropriate data-sharing policy.
 
 The Runtime retains the Session while the deterministic worker unwinds,
@@ -94,7 +100,12 @@ temporarily admits only token-authenticated exec calls for that Session,
 blocks tab lifecycle helpers, validates target continuity, runs the Action
 verifier, and validates the output schema before returning success. The
 agent process inherits scoped WebHelm CLI environment, including the
-absolute executable path in `WEBHELM_HEALAGENT_CLI`. Use only
+absolute executable path in `WEBHELM_HEALAGENT_CLI`. Load the installed
+webhelm Skill and follow its browser helpers as the primary operation guide.
+The borrowed-Session contract overrides ordinary setup/start/stop and
+other Action/human-handoff procedures. Treat the supplied Action source
+as read-only diagnostic context. Suggested permanent fixes must not change
+the Action result; the current protocol does not persist proposals. Use only
 `webhelm session exec`, `snapshot` or `tools` with the borrowed ID; never
 stop it or invoke another Action. These are capability and cooperative
 process boundaries, not an OS sandbox for a malicious local executable.
@@ -109,6 +120,8 @@ webhelm platform run example read-title --session-id "$SESSION_ID" \
   --healagent "[\"$(command -v node)\",\"$HOME/.agents/skills/webhelm/scripts/healagent-codex.mjs\"]"
 ```
 
-This adapter uses `codex exec` and extracts its last JSON message. Set
+This adapter loads the installed WebHelm Skill and HealAgent reference,
+uses `codex --ask-for-approval never exec`, and extracts its last JSON message. Set
 `WEBHELM_CODEX_BIN` or `WEBHELM_CODEX_PROFILE` in the provider's environment
-if needed; do not bypass sandbox or approval settings.
+if needed; configure authorized non-interactive execution. Do not bypass
+sandbox or approval settings or wait for human approval.
