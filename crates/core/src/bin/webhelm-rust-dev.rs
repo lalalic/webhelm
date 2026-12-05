@@ -180,6 +180,7 @@ async fn run(mut config: Config) -> Result<(), String> {
             node: &config.node,
             entry: &config.repo.join("runtime/service-worker/bridge.mjs"),
             runtime: &service_root,
+            socket: &config.runtime.dir.join("session-node.sock"),
             platforms: &config.platforms,
             managed: config
                 .managed

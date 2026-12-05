@@ -39,7 +39,7 @@ install. Never start a second unmanaged Chrome.
 
 ## Sessions: always start and stop as a pair
 
-Before using a Session, plan **all three commands**: `webhelm session start --url URL` → `webhelm session exec SESSION_ID` → `webhelm session stop SESSION_ID`. Always stop your own Session, even on failure. Only a successful human-action handoff may defer cleanup to normal expiry or user Stop. `session start` without `--url` opens `about:blank`—it cannot attach to arbitrary existing tabs. Obtain the URL first:
+Before using a Session, plan **all three commands**: `webhelm session start --url URL` → `webhelm session exec SESSION_ID` → `webhelm session stop SESSION_ID`. Always stop your own Session, even on failure. Human-action handoff may defer cleanup. **HealAgent must never stop its borrowed Session**; read [HealAgent](references/healagent.md). `session start` without `--url` opens `about:blank`—it cannot attach to arbitrary existing tabs. Obtain the URL first:
 
 ```sh
 set -eu

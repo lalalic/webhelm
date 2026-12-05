@@ -17,6 +17,14 @@ pub enum Invocation {
         session_id: String,
         code: String,
     },
+    Verify {
+        platform: String,
+        action: String,
+        file: String,
+        config: Value,
+        candidate: Value,
+        output: Value,
+    },
     Action {
         platform: String,
         action: String,
@@ -29,12 +37,23 @@ impl Invocation {
         match self {
             Self::Exec { .. } => "Session exec",
             Self::Action { .. } => "Platform action",
+            Self::Verify { .. } => "Action verification",
         }
     }
     pub(super) fn message(self, run: u64, names: &[String], timeout: Duration) -> Value {
         match self {
             Self::Exec { session_id, code } => json!({"type":"run","run":run,"kind":"exec",
                 "sessionId":session_id,"code":code,"timeout":timeout.as_millis() as u64,"names":names}),
+            Self::Verify {
+                platform,
+                action,
+                file,
+                config,
+                candidate,
+                output,
+            } => {
+                json!({"type":"run","run":run,"kind":"verify","platform":platform,"action":action,"resolved":{"file":file},"config":config,"candidate":candidate,"output":output,"names":names})
+            }
             Self::Action {
                 platform,
                 action,

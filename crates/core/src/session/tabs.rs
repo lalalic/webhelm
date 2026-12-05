@@ -41,6 +41,7 @@ pub(super) struct SessionBroker {
     state: Arc<Mutex<State>>,
     lifecycle: Arc<tokio::sync::Mutex<()>>,
     revoked: Arc<AtomicBool>,
+    healing: Arc<AtomicBool>,
     capture: Arc<tokio::sync::Mutex<Option<demo::Capture>>>,
 }
 struct Pin {
@@ -102,8 +103,12 @@ impl SessionBroker {
             })),
             lifecycle: Arc::new(tokio::sync::Mutex::new(())),
             revoked: Arc::new(AtomicBool::new(false)),
+            healing: Arc::new(AtomicBool::new(false)),
             capture: demo::new_capture(),
         }
+    }
+    pub(super) fn set_healing(&self, value: bool) {
+        self.healing.store(value, Ordering::Release);
     }
     pub fn names() -> Vec<String> {
         let mut names = BrowserBroker::names();
@@ -387,6 +392,21 @@ impl SessionBroker {
     }
     async fn invoke(&self, name: &str, args: Vec<Value>) -> Result<Value, String> {
         self.check()?;
+        if self.healing.load(Ordering::Acquire) {
+            if matches!(
+                name,
+                "new_tab" | "close_tab" | "switch_tab" | "activate_tab"
+            ) {
+                return Err(
+                    "HealAgent must use the existing Tab without changing or activating it".into(),
+                );
+            }
+            if name == "js"
+                && target_arg(args.get(1))?.is_some_and(|id| self.current().as_deref() != Some(id))
+            {
+                return Err("HealAgent cannot access another Tab".into());
+            }
+        }
         match name {
             "new_tab" => {
                 self.new_tab(

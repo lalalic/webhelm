@@ -55,6 +55,7 @@ impl PolicyService {
         let mut cmd = Command::new(paths.node);
         cmd.arg(paths.entry)
             .env("WEBHELM_SERVICE_ROOT", paths.runtime)
+            .env("WEBHELM_SERVICE_SOCKET", paths.socket)
             .env("WEBHELM_PLATFORM_DIR", paths.platforms);
         if let Some((config, local)) = paths.managed {
             cmd.env_remove("WEBHELM_SERVICE_ISOLATED")

@@ -14,7 +14,14 @@ impl Drop for Activity<'_> {
 }
 impl Entry {
     pub(super) fn enter(&self) -> Result<Activity<'_>, String> {
+        self.enter_heal(None)
+    }
+    pub(super) fn enter_heal(&self, token: Option<&str>) -> Result<Activity<'_>, String> {
         let mut active = self.activity.lock().unwrap();
+        let heal = self.heal_token.lock().unwrap();
+        if heal.as_deref() != token {
+            return Err("Session execution is reserved for its HealAgent".into());
+        }
         if !self.session.available() {
             return Err("Session is closing or expired".into());
         }

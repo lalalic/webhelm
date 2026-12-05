@@ -4,6 +4,7 @@ import {AsyncLocalStorage} from 'node:async_hooks';
 import {createHelperSdk} from './helper-sdk.mjs';
 import {createSyncClient} from '../protocol/sync-channel.mjs';
 import {executeActionModule} from './action-module.mjs';
+import {validateOutput} from '../action-output.mjs';
 import {createVmExecution} from './session-execution.mjs';
 
 const syncRequest=createSyncClient();
@@ -56,8 +57,16 @@ async function receive(msg){
       value=await runScope.run(run,()=>executeVm(msg));
     }else{
       const helpers=sdk(names,()=>run);
+      // A handoff terminates the Action invocation before an external Agent
+      // uses the Session worker. No nested worker lock or continuation.
+      if(msg.kind==='action')helpers.ai={healagent:async({error,context}={})=>{
+        const request=new Error(JSON.stringify({error:String(error?.message??error??'Action recovery requested'),context:context??null}));
+        request.name='HealAgentRequested';
+        throw request;
+      }};
       const log=(...items)=>emitLog(run,items.map(v=>typeof v==='string'?v:JSON.stringify(v)).join(' '));
-      value=await executeActionModule({file:resolved.file,platform,action,helpers,config,log});
+      if(msg.kind==='verify')validateOutput(msg.output,msg.candidate);
+      value=await executeActionModule({file:resolved.file,platform,action,helpers,config,log,verify:msg.kind==='verify',candidate:msg.candidate});
     }
     result={type:'result',run,ok:true,value};
   }catch(error){

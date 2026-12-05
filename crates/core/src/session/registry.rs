@@ -18,6 +18,7 @@ pub(super) struct Entry {
     pub(super) session: ManagedSession,
     pub(super) last_used: AtomicU64,
     pub(super) activity: std::sync::Mutex<usize>,
+    pub(super) heal_token: std::sync::Mutex<Option<String>>,
     pub(super) design: Mutex<super::design::DesignState>,
     pub(super) user_action: std::sync::Mutex<Option<super::user_action::UserAction>>,
     pub(super) resume_gate: Mutex<()>,
@@ -99,7 +100,13 @@ impl SessionRegistry {
         if !self.sessions.lock().await.contains_key(id) {
             return Ok(json!({"session_id":id,"already_closed":true}));
         }
-        e.session.begin_close();
+        {
+            let _activity = e.activity.lock().unwrap();
+            if e.heal_token.lock().unwrap().is_some() {
+                return Err("Session is held by HealAgent".into());
+            }
+            e.session.begin_close();
+        }
         self.close_demo(id, &e).await?;
         self.close_design_record(id).await?;
         let mut released = e.returned_tabs.lock().await;
@@ -163,6 +170,7 @@ impl SessionRegistry {
                 session,
                 last_used: AtomicU64::new(now()),
                 activity: std::sync::Mutex::new(0),
+                heal_token: std::sync::Mutex::new(None),
                 design: Mutex::new(super::design::DesignState::default()),
                 stop_gate: Mutex::new(()),
                 user_action: std::sync::Mutex::new(None),
@@ -270,6 +278,12 @@ impl SessionRegistry {
             .await;
         entry.last_used.store(now(), Ordering::Release);
         let r = result?;
+        if r.result
+            .as_ref()
+            .is_err_and(|e| e.name == "HealAgentRequested")
+        {
+            return self.heal_action(&entry, &req, &file, r).await;
+        }
         Ok(match r.result {
             Ok(value) => json!({"ok":true,"logs":r.stdout,"wire_value":value}),
             Err(error) => {
@@ -302,7 +316,7 @@ impl SessionRegistry {
             "exec" => {
                 let id = required(&req, "session_id")?;
                 let e = self.get(id).await?;
-                let _activity = e.enter()?;
+                let _activity = e.enter_heal(req["heal_token"].as_str())?;
                 let r = e.session.exec(required(&req, "code")?, DEADLINE).await;
                 e.last_used.store(now(), Ordering::Release);
                 let r = r?;

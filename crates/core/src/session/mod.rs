@@ -6,6 +6,7 @@ mod design;
 mod diagnostics;
 pub mod extension;
 mod files;
+mod healagent;
 mod helpers;
 pub mod lease;
 mod maintenance;
@@ -140,6 +141,35 @@ impl ManagedSession {
             deadline,
         )
         .await
+    }
+    async fn verify_healed(
+        &self,
+        platform: &str,
+        action: &str,
+        file: &Path,
+        config: Value,
+        candidate: Value,
+        output: Value,
+    ) -> Result<RunReceipt, String> {
+        self.run(
+            Invocation::Verify {
+                platform: platform.into(),
+                action: action.into(),
+                file: file.to_str().ok_or("Invalid Action path")?.into(),
+                config,
+                candidate,
+                output,
+            },
+            Duration::from_secs(30),
+        )
+        .await
+    }
+    async fn heal_ready(&self) -> bool {
+        self.available()
+            && self
+                .worker
+                .try_lock()
+                .is_ok_and(|w| !w.poisoned() && w.pending_effects() == 0)
     }
     async fn run(&self, invocation: Invocation, deadline: Duration) -> Result<RunReceipt, String> {
         if self.closing.load(Ordering::Acquire) {

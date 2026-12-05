@@ -4,9 +4,10 @@ import {createManagement} from './management.mjs';
 import {decodeValue} from '../protocol/worker-wire.mjs';
 import {randomUUID} from 'node:crypto';
 import {PlatformQueueRegistry} from '../queue-registry.mjs';
-import {resolveAction,resolveAutomaticAction,validateConfig,queueForAction} from '../platforms.mjs';
+import {resolveAction,resolveAutomaticAction,validateConfig,queueForAction,contractFor} from '../platforms.mjs';
 import {LocalCredits,actionSucceeded,CREDIT_DB} from '../local-credits.mjs';
 import {join} from 'node:path';
+import {validateOutputSchema,validateOutput,healagentCommand} from '../action-output.mjs';
 import {startLocalFileServer} from '../local-file-server.mjs';
 import {createSiteKeepaliveScheduler,heartbeatPageTitle} from '../site-keepalive.mjs';
 
@@ -60,21 +61,27 @@ async function runAction(req,automatic=false,heartbeatSite=null){
    try{
     const resolved=automatic?resolveAutomaticAction(platform,action,{root:platforms}):resolveAction(platform,action,{root:platforms});
     validateConfig(platform,action,config,resolved.manifest);
+    const metadata=contractFor(resolved.manifest,resolved.name);
+    if(metadata.output!==undefined)validateOutputSchema(metadata.output);
+    // Only trusted invocation policy or daemon environment supplies the
+    // executable, never a published Action or its input/metadata.
+    const healagent=heartbeatSite===null&&resolved.name.toLowerCase()!=='heartbeat'?healagentCommand(req.healagent??process.env.WEBHELM_HEALAGENT):null;
     management.record(resolved,platform);
     const credits=resolved.credits,heartbeat=heartbeatSite!==null||resolved.name.toLowerCase()==='heartbeat';
     if(heartbeat&&credits!==0)throw Error('Heartbeat Actions must be free');
     if(!heartbeat)reservation=wallet.reserve(platform,resolved.name,credits);
-    const r=await core('action',{session_id:sid,platform,action,file:resolved.file,config});
+    const r=await core('action',{session_id:sid,platform,action,file:resolved.file,config,metadata,healagent,heal_socket:process.env.WEBHELM_SERVICE_SOCKET});
     logs=r.logs||[];
     if(r.ok!==true)throw Error(r.error||'Action failed');
-    const value=decodeValue(r.wire_value);
+    const value=r.healed===true?r.wire_value:decodeValue(r.wire_value);
+    if(metadata.output!==undefined)validateOutput(metadata.output,value);
     // Serialize before charging: incompatible receipts are failures.
     const stdout=actionOutput(logs,value);
     const title=heartbeatSite&&value?.status==='alive'?heartbeatPageTitle(await core('page-info',{session_id:sid}),heartbeatSite):'';
     const success=actionSucceeded(value,req.success,credits);
     const payment=heartbeat?{charged:0,balance:wallet.status().balance}:wallet.settle(reservation,success);
     reservation=null;
-    return {ok:true,stdout,stderr:'',value,credits:payment,...(heartbeatSite?{heartbeat_title:title}:{})};
+    return {ok:true,stdout,stderr:'',value,credits:payment,...(r.healed===true?{healed:true}:{}),...(heartbeatSite?{heartbeat_title:title}:{})};
    }catch(error){
     if(reservation)try{wallet.settle(reservation,false)}catch(e){console.error('Settlement requires review:',e.message)}
     return {ok:false,stdout:logs.join('\n').slice(-40000),stderr:'',error:error.name+': '+error.message};
@@ -85,9 +92,9 @@ async function runAction(req,automatic=false,heartbeatSite=null){
  }
  result.cleanup=cleanup;
  if(result.ok&&result.value&&typeof result.value==='object'&&!Array.isArray(result.value)){
-  const {ok,cleanup,credits,...fields}=result.value;Object.assign(result,fields);
+  const {ok,cleanup,credits,healed,...fields}=result.value;Object.assign(result,fields);
  }
- return {platform,action,workspace_supported:started.workspace_supported??null,session_mode:auto?'auto_session_no_self_heal':'caller_owned_self_heal_capable',self_heal_capable:!auto,result};
+ return {platform,action,workspace_supported:started.workspace_supported??null,session_mode:auto?(result.healed===true?'auto_session_healed':'auto_session_no_self_heal'):'caller_owned_self_heal_capable',self_heal_capable:!auto||result.healed===true,result};
 }
 
 // The existing JS policy owns transaction-local callbacks and the exact

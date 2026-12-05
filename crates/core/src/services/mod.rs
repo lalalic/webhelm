@@ -101,6 +101,7 @@ pub struct ServicePaths<'a> {
     pub node: &'a Path,
     pub entry: &'a Path,
     pub runtime: &'a Path,
+    pub socket: &'a Path,
     pub platforms: &'a Path,
     pub managed: Option<(&'a Path, &'a Path)>,
 }

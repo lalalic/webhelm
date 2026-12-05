@@ -46,6 +46,7 @@ fn parse_command(value: &Value) -> Result<Option<Vec<String>>, String> {
 impl SessionRegistry {
     pub(super) async fn ask_user(&self, req: &Value) -> Result<Value, String> {
         let entry = self.get(required(req, "session_id")?).await?;
+        let _activity = entry.enter()?;
         let _gate = entry
             .resume_gate
             .try_lock()
@@ -73,6 +74,7 @@ impl SessionRegistry {
 
     pub(super) async fn resume_user(&self, req: &Value) -> Result<Value, String> {
         let entry = self.get(required(req, "session_id")?).await?;
+        let _activity = entry.enter()?;
         let _gate = entry
             .resume_gate
             .try_lock()

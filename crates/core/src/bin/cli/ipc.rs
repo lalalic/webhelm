@@ -78,7 +78,7 @@ fn duration(op: &str) -> Duration {
         "stop" | "start" | "start-local-file" | "design-start-local-file" => 90000,
         "stop-all" | "stop-workspace" => 120000,
         "exec" => 45000,
-        "platform-run" => 240000,
+        "platform-run" => 600000,
         _ => 60000,
     };
     Duration::from_millis(
@@ -86,7 +86,7 @@ fn duration(op: &str) -> Duration {
             .ok()
             .and_then(|s| s.parse::<u64>().ok())
             .filter(|n| *n > 0)
-            .map(|n| n.clamp(50, 300000))
+            .map(|n| n.clamp(50, if op == "platform-run" { 600000 } else { 300000 }))
             .unwrap_or(ms),
     )
 }
@@ -124,6 +124,19 @@ pub async fn request(payload: Value) -> Result<Value, String> {
     .map_err(|_| format!("WebHelm IPC {op} timed out"))?
 }
 pub async fn ready() -> Result<Value, String> {
+    // Borrowed recovery execution must never start or upgrade a Runtime.
+    if env::var_os("WEBHELM_HEALAGENT_SESSION_ID").is_some() {
+        let p = request(json!({"op":"ping"})).await?;
+        if p["ok"] != true
+            || !matches!(
+                p["implementation"].as_str(),
+                Some("rust-production" | "rust-development")
+            )
+        {
+            return Err("HealAgent requires the existing Rust Runtime".into());
+        }
+        return Ok(p);
+    }
     if env::var("WEBHELM_RUST_ONLY").as_deref() == Ok("1") {
         let p = request(json!({"op":"ping"})).await?;
         if p["ok"] != true || p["implementation"] != "rust-development" {
@@ -169,6 +182,12 @@ pub async fn ready() -> Result<Value, String> {
 pub async fn owned(id: &str) -> Result<(), String> {
     if id.is_empty() {
         return Err("session id is required".into());
+    }
+    if env::var("WEBHELM_HEALAGENT_SESSION_ID").as_deref() == Ok(id)
+        && env::var_os("WEBHELM_HEALAGENT_TOKEN").is_some()
+    {
+        // The daemon validates the actual lease token on every exec.
+        return Ok(());
     }
     let list = request(json!({"op":"list"})).await?;
     if !list["sessions"].as_array().is_some_and(|s| {

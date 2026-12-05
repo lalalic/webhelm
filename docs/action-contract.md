@@ -24,3 +24,91 @@ The Advance dialog renders title/description/fields using text content, includin
 ## Review and publish
 
 Update manifests from the implementation and delegated helper contracts, regenerate the catalog with the Actions repository's `python3 platforms/_generate_catalog.py`, run its `--check`, and run Actions and Runtime tests. Verify both help forms and JSON profile before executing. Use owned browser sessions for read-only smoke tests. Never treat field metadata as authorization for publication, payments or generation.
+
+## Action output and HealAgent
+
+`context` is optional free-form domain knowledge and constraints. `output`
+is an optional JSON Schema subset: `type` (or array of types), `properties`,
+`required`, `additionalProperties` (boolean), `items`, `enum`, `const`,
+`title` and `description`. Supported types are object, array, string, number,
+integer, boolean and null. Unknown keywords fail before Action execution;
+declared outputs are validated for normal and recovered results. Legacy
+Actions with no output remain compatible.
+
+```yaml
+actions:
+  read-title:
+    path: actions/read-title.mjs
+    title: Read the target page title
+    description: Return the title of the current page.
+    context: Do not navigate or change Tabs.
+    output:
+      type: object
+      properties:
+        title: {type: string}
+      required: [title]
+      additionalProperties: false
+```
+
+```javascript
+export async function run({helpers}) {
+  try {
+    return {title: await helpers.title()};
+  } catch (error) {
+    return await helpers.ai.healagent({error});
+  }
+}
+// The Runtime runs this read-only verifier on the original Tab after
+// recovery; returning anything other than true fails the Action.
+export async function verify({helpers, config, result}) {
+  return typeof result.title === 'string' && result.title === await helpers.title();
+}
+```
+
+The helper is an explicit terminal handoff, not an in-place step retry.
+An optional `context` argument is execution state (e.g. whether a write
+was attempted); it cannot redefine the goal. An output schema and verifier
+are mandatory for recovery. Do not hand off invalid inputs or ambiguous
+irreversible writes unless the verifier and checkpoint make recovery safe.
+
+Provider selection for a direct Action: `--healagent JSON_ARGV` overrides the
+invoking CLI's `WEBHELM_HEALAGENT`, then the daemon's environment. Only the
+daemon environment is used for durable Queue runs. Commands are trusted
+local executable argv arrays, never shell strings or manifest-provided
+executables. No provider is launched when unset or when normal code succeeds.
+
+```sh
+export WEBHELM_HEALAGENT='["/absolute/path/to/healagent-adapter"]'
+webhelm platform run example read-title --session-id "$SESSION_ID"
+```
+
+The adapter reads a single JSON document from stdin (protocol
+`webhelm.healagent.v1`, metadata, input, Action source, exception, checkpoint,
+logs, session_id, target_id and absolute cli path), invokes its preferred agent, and emits one
+JSON Action result on stdout. Adapt provider-specific output streams in the
+adapter. Exit nonzero on failure. The trusted adapter receives Action inputs
+and page access, so opt in only with an appropriate data-sharing policy.
+
+The Runtime retains the Session while the deterministic worker unwinds,
+temporarily admits only token-authenticated exec calls for that Session,
+blocks tab lifecycle helpers, validates target continuity, runs the Action
+verifier, and validates the output schema before returning success. The
+agent process inherits scoped WebHelm CLI environment, including the
+absolute executable path in `WEBHELM_HEALAGENT_CLI`. Use only
+`webhelm session exec`, `snapshot` or `tools` with the borrowed ID; never
+stop it or invoke another Action. These are capability and cooperative
+process boundaries, not an OS sandbox for a malicious local executable.
+The caller owns cleanup (including automatic Session cleanup after the
+Action). Recovery has a 150-second provider deadline and is attempted once.
+
+Optional Codex adapter (requires the user's installed Codex CLI and its
+normal sandbox/approval policy to permit WebHelm Session commands):
+
+```sh
+webhelm platform run example read-title --session-id "$SESSION_ID" \
+  --healagent "[\"$(command -v node)\",\"$HOME/.agents/skills/webhelm/scripts/healagent-codex.mjs\"]"
+```
+
+This adapter uses `codex exec` and extracts its last JSON message. Set
+`WEBHELM_CODEX_BIN` or `WEBHELM_CODEX_PROFILE` in the provider's environment
+if needed; do not bypass sandbox or approval settings.

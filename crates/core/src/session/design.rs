@@ -108,6 +108,7 @@ impl SessionRegistry {
     }
     pub(super) async fn design_stop(&self, id: &str) -> Result<Value, String> {
         let entry = self.get(id).await?;
+        let _activity = entry.enter()?;
         if entry.session.lease.workspace != "WebHelm" {
             return Err("No active WebHelm Session".into());
         }

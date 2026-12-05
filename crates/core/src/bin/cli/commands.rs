@@ -145,7 +145,11 @@ async fn session(args: &[String]) -> Result<(Value, i32), String> {
             }
         }
     };
-    let r = request(json!({"op":"exec","session_id":id,"code":code})).await?;
+    let mut p = json!({"op":"exec","session_id":id,"code":code});
+    if let Ok(token) = env::var("WEBHELM_HEALAGENT_TOKEN") {
+        p["heal_token"] = json!(token);
+    }
+    let r = request(p).await?;
     if cmd == "exec" {
         let code = if r["ok"] == true { 0 } else { 1 };
         return Ok((r, code));
@@ -192,6 +196,30 @@ async fn platform(args: &[String]) -> Result<(Value, i32), String> {
     if has(args, "--mode") {
         return Err("--mode has been removed; use --session-id for direct execution or omit for a registered Queue".into());
     }
+    let healagent_raw = option(args, "--healagent")
+        .map(str::to_owned)
+        .or_else(|| env::var("WEBHELM_HEALAGENT").ok());
+    if has(args, "--healagent") && option(args, "--healagent").is_none() {
+        return Err("--healagent requires JSON argv".into());
+    }
+    let healagent = healagent_raw
+        .map(|raw| {
+            serde_json::from_str::<Value>(&raw)
+                .map_err(|_| "HealAgent command must be a JSON argv array")
+        })
+        .transpose()?;
+    if let Some(ref argv) = healagent {
+        if !argv.as_array().is_some_and(|a| {
+            !a.is_empty()
+                && a.len() <= 64
+                && a.iter().all(|v| {
+                    v.as_str()
+                        .is_some_and(|s| !s.is_empty() && s.len() <= 8192 && !s.contains('\0'))
+                })
+        }) {
+            return Err("HealAgent command must be a nonempty JSON argv array".into());
+        }
+    }
     let sid = option(args, "--session-id");
     let auto = has(args, "--auto-session");
     if sid.is_some() && auto {
@@ -206,6 +234,9 @@ async fn platform(args: &[String]) -> Result<(Value, i32), String> {
     )
     .await?;
     if sid.is_none() && !auto {
+        if healagent.is_some() {
+            return Err("Per-call HealAgent requires --session-id or --auto-session; Queue uses daemon configuration".into());
+        }
         let queue = plan["queue"].as_str().ok_or(
             "platform run requires --session-id; use --auto-session only for one-shot actions",
         )?;
@@ -229,6 +260,9 @@ async fn platform(args: &[String]) -> Result<(Value, i32), String> {
         ));
     }
     let mut p = json!({"op":"platform-run","platform":platform,"action":action,"config":config,"auto_session":auto,"workspace":"WebHelm"});
+    if let Some(argv) = healagent {
+        p["healagent"] = argv;
+    }
     if let Some(id) = sid {
         p["session_id"] = json!(id);
     }

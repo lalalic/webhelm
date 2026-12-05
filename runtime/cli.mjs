@@ -13,6 +13,7 @@ import { upgradeRuntime,installControlPlane } from './auto-update.mjs';
 import { candidate,selection,switchEngine,assertNoSwitch,installSelected,legacyEntry } from './engine-selection.mjs';
 import { stageRelease } from './release-integrity.mjs';
 import { cliHelp } from './cli-help.mjs';
+import {healagentCommand} from './action-output.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const CLI_WORKSPACE = 'WebHelm';
@@ -46,6 +47,8 @@ async function runPlatform(args) {
   const resolved=resolveAction(platform,action);
   const config = loadConfig(args);
   if (arg(args,'--mode') !== undefined) throw Error('--mode has been removed; use --session-id for direct execution or omit for a registered Queue');
+  if(has(args,'--healagent')&&arg(args,'--healagent')===undefined)throw Error('--healagent requires JSON argv');
+  const healagent=healagentCommand(arg(args,'--healagent')??process.env.WEBHELM_HEALAGENT);
   const sid = arg(args, '--session-id');
   if (sid) await requireCliSession(sid);
   const auto = has(args, '--auto-session');
@@ -53,6 +56,7 @@ async function runPlatform(args) {
   if (sid && auto) throw Error('--session-id and --auto-session are mutually exclusive');
   const registeredQueue=await queueForAction(platform,action);
   if (registeredQueue && !sid && !auto) {
+    if(healagent)throw Error("Per-call HealAgent requires --session-id or --auto-session; Queue uses daemon configuration");
     const receipt=await request({op:'queue-enqueue',platform,queue:registeredQueue,
       config:{...config,idempotency_key:config.idempotency_key||randomUUID(),mergeable:config.mergeable??false}});
     if (!receipt.ok || !receipt.queue_id) throw Error('queue returned an invalid acceptance receipt');
@@ -62,7 +66,7 @@ async function runPlatform(args) {
   }
   if (!sid && !auto) throw Error('platform run requires --session-id; use --auto-session only for one-shot actions');
   return request({op:'platform-run', platform, action, config,
-    session_id:sid, auto_session:auto, url:arg(args, '--url'), workspace:CLI_WORKSPACE});
+    session_id:sid, auto_session:auto, ...(healagent?{healagent}:{}), url:arg(args, '--url'), workspace:CLI_WORKSPACE});
 }
 
 // The agent CLI is not a Workspace provisioning interface. Other workspaces
@@ -76,6 +80,7 @@ function onlyCliWorkspace(sessions) {
 }
 async function requireCliSession(sessionId) {
   if (!sessionId) throw Error('session id is required');
+  if(process.env.WEBHELM_HEALAGENT_SESSION_ID===sessionId&&process.env.WEBHELM_HEALAGENT_TOKEN)return;
   const listed = await request({op:'list'});
   if (!onlyCliWorkspace(listed.sessions).some(item=>item.session_id===sessionId))
     throw Error(`Session ${sessionId} is not owned by the WebHelm CLI workspace`);
@@ -97,6 +102,9 @@ async function main(args = process.argv.slice(2)) {
     return console.log(cliHelp(topics));
   }
   rejectWorkspaceOverride(args);
+  const borrowed=process.env.WEBHELM_HEALAGENT_SESSION_ID;
+  if(borrowed&&!(group==='session'&&['exec','snapshot','tools'].includes(command)&&args[2]===borrowed))
+    throw Error('HealAgent may only operate its borrowed Session; caller owns cleanup');
   if (group === '--version' || group === '-V') return console.log(JSON.parse(fs.readFileSync(path.join(ROOT,'..','package.json'),'utf8')).version);
   if(group==='engine'){
     if(command==='status'&&args.length===2)return emit(selection());

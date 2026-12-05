@@ -13,13 +13,14 @@ export const LOCK=process.env.WEBHELM_LOCK||path.join(RUNTIME,'session-node.lock
 export function ipcTimeoutMs(op) {
   const override=Number(process.env.WEBHELM_IPC_TIMEOUT_MS);
   if(Number.isFinite(override) && override>0)
-    return Math.max(50,Math.min(300000,override));
+    return Math.max(50,Math.min(op==='platform-run'?600000:300000,override));
   return ({ping:5000,heartbeat:15000,list:15000,capacity:30000,
     stop:90000,'stop-all':120000,'stop-workspace':120000,
-    exec:45000,'platform-run':240000,start:90000,'start-local-file':90000,'design-start-local-file':90000}[op] || 60000);
+    exec:45000,'platform-run':600000,start:90000,'start-local-file':90000,'design-start-local-file':90000}[op] || 60000);
 }
 export async function request(payload,ensure=true){
-  if(ensure)await ensureDaemon();
+  if(payload?.op==='exec'&&process.env.WEBHELM_HEALAGENT_TOKEN)payload={...payload,heal_token:process.env.WEBHELM_HEALAGENT_TOKEN};
+  if(ensure&&!process.env.WEBHELM_HEALAGENT_SESSION_ID)await ensureDaemon();
   return new Promise((resolve,reject)=>{
     const conn=net.createConnection(SOCKET);
     const op=payload?.op||'unknown';

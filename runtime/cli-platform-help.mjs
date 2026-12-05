@@ -49,6 +49,7 @@ Options:
   --session-id ID Reuse a caller-owned Session (normal interactive mode)
   --auto-session  Create and release a Session for one self-contained Action
   --config FILE   Read a JSON object of Action-specific inputs (default: {})
+  --healagent JSON_ARGV  Trusted recovery CLI for this direct invocation; overrides WEBHELM_HEALAGENT
   --url URL       Optional initial URL for a browser Action
   -h, --help     Show help without executing an Action
 
@@ -58,6 +59,10 @@ queues/*.mjs makes a no-Session invocation asynchronous and durable; providing
 Use webhelm platform run PLATFORM ACTION --help for the Action contract, or
 webhelm platform profile PLATFORM ACTION for machine-readable JSON.
 Legacy Actions without declared metadata may require platform source.
+HealAgent runs only if the Action explicitly calls helpers.ai.healagent().
+The command reads a JSON handoff on stdin and returns a single output JSON.
+It borrows the original Session/Tab and must not close or activate it.
+Queued Actions use only the Runtime environment's WEBHELM_HEALAGENT.
 Output: JSON Action result. An accepted submission may require later verification.
 
 Examples:
