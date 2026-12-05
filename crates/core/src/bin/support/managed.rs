@@ -17,7 +17,6 @@ pub struct Managed {
     pub config: PathBuf,
     pub local: PathBuf,
     pub chrome: Value,
-    pub version: String,
     profile: PathBuf,
 }
 impl Managed {
@@ -128,7 +127,6 @@ impl Managed {
             config,
             local,
             chrome,
-            version,
             profile,
         };
         let runtime = Runtime::prepare_managed(dir, platforms, recover, &managed.identity())?;
@@ -246,6 +244,30 @@ impl Managed {
         Self::independent(&browser)?;
         self.chrome = chrome;
         Ok(browser)
+    }
+    // Extension and Runtime have independent release identities. A Runtime
+    // replacement must verify the *installed* Extension, never demand that
+    // chrome.runtime.getManifest().version equals the new Core version.
+    pub fn installed_extension_version(&self) -> Result<String, String> {
+        let file = self.local.join("extension/manifest.json");
+        let metadata = std::fs::symlink_metadata(&file).map_err(|e| e.to_string())?;
+        if !metadata.is_file() || metadata.len() > 65536 {
+            return Err("Invalid installed Extension manifest".into());
+        }
+        let manifest: Value =
+            serde_json::from_slice(&std::fs::read(file).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+        manifest["version"]
+            .as_str()
+            .filter(|v| {
+                let parts: Vec<_> = v.split('.').collect();
+                parts.len() == 3
+                    && parts
+                        .iter()
+                        .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+            })
+            .map(str::to_owned)
+            .ok_or_else(|| "Invalid installed Extension version".into())
     }
     pub fn identity(&self) -> Value {
         json!({"pid":self.chrome["pid"],"port":self.chrome["port"],"profile_dir":self.chrome["profile_dir"]})

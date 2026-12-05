@@ -149,10 +149,11 @@ async fn run(mut config: Config) -> Result<(), String> {
         }
     }
     if let Some(managed) = &config.managed {
+        let expected_extension = managed.installed_extension_version()?;
         if std::env::var("WEBHELM_MANAGED_PREPARED").as_deref() == Ok("1") {
-            extension.verify_version_silent(&managed.version).await?;
+            extension.verify_version_silent(&expected_extension).await?;
         } else {
-            extension.verify_version(&managed.version).await?;
+            extension.verify_version(&expected_extension).await?;
         }
     } else {
         extension.wait_ready().await?;

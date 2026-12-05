@@ -1,0 +1,44 @@
+# Runtime and Extension upgrades
+
+The normal `webhelm upgrade` is an idle-gated, signed Runtime-only
+replacement. It **must not** load/reload Chrome Extension, activate a Tab,
+restart Chrome, or change the installed Extension release. Reuse the
+existing `restart-state` policy: Workspaces with
+`blockRuntimeRestart: false` (such as WeChat) are exempt when quiescent.
+Do not replace that policy with a blanket `session_count > 0` check.
+
+Use `webhelm engine status` to inspect separate Runtime/Extension selections.
+
+## Explicit force
+
+```sh
+webhelm upgrade --force
+webhelm engine switch rust RELEASE SHA256 --force
+# For developers invoking the selector directly:
+node scripts/rust-engine.mjs rust RELEASE SHA256 --force
+```
+
+`--force` skips Session, Queue, and restart-state readiness checks,
+including when an older Rust daemon lacks the force handshake.
+It can stop old Sessions, interrupt Queue work, and navigate browser Tabs.
+It is **not** the zero-focus/no-navigation path. Never automatically use
+force in a scheduled upgrade. It still requires a signed, verified release,
+a matching Chrome owner/IPC lock, exclusive switch ownership, and rollback
+fencing.
+
+## Independent Extension update
+
+Only update Extension when explicitly requested. The version-changing
+Runtime-only path does not modify it.
+
+```sh
+WEBHELM_EXTENSION_UPDATE_APPROVED=1   node scripts/rust-engine.mjs extension RELEASE SHA256
+# --force deliberately bypasses the Extension busy-page preflight,
+# but not upgrade-helper identity and browser ownership checks.
+node scripts/rust-engine.mjs extension RELEASE SHA256 --force
+```
+
+An ordinary Extension update defers on non-idle, loading, or active
+Extension pages and preserves native Chrome Tab and Group identities.
+For full implementation and E2E test instructions, read
+`docs/rust-managed-engine.md` in the development repository.

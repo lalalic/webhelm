@@ -33,10 +33,10 @@ pub async fn run(args: Vec<OsString>) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let config = home.join(".config/webhelm");
     let journal = read_receipt(&config.join("engine-switch.lock"))?;
-    if !["old", "next"]
+    if !["old", "next", "extension_target", "extension_previous"]
         .iter()
         .any(|key| journal[*key]["release"] == json!(target))
-        || !["old", "next"]
+        || !["old", "next", "extension_target", "extension_previous"]
             .iter()
             .any(|key| journal[*key]["release"] == json!(owner))
     {

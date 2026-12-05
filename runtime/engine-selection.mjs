@@ -12,6 +12,7 @@ import {preflightSilentUpgrade} from './extension-upgrade-preflight.mjs';
 import {verifyRelease} from './release-integrity.mjs';
 
 const selectionPath=path.join(CONFIG_ROOT,'engine-selection.json');
+const extensionSelectionPath=path.join(CONFIG_ROOT,'extension-selection.json');
 const switchPath=path.join(CONFIG_ROOT,'engine-switch.lock');
 const running=path.join(RUNTIME_DIR,'running-generation.json');
 const abandoned=path.join(RUNTIME_DIR,'abandoned-recovery.json');
@@ -30,6 +31,17 @@ function validateChoice(v){
 }
 export function selection(){
  return present(selectionPath)?validateChoice(readPrivate(selectionPath)):{...nodeChoice};
+}
+export function extensionSelection(){
+ return present(extensionSelectionPath)?validateChoice(readPrivate(extensionSelectionPath)):selection();
+}
+async function writeExtensionChoice(value){
+ validateChoice(value);
+ if(value.engine!=='rust')throw Error('Extension requires a Rust release');
+ const file=extensionSelectionPath+'.'+randomUUID()+'.tmp';
+ const fd=await fsp.open(file,'wx',0o600);
+ try{await fd.writeFile(JSON.stringify(value)+'\n');await fd.sync();}finally{await fd.close();}
+ try{await fsp.rename(file,extensionSelectionPath);}finally{await fsp.rm(file,{force:true});}
 }
 export function assertNoSwitch(){
  if(present(switchPath))throw Error('Engine switch is in progress or unresolved; refusing implicit daemon startup');
@@ -135,10 +147,19 @@ export async function sessionsPermitRestart(request, count){
   return state.restart_allowed===true&&state.blocking_session_count===0&&state.blocking_lease_count===0;
  }catch{return false;}
 }
-async function prepare(request){
+async function prepare(request,{force=false}={}){
  for(let i=0;i<80;i++){
-  const r=await request({op:'upgrade-prepare'},false);
+  let r;
+  try{r=await request({op:'upgrade-prepare',force},false)}
+  catch(error){
+   if(force&&/unknown op: upgrade-prepare|unknown command: upgrade-prepare/.test(String(error.message)))
+    return {force_fallback:true,reason:'legacy_upgrade_protocol'};
+   throw error;
+  }
   if(r.ready)return r;
+  // Older Rust daemons know upgrade-prepare but not its force flag.
+  // A forced operator may signal the verified *supervisor* instead.
+  if(force && r.deferred && r.reason==='daemon_busy')return {...r,force_fallback:true};
   if(r.reason==='already_preparing')throw Error('Another upgrade already prepared');
   await sleep(250);
  }
@@ -220,10 +241,23 @@ export function legacyEntry(){
 // Switch only a healthy idle incumbent. Keep a durable exclusive journal
 // throughout stop/start. Failed activation can roll back only after the
 // attempted child exits and all ownership markers are absent.
-export async function switchEngine(next,{request,nodeEntry}){
+// Separate Extension maintenance from Runtime-only replacement.
+export async function updateExtension(target,{request,nodeEntry,force=false}){
+ if(!force&&process.env.WEBHELM_EXTENSION_UPDATE_APPROVED!=='1')throw Error('Explicit Extension update approval required');
+ return switchEngine(selection(),{request,nodeEntry,extensionTarget:target,force});
+}
+export async function switchEngine(next,{request,nodeEntry,extensionTarget=null,force=false}){
+ if(typeof force!=='boolean')throw Error('force must be boolean');
  assertDefaultLayout();validateChoice(next);
  if(next.engine==='rust')await verifyRelease(next.release,next.sha256);
+ if(extensionTarget){
+  if(!force&&process.env.WEBHELM_EXTENSION_UPDATE_APPROVED!=='1')throw Error('Explicit Extension update approval required');
+  validateChoice(extensionTarget);
+  if(extensionTarget.engine!=='rust')throw Error('Invalid Extension target');
+  await verifyRelease(extensionTarget.release,extensionTarget.sha256);
+ }
  const old=selection();
+ if(extensionTarget&&(old.engine!=='rust'||extensionTarget.version!==old.version))throw Error('Update Runtime first; Extension target must match the running Runtime version');
  if(old.engine==='rust')await verifyRelease(old.release,old.sha256);
  // Serialize with the incumbent npm updater, including its pointer stage.
  const updaterLock=path.join(RUNTIME_DIR,'auto-upgrade.lock');
@@ -236,7 +270,7 @@ export async function switchEngine(next,{request,nodeEntry}){
  let clear=false,prepared=false,committed=false,attempt=null;
  try{
   if(JSON.stringify(old)!==JSON.stringify(selection()))throw Error('Engine selection changed during preparation');
-  await fd.writeFile(JSON.stringify({schema:1,pid:process.pid,old,next})+'\n');await fd.sync();
+  await fd.writeFile(JSON.stringify({schema:1,pid:process.pid,force,old,next,...(extensionTarget?{extension_target:extensionTarget,extension_previous:extensionSelection(),operation:"extension-update"}:{operation:"runtime-swap"})})+'\n');await fd.sync();
   const incumbent=await request({op:'ping'},false);
   if(!matches(old,incumbent)||incumbent.chrome_guard?.status!=='healthy'||!incumbent.managed_chrome?.pid)throw Error('Incumbent identity/health mismatch');
   const nodeVersion=nodeEntry?JSON.parse(await fsp.readFile(path.join(path.dirname(nodeEntry),'../package.json'),'utf8')).version:null;
@@ -245,37 +279,55 @@ export async function switchEngine(next,{request,nodeEntry}){
   const versionChange=next.engine==='rust'?next.version!==incumbent.version:nodeVersion!==incumbent.version;
   if(versionChange&&(old.engine!=='rust'||next.engine!=='rust'))throw Error('Cross-version engine migration requires two verified Rust releases');
   if(versionChange&&next.engine==='rust'&&next.version.split('.').map(Number)[0]<incumbent.version.split('.').map(Number)[0])throw Error('Refusing major version downgrade');
-  if(JSON.stringify(old)===JSON.stringify(next)){clear=true;return {changed:false,engine:old.engine,pid:incumbent.pid};}
-  const refreshOwner=refreshCapable(next)?next:refreshCapable(old)?old:null;
-  if(versionChange&&!refreshOwner)throw Error('Silent Extension upgrade requires a capable release; Chrome will not be restarted');
-  // Same-version legacy engine switches retain the original contract. A
-  // refresh-capable Rust pair also handles changed files at the same version.
-  const refresh=old.engine==='rust'&&next.engine==='rust'&&refreshOwner;
-  const sessions=await request({op:'list'},false);
-  if(!await sessionsPermitRestart(request,sessions.session_count))throw Error('Active Sessions; refusing engine switch');
-  const queue=await request({op:'queue-list'},false);
-  // First production selector intentionally refuses active or pending
-  // delivery work. Upgrade protocol separately supports durable pending.
-  if(!Array.isArray(queue.items)||queue.items.length)throw Error('Nonempty Queue; refusing engine switch');
+  if(JSON.stringify(old)===JSON.stringify(next)&&!extensionTarget){clear=true;return {changed:false,engine:old.engine,pid:incumbent.pid};}
+  const previousExtension=old.engine==='rust'?extensionSelection():null;
+  if(previousExtension)await verifyRelease(previousExtension.release,previousExtension.sha256);
+  const refresh=Boolean(extensionTarget);
+  const refreshOwner=refresh?(refreshCapable(extensionTarget)?extensionTarget:refreshCapable(old)?old:null):null;
+  if(refresh&&!refreshOwner)throw Error('Explicit Extension update requires a capable helper');
+  if(!force){
+   const sessions=await request({op:'list'},false);
+   // Honor per-Workspace blockRuntimeRestart exemptions via restart-state.
+   if(!await sessionsPermitRestart(request,sessions.session_count))throw Error('Active Sessions; refusing engine switch');
+   const queue=await request({op:'queue-list'},false);
+   // The automatic path must defer until Queue work is empty.
+   if(!Array.isArray(queue.items)||queue.items.length)throw Error('Nonempty Queue; refusing engine switch');
+  }
+  // --force skips both queries, but not exclusive process ownership/integrity.
   if(!Number.isSafeInteger(incumbent.pid)||incumbent.pid<=1||Number(fs.readFileSync(lock,'utf8').trim())!==incumbent.pid)throw Error('Incumbent IPC lock identity mismatch');
-  const p=await prepare(request);prepared=true;
-  if(p.pid!==incumbent.pid)throw Error('Incumbent changed during prepare');
-  if(refresh)await preflightSilentUpgrade(incumbent.managed_chrome.endpoint);
-  const stopped=await request({op:'upgrade-commit'},false);
-  if(!stopped.stopping||stopped.pid!==incumbent.pid)throw Error('Invalid commit receipt');
+  const p=await prepare(request,{force});
+  prepared=p.ready===true;
+  if(!p.force_fallback&&p.pid!==incumbent.pid)throw Error('Incumbent changed during prepare');
+  if(p.force_fallback&&!force)throw Error('Unapproved forced daemon stop');
+  if(refresh&&!force)await preflightSilentUpgrade(incumbent.managed_chrome.endpoint);
+  if(previousExtension&&!present(extensionSelectionPath))await writeExtensionChoice(previousExtension);
+  if(p.force_fallback){
+   // Older daemons cannot acknowledge forced preparation. Stop the
+   // authenticated managed supervisor (which drains its own child);
+   // never signal an arbitrary PID or touch the Chrome PID.
+   const pid=incumbent.implementation==='rust-production'?
+    incumbent.supervisor_pid:incumbent.pid;
+   if(!Number.isSafeInteger(pid)||pid<=1||pid===incumbent.managed_chrome.pid)
+    throw Error('Unverified supervisor identity for forced cutover');
+   process.kill(pid,'SIGTERM');
+  }else{
+   const stopped=await request({op:'upgrade-commit'},false);
+   if(!stopped.stopping||stopped.pid!==incumbent.pid)throw Error('Invalid commit receipt');
+  }
   committed=true;prepared=false;
   await waitVacant(incumbent.pid,incumbent.implementation==='rust-production'?incumbent.supervisor_pid:undefined);
   try{
-   if(refresh)refreshExtension(refreshOwner,next,incumbent.managed_chrome.pid);
-   await writeChoice(next);
+   if(refresh)refreshExtension(refreshOwner,extensionTarget,incumbent.managed_chrome.pid);
+   if(!refresh)await writeChoice(next);
    attempt=await launch(next,nodeEntry,{prepared:true});
    const ready=await awaitHealthy(next,request,incumbent.managed_chrome.pid,attempt,incumbent.managed_chrome.profile_dir);
+   if(refresh)await writeExtensionChoice(extensionTarget);
    if(next.engine==='rust'){
     if(!ready.upgrade_pending)throw Error('Rust activation gate was not held');
     const r=await request({op:'upgrade-release'},false);
     if(!r.released)throw Error('Rust activation release failed');
    }
-   clear=true;return {changed:true,engine:next.engine,pid:ready.pid,chrome_pid:ready.managed_chrome.pid};
+   clear=true;return {changed:!refresh,extension_updated:refresh,engine:next.engine,pid:ready.pid,chrome_pid:ready.managed_chrome.pid};
   }catch(error){
    if(attempt){
     // Signal only the child launched by this transaction; never a PID
@@ -286,15 +338,16 @@ export async function switchEngine(next,{request,nodeEntry}){
    }
    await waitVacant();
    if(refresh){
-    try{refreshExtension(refreshOwner,old,incumbent.managed_chrome.pid)}
+    try{refreshExtension(refreshOwner,previousExtension,incumbent.managed_chrome.pid)}
     catch(restoreError){
      // A new candidate may be verified on disk yet fail to launch its
      // helper. The incumbent remains trusted and must own restoration.
      if(refreshOwner?.release===old.release||!refreshCapable(old))throw restoreError;
-     refreshExtension(old,old,incumbent.managed_chrome.pid);
+     refreshExtension(old,previousExtension,incumbent.managed_chrome.pid);
     }
    }
    await writeChoice(old);
+   if(refresh)await writeExtensionChoice(previousExtension);
    const restoredAttempt=await launch(old,nodeEntry,{prepared:old.engine==='rust'});
 
    const restored=await awaitHealthy(old,request,incumbent.managed_chrome.pid,restoredAttempt,incumbent.managed_chrome.profile_dir);

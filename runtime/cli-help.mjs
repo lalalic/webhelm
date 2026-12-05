@@ -19,8 +19,8 @@ Commands:
   webhelm engine status                    Show persistent engine selection (offline)
   webhelm engine install RELEASE SHA256 --confirm  Install verified Rust bundle on an unused Runtime
   webhelm engine stage RELEASE SHA256      Verify and stage a local Rust candidate
-  webhelm engine switch node --confirm     Explicitly switch to Node
-  webhelm engine switch rust RELEASE SHA256 --confirm   Explicitly switch to Rust
+  webhelm engine switch node --confirm [--force]     Explicitly switch to Node
+  webhelm engine switch rust RELEASE SHA256 --confirm [--force]   Explicitly switch to Rust
   webhelm status                           Report browser and daemon status (JSON)
   webhelm ensure                           Check and recover managed Chrome health
   webhelm upgrade [--force]                Check GitHub Releases and upgrade the Runtime
@@ -85,15 +85,18 @@ New installations report published Action counts and ad receipts every 15 minute
 Usage:
   webhelm engine status
   webhelm engine stage RELEASE SHA256
-  webhelm engine switch node --confirm
-  webhelm engine switch rust RELEASE SHA256 --confirm
+  webhelm engine switch node --confirm [--force]
+  webhelm engine switch rust RELEASE SHA256 --confirm [--force]
 
 Status reads persistent selection without starting Chrome.
 Stage verifies the trusted manifest digest and installs a local candidate
 alongside the existing Runtime. It does not activate the candidate.
-Switch requires a healthy incumbent, no blocking
-Sessions or pending Queue work, and explicit --confirm. Failed clean launch
-rolls back; uncertain ownership blocks takeover. Version-changing upgrades hot-reload the Extension and keep the original Chrome process.
+Switch requires a healthy incumbent, restart-state approval and no pending
+Queue work, plus explicit --confirm. --force skips Session/Queue readiness,
+but may stop active Sessions or navigate Tabs. It never bypasses signed
+release integrity, process identity, or exclusive ownership.
+Failed activation rolls back; Runtime switches never reload the Extension.
+The Extension update is a separate explicit operation.
 The updater downloads a verified platform release using its exact-version release index.
 `,
   setup: `webhelm setup — prepare local Actions and managed Chrome
@@ -108,7 +111,13 @@ Output: JSON with status, Actions checkout path, daemon and browser details.
 
 Example:
   webhelm setup`,
-  upgrade: `webhelm upgrade — update the npm Runtime when safely idle\n\nUsage:\n  webhelm upgrade [--force]\n\nChecks npm once. Stages newer Runtime without executing install scripts.\nCutover waits until blocking Sessions and in-flight queue workers are idle;\notherwise reports deferred and retries on the next hourly LaunchAgent run.\nOld daemons without the upgrade protocol defer safely.\n--force bypasses idle checks and sends SIGTERM to the verified WebHelm\ndaemon (including legacy versions), which is then restarted.\nActive Sessions and in-flight queue work may be interrupted.\nThe hourly updater never uses --force.\nNever updates a source-mode checkout or deliberately restarts Chrome.\n\nOutput: JSON current, upgraded, deferred, or source_checkout.`,
+  upgrade: `webhelm upgrade — update the npm Runtime when safely idle\n\nUsage:\n  webhelm upgrade [--force]\n\nChecks npm once. Stages newer Runtime without executing install scripts.\nCutover waits until blocking Sessions and in-flight queue workers are idle;\notherwise reports deferred and retries on the next hourly LaunchAgent run.\nOld daemons without the upgrade protocol defer safely.\n--force bypasses Session/Queue readiness and the restart policy; it
+authorizes a disruptive cutover, which can stop Sessions, navigate Tabs,
+or interrupt in-flight Queue work. It does NOT bypass release integrity,
+exclusive ownership, Chrome identity, or rollback checks.
+Runtime-only upgrades do not reload Chrome Extension.
+The hourly updater never uses --force.
+Never updates a source-mode checkout or deliberately restarts Chrome.\n\nOutput: JSON current, upgraded, deferred, or source_checkout.`,
   status: `webhelm status — inspect managed browser and daemon
 
 Usage:

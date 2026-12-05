@@ -32,6 +32,9 @@ Chrome is missing, report the prerequisite and let the user install it;
 do not download Node or silently replace an existing Runtime. If the global
 CLI directory is not on PATH, use `~/.local/bin/webhelm` directly.
 
+For Runtime maintenance, consult [Upgrade contracts](references/runtime-upgrades.md).
+Never use `--force` unless explicitly requested.
+
 For a previously installed healthy Core, skip bootstrap. Use
 `webhelm ensure` if recovery is needed and `webhelm platform list` to discover
 Actions. An existing 2.x daemon requires an explicit upgrade, not a fresh

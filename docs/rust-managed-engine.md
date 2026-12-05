@@ -267,3 +267,47 @@ potentially visible Extension page causes a safe defer, not a reload.
 Headless-only tests use mock-keychain/basic password store to avoid
 macOS Keychain dialogs; production Chrome flags are unchanged. Cold startup remains available for a truly stopped
 browser. Workspace restoration preserves the user's group expansion state.
+
+
+### Runtime hot replacement versus Extension update (v3.0.8+)
+
+Runtime replacement and Chrome Extension update are **separate transactions**.
+A normal `rust-engine.mjs rust RELEASE SHA256` upgrades the verified Runtime
+without calling `Extensions.loadUnpacked`, `chrome.runtime.reload`, staging
+Extension files, or navigating/activating Chrome tabs. New Runtime startup
+validates the **currently installed** Extension manifest version, which may
+be older than the Runtime. The independent Extension owner is pinned in the
+private `~/.config/webhelm/extension-selection.json` receipt on first swap;
+subsequent Runtime upgrades never update that receipt or the installed
+Extension folder.
+
+The separate command is opt-in and must target a verified release with the
+same version as the running Runtime:
+
+```bash
+WEBHELM_EXTENSION_UPDATE_APPROVED=1 node scripts/rust-engine.mjs extension RELEASE SHA256
+```
+
+This operation runs the Extension-specific preflight and exclusive refresh
+helper, preserves inactive idle tabs by parking them, and verifies restoration
+and rollback. A non-idle or visible Extension page defers **only** this
+separate update; it does not block a Runtime-only replacement. The Runtime
+selector remains unchanged by Extension updates.
+
+Resident Session readiness follows the existing per-Workspace
+`blockRuntimeRestart: false` policy, including WeChat. The upgrade
+admission fence rechecks it before stopping the old Runtime. Until a
+no-navigation lease handoff is implemented, normal Rust shutdown can
+return even permitted resident Sessions to their idle pages; therefore
+**restart-tolerant is not equivalent to preserving the active browser URL**
+and must not be advertised as a perfect silent upgrade.
+
+`webhelm upgrade --force`, `webhelm engine switch rust RELEASE SHA256 --force`,
+and `rust-engine.mjs rust RELEASE SHA256 --force`
+explicitly bypass Session/Queue readiness and the `upgrade-prepare`
+restart-state policy, as does `rust-engine.mjs extension RELEASE SHA256 --force`
+for Extension-specific page checks. Force may terminate active work and
+navigate or re-group tabs. It does not bypass release signature/hash
+integrity, Chrome identity/lock validation, or upgrade rollback fencing.
+The automatic hourly updater never uses force. The Skill reference
+`skills/webhelm/references/runtime-upgrades.md` documents the commands.

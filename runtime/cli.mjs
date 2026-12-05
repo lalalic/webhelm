@@ -10,7 +10,7 @@ import { ACTIONS_DIR, ensureActions, publishActions } from './actions-repo.mjs';
 import { activateRuntime, currentRuntimePath, installLoginGuard, installRuntimeUpdate, migrateLegacyRuntimeCli, stageRuntimeForLoginGuard } from './login-guard.mjs';
 import {fetchRelease,githubReleaseIndex} from './release-fetch.mjs';
 import { upgradeRuntime,installControlPlane } from './auto-update.mjs';
-import { candidate,selection,switchEngine,assertNoSwitch,installSelected,legacyEntry } from './engine-selection.mjs';
+import { candidate,selection,extensionSelection,switchEngine,assertNoSwitch,installSelected,legacyEntry } from './engine-selection.mjs';
 import { stageRelease } from './release-integrity.mjs';
 import { cliHelp } from './cli-help.mjs';
 import {healagentCommand} from './action-output.mjs';
@@ -107,7 +107,7 @@ async function main(args = process.argv.slice(2)) {
     throw Error('HealAgent may only operate its borrowed Session; caller owns cleanup');
   if (group === '--version' || group === '-V') return console.log(JSON.parse(fs.readFileSync(path.join(ROOT,'..','package.json'),'utf8')).version);
   if(group==='engine'){
-    if(command==='status'&&args.length===2)return emit(selection());
+    if(command==='status'&&args.length===2)return emit({...selection(),extension:extensionSelection()});
     if(command==='stage'&&args.length===4){
       const choice=await candidate(args[2],args[3]);
       return emit(await stageRelease(choice.release,choice.sha256,path.join(os.homedir(),'.local/share/webhelm/rust-releases')));
@@ -120,15 +120,19 @@ async function main(args = process.argv.slice(2)) {
     }
     if(command==='switch'){
       const engine=args[2];
-      if(!['node','rust'].includes(engine)||args.at(-1)!=='--confirm'||args.length!==(engine==='rust'?6:4))
-        throw Error('engine switch node --confirm | engine switch rust RELEASE SHA256 --confirm');
+      const flags=args.slice(engine==='rust'?5:3);
+      const force=flags.includes('--force');
+      if(!['node','rust'].includes(engine)||flags.length<1||flags.length>2||
+       flags.some(f=>!['--confirm','--force'].includes(f))||new Set(flags).size!==flags.length||
+       (!force&&!flags.includes('--confirm')))
+        throw Error('engine switch node --confirm [--force] | engine switch rust RELEASE SHA256 --confirm [--force]');
       const next=engine==='rust'?await candidate(args[3],args[4]):{schema:1,engine:'node'};
-      const result=await switchEngine(next,{request,nodeEntry:legacyEntry()});
+      const result=await switchEngine(next,{request,nodeEntry:legacyEntry(),force});
       emit(result.changed&&next.engine==='rust'?{...result,...installControlPlane(next)}:result);
       if(result.rolled_back)process.exitCode=1;
       return;
     }
-    throw Error('engine status | stage RELEASE SHA256 | switch node --confirm | switch rust RELEASE SHA256 --confirm');
+    throw Error('engine status | stage RELEASE SHA256 | switch node --confirm [--force] | switch rust RELEASE SHA256 --confirm [--force]');
   }
   if(group==='stats'){
     if(args.length!==2||!['status','enable','disable'].includes(command))throw Error('stats status | enable | disable');

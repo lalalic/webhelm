@@ -19,7 +19,15 @@ pub async fn handshake(
                 if let Err(reason) = gate.begin() {
                     return Ok(json!({"ok":true,"deferred":true,"reason":reason}));
                 }
-                let result = registry.restart_state().await;
+                if req.get("force").is_some_and(|v|!v.is_boolean()){
+                    return Err("force must be boolean".into());
+                }
+                let force=req["force"]==true;
+                let result=if force {
+                    Ok(json!({"restart_allowed":true,"forced":true,"warning":"Active Sessions may be stopped and Tabs may navigate during shutdown"}))
+                }else{
+                    registry.restart_state().await
+                };
                 let ready = result.as_ref().is_ok_and(|r| r["restart_allowed"] == true);
                 gate.finish(ready);
                 let mut state = result

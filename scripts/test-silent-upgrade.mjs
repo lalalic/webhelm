@@ -21,7 +21,7 @@ await fs.cp(path.join(root,'crates/core/tests/fixtures/policy-platforms'),path.j
 const file=path.join(home,'proof.html');await fs.writeFile(file,`<title>Foreground proof</title><script>window.focusEvents=[];for(const e of ['focus','blur','visibilitychange','pagehide','pageshow'])(e==='visibilitychange'?document:window).addEventListener(e,()=>window.focusEvents.push({event:e,visibility:document.visibilityState,focused:document.hasFocus(),time:Date.now()}));</script>`);
 const url=pathToFileURL(file).href;
 const {request}=await import('../runtime/core/ipc/client.mjs');
-const {candidate,installSelected,switchEngine,selection}=await import('../runtime/engine-selection.mjs');
+const {candidate,installSelected,switchEngine,selection,extensionSelection,updateExtension}=await import('../runtime/engine-selection.mjs');
 const {sealRelease}=await import('../runtime/release-integrity.mjs');
 const call=(op,args={})=>request({op,...args},false);
 async function wait(fn,label,ms=40000){
@@ -56,7 +56,7 @@ async function extensionEval(p,expression){
   return r.result.value;
  }finally{ws.close()}
 }
-const snapshot=p=>extensionEval(p,`(async()=>({version:chrome.runtime.getManifest().version,active:(await chrome.tabs.query({active:true})).map(t=>({id:t.id,url:t.url,windowId:t.windowId})),groups:(await chrome.tabGroups.query({})).map(g=>({id:g.id,title:g.title,collapsed:g.collapsed,windowId:g.windowId})),tabs:(await chrome.tabs.query({})).filter(t=>t.url===${JSON.stringify(url)}||t.url?.startsWith('chrome-extension://kkkpgmhpoeceojalkpfdidffdfnlgdog/helm.html?')).map(t=>({id:t.id,groupId:t.groupId,url:t.url,active:t.active,windowId:t.windowId,index:t.index}))}))()`);
+const snapshot=p=>extensionEval(p,`(async()=>({version:chrome.runtime.getManifest().version,active:(await chrome.tabs.query({active:true})).map(t=>({id:t.id,url:t.url,windowId:t.windowId})),groups:(await chrome.tabGroups.query({})).map(g=>({id:g.id,title:g.title,collapsed:g.collapsed,windowId:g.windowId})),tabs:(await chrome.tabs.query({})).filter(t=>t.url===${JSON.stringify(url)}||t.url?.startsWith('chrome-extension://kkkpgmhpoeceojalkpfdidffdfnlgdog/')).map(t=>({id:t.id,groupId:t.groupId,url:t.url,active:t.active,windowId:t.windowId,index:t.index}))}))()`);
 let pass=false;
 try{
  const old=await candidate(oldPath,oldSha),next=await candidate(newPath,newSha);
@@ -80,25 +80,41 @@ try{
  };
  const focusProbe=await watchFocus();
  const advance=await extensionEval(first,"chrome.tabs.create({url:chrome.runtime.getURL('actions.html'),active:false}).then(t=>t.id)");
- await assert.rejects(switchEngine(next,{request,nodeEntry:null}),/Non-idle WebHelm|silent upgrade deferred/);
- await extensionEval(first,`chrome.tabs.remove(${advance}).then(()=>true)`);
- assert.equal((await call('ping')).pid,first.pid,'Preflight must not restart the Runtime');
+ const withAdvance=await wait(async()=>{const v=await snapshot(first);return v.tabs.some(t=>t.url?.endsWith('/actions.html'))?v:null},'Advance tab');
+ // Normal Runtime switch must NEVER reload Extension, including when a
+ // visible-capable but inactive Extension UI page exists.
+ assert.equal(withAdvance.version,old.version);
+ // Reuse the existing restart-tolerant Workspace policy. It must not be
+ // replaced with a blanket session_count>0 veto.
+ const configured=await call('workspace-create',{name:'WeChat',pool_size:1,block_runtime_restart:false});
+ assert.equal(configured.blockRuntimeRestart,false);
+ const resident=await call('start',{url:'about:blank',workspace:'WeChat'});
+ const allowed=await call('restart-state');
+ assert.equal(allowed.session_count,1);
+ assert.equal(allowed.restart_allowed,true,'WeChat exemption must not block Runtime updates');
+ assert.equal(allowed.blocking_session_count,0);
+ await call('stop',{session_id:resident.session_id});
  const blocked=await call('start',{url:'about:blank'});
+ const duringBlock=await snapshot(first);
  await assert.rejects(switchEngine(next,{request,nodeEntry:null}),/Active Sessions/);
+ assert.deepEqual(await snapshot(first),duringBlock,'Blocked Session must not be touched');
  await call('stop',{session_id:blocked.session_id});
+ const afterResident=await snapshot(first);
  const switched=await switchEngine(next,{request,nodeEntry:null});
+ assert.equal(switched.extension_updated,false);
  assert.equal(switched.changed,true,JSON.stringify(switched));
  const after=await call('ping');assert.notEqual(after.pid,first.pid);assert.equal(after.version,next.version);
  assert.equal(after.managed_chrome.pid,first.managed_chrome.pid);
  const observed=await snapshot(after);
- assert.equal(observed.version,next.version);
- assert.deepEqual(observed.active,before.active);assert.deepEqual(observed.groups,before.groups);assert.deepEqual(observed.tabs,before.tabs);
+ assert.equal(observed.version,old.version,'Runtime-only upgrade must leave installed Extension on old version');
+ assert.equal(extensionSelection().release,old.release,'Runtime must pin installed Extension independently');
+ assert.equal(JSON.parse(await fs.readFile(path.join(local,'extension/manifest.json'),'utf8')).version,old.version);
+ assert.deepEqual(observed.active,afterResident.active);assert.deepEqual(observed.groups,afterResident.groups);assert.deepEqual(observed.tabs,afterResident.tabs);
  const focus=await focusProbe();
  assert.deepEqual(focus.events,[],'Foreground tab changed focus or visibility DURING upgrade');
  assert.equal(focus.visible,'visible');assert.equal(focus.focused,true);
- console.log('SILENT_CROSS_VERSION_PASS',JSON.stringify({old:old.version,new:next.version,chrome:after.managed_chrome.pid,oldCore:first.pid,newCore:after.pid,active:observed.active,groups:observed.groups}));
- // A verified but unstartable newer candidate must roll back the Extension
- // and Core on that same Chrome, without changing the selected user tab.
+ console.log('RUNTIME_ONLY_NO_EXTENSION_RELOAD_PASS',JSON.stringify({old:old.version,new:next.version,extension:observed.version,chrome:after.managed_chrome.pid,oldCore:first.pid,newCore:after.pid,active:observed.active,groups:observed.groups}));
+ // A broken Runtime candidate must roll back the Runtime only; Extension stays intact.
  const broken=path.join(home,'broken');await fs.cp(next.release,broken,{recursive:true});
  await fs.unlink(path.join(broken,'release-integrity.json'));
  const version=next.version.split('.').map(Number);version[2]++;const fakeVersion=version.join('.');
@@ -114,7 +130,33 @@ try{
  const rollbackFocus=await rollbackFocusProbe();
  assert.deepEqual(rollbackFocus.events,[],'Foreground Tab changed focus during rollback');
  assert.equal(rollbackFocus.focused,true);assert.equal(rollbackFocus.visible,'visible');
- console.log('SILENT_ROLLBACK_PASS',JSON.stringify({chrome:restored.managed_chrome.pid,core:restored.pid,extension:next.version}));
+ console.log('RUNTIME_ONLY_ROLLBACK_PASS',JSON.stringify({chrome:restored.managed_chrome.pid,core:restored.pid,extension:observed.version}));
+ // A separate, explicitly approved Extension operation must enforce its own
+ // preflight; the inactive Advance page blocks it but did not block Runtime.
+ process.env.WEBHELM_EXTENSION_UPDATE_APPROVED='1';
+ await assert.rejects(updateExtension(next,{request,nodeEntry:null}),/Non-idle WebHelm|silent upgrade deferred/);
+ assert.equal((await call('ping')).pid,restored.pid);
+ await extensionEval(restored,`chrome.tabs.remove(${advance}).then(()=>true)`);
+ const beforeExtension=await snapshot(restored);
+ const extensionFocusProbe=await watchFocus();
+ const extensionChange=await updateExtension(next,{request,nodeEntry:null});
+ assert.equal(extensionChange.extension_updated,true,JSON.stringify(extensionChange));
+ assert.equal(extensionChange.changed,false);
+ assert.equal(selection().release,next.release);
+ assert.equal(extensionSelection().release,next.release);
+ const updated=await call('ping');
+ assert.notEqual(updated.pid,restored.pid);
+ assert.equal(updated.version,next.version);
+ assert.equal(updated.managed_chrome.pid,first.managed_chrome.pid);
+ const extObserved=await snapshot(updated);
+ assert.equal(extObserved.version,next.version);
+ assert.deepEqual(extObserved.active,beforeExtension.active);
+ assert.deepEqual(extObserved.groups,beforeExtension.groups);
+ assert.deepEqual(extObserved.tabs,beforeExtension.tabs);
+ const extensionFocus=await extensionFocusProbe();
+ assert.deepEqual(extensionFocus.events,[]);
+ assert.equal(extensionFocus.focused,true);
+ console.log('EXPLICIT_EXTENSION_UPDATE_PASS',JSON.stringify({chrome:updated.managed_chrome.pid,core:updated.pid,extension:extObserved.version}));
  pass=true;
 }finally{
  try{await stop()}catch(e){pass=false;console.error('Fixture stop:',e.message)}

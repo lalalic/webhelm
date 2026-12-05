@@ -63,3 +63,16 @@ test('selected Rust refuses a live recorded process or pending recovery without 
  await assert.rejects(run(code),/Unresolved Rust owner receipt/);
  await assert.rejects(fs.lstat(path.join(config,'engine-switch.lock')),e=>e.code==='ENOENT');
 });
+
+
+test('Runtime and Extension have independent persistent release identities',async t=>{
+ const {config,run}=await fixture(t);
+ const base="import {selection,extensionSelection,updateExtension} from './runtime/engine-selection.mjs';";
+ const prev={schema:1,engine:'rust',release:'/example/old',version:'3.0.7',sha256:'a'.repeat(64)};
+ const next={schema:1,engine:'rust',release:'/example/new',version:'3.0.8',sha256:'b'.repeat(64)};
+ await fs.writeFile(path.join(config,'engine-selection.json'),JSON.stringify(next),{mode:0o600});
+ assert.equal(JSON.parse((await run(base+'console.log(JSON.stringify(extensionSelection()))')).stdout).release,next.release);
+ await fs.writeFile(path.join(config,'extension-selection.json'),JSON.stringify(prev),{mode:0o600});
+ assert.equal(JSON.parse((await run(base+'console.log(JSON.stringify(extensionSelection()))')).stdout).release,prev.release);
+ await assert.rejects(run(base+'await updateExtension(selection(),{request:null,nodeEntry:null})'),/Explicit Extension update approval required/);
+});

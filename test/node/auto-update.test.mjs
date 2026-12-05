@@ -70,8 +70,16 @@ test('restart policy permits only explicit zero-blocker receipts; legacy and unc
  assert.equal(await sessionsPermitRestart(async()=>{throw Error('unsupported')},1),false);
 });
 
-test('Rust updater refuses forceful upgrade of active ownership',async()=>{
- await assert.rejects(upgradeRuntime({force:true}),/never force-stops/);
+test('force is explicit and not an implicit downgrade or browser restart',async()=>{
+ const prior=process.env.WEBHELM_SOURCE_MODE;
+ try{
+  process.env.WEBHELM_SOURCE_MODE='1';
+  const result=await upgradeRuntime({force:true,latest:async()=>{throw Error('No download for source');}});
+  assert.equal(result.status,'source_checkout');
+ }finally{
+  if(prior===undefined)delete process.env.WEBHELM_SOURCE_MODE;
+  else process.env.WEBHELM_SOURCE_MODE=prior;
+ }
 });
 
 test('npm distribution index download verifies package identity and skips lifecycle scripts',()=>{

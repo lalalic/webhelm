@@ -63,7 +63,6 @@ export function installControlPlane(choice,{home=os.homedir(),apply=true}={}){
 
 export async function upgradeRuntime({home=os.homedir(),latest=null,index=null,download=fetchRelease,
  requestFn=request,apply=true,force=false}={}){
- if(force)throw Error('3.x upgrade never force-stops active work');
  if(process.env.WEBHELM_SOURCE_MODE==='1')return {status:'source_checkout',upgraded:false};
  const selected=selection();
  if(selected.engine!=='rust')return {status:'deferred',upgraded:false,reason:'explicit_rust_migration_required'};
@@ -73,10 +72,13 @@ export async function upgradeRuntime({home=os.homedir(),latest=null,index=null,d
  const metadata=official||(await index(version));
  const staged=await download(metadata,version,{home});
  const next=await candidate(staged.path,staged.sha256);
- const before=await requestFn({op:'ping'},false);
- if(!await sessionsPermitRestart(requestFn,before.session_count)||(await requestFn({op:'queue-list'},false)).items.length)return {status:'deferred',upgraded:false,reason:'daemon_busy',latest:version};
- const result=await switchEngine(next,{request:requestFn,nodeEntry:null});
+ if(!force){
+  const before=await requestFn({op:'ping'},false);
+  if(!await sessionsPermitRestart(requestFn,before.session_count)||(await requestFn({op:'queue-list'},false)).items.length)
+   return {status:'deferred',upgraded:false,reason:'daemon_busy',latest:version};
+ }
+ const result=await switchEngine(next,{request:requestFn,nodeEntry:null,force});
  if(result.rolled_back)return {status:'rolled_back',upgraded:false,...result};
  const control=installControlPlane(next,{home,apply});
- return {status:'upgraded',upgraded:true,from:selected.version,to:next.version,...result,...control};
+ return {status:'upgraded',upgraded:true,from:selected.version,to:next.version,forced:force,...result,...control};
 }
