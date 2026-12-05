@@ -107,15 +107,12 @@ async fn main_run(args: Vec<String>) -> Result<i32, String> {
     {
         return Err("CLI is restricted to the WebHelm workspace; applications must provision custom workspaces through the daemon API".into());
     }
-    if let Ok(sid) = env::var("WEBHELM_HEALAGENT_SESSION_ID") {
-        if !(group == "session"
+    if let Ok(sid) = env::var("WEBHELM_HEALAGENT_SESSION_ID")
+        && !(group == "session"
             && matches!(cmd, "exec" | "snapshot" | "tools")
             && args.get(2) == Some(&sid))
-        {
-            return Err(
-                "HealAgent may only operate its borrowed Session; caller owns cleanup".into(),
-            );
-        }
+    {
+        return Err("HealAgent may only operate its borrowed Session; caller owns cleanup".into());
     }
     if matches!(group, "--version" | "-V") {
         println!("{}", env!("CARGO_PKG_VERSION"));

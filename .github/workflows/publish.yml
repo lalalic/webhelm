@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {runner: macos-14, platform: darwin, arch: arm64}
+          - {runner: macos-15, platform: darwin, arch: arm64}
           - {runner: macos-15-intel, platform: darwin, arch: x64}
           - {runner: ubuntu-24.04, platform: linux, arch: x64}
           - {runner: ubuntu-24.04-arm, platform: linux, arch: arm64}
@@ -30,6 +30,9 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - uses: dtolnay/rust-toolchain@stable
+      - name: Verify native runner architecture
+        shell: bash
+        run: node -e 'if(process.platform!==process.argv[1] || process.arch!==process.argv[2]) throw Error("Runner platform/architecture mismatch")' "${{ matrix.platform }}" "${{ matrix.arch }}"
       - run: npm ci --no-audit --no-fund
       - run: npm test
       - run: cargo test --locked --workspace

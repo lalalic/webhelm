@@ -208,17 +208,17 @@ async fn platform(args: &[String]) -> Result<(Value, i32), String> {
                 .map_err(|_| "HealAgent command must be a JSON argv array")
         })
         .transpose()?;
-    if let Some(ref argv) = healagent {
-        if !argv.as_array().is_some_and(|a| {
+    if let Some(ref argv) = healagent
+        && !argv.as_array().is_some_and(|a| {
             !a.is_empty()
                 && a.len() <= 64
                 && a.iter().all(|v| {
                     v.as_str()
                         .is_some_and(|s| !s.is_empty() && s.len() <= 8192 && !s.contains('\0'))
                 })
-        }) {
-            return Err("HealAgent command must be a nonempty JSON argv array".into());
-        }
+        })
+    {
+        return Err("HealAgent command must be a nonempty JSON argv array".into());
     }
     let sid = option(args, "--session-id");
     let auto = has(args, "--auto-session");

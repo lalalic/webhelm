@@ -175,7 +175,7 @@ impl SessionRegistry {
             }
             let verified=entry.session.verify_healed(required(req,"platform")?,required(req,"action")?,file,req["config"].clone(),candidate.clone(),metadata["output"].clone()).await?;
             match verified.result {
-                Ok(v) if v==json!(true)=>{},
+                Ok(serde_json::Value::Bool(true))=>{},
                 Ok(_)=>return Err("HealAgent result failed Action verify()".into()),
                 Err(e)=>return Err(format!("HealAgent result validation: {}",e.message)),
             }
