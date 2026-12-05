@@ -172,3 +172,35 @@ Core crash recovery, rollback, and preserved browser storage and SQLite.
 Full regression: 18 Rust, 11 Chrome E2E, 276 Node22 and 276 Node25.
 Candidate: 2.0.0-arm64-61fd6b559420182d8b5957f14, 348 files.
 Manifest SHA256: 61fd6b559420182d8b5957f14c4784f8bfffbc67dd573d2069eeb68b99a89821.
+
+## Managed Supervisor loss while Core is alive
+
+Managed Core must be launched by its actual supervisor with an explicit
+expected parent PID and its own process group. It captures that PID
+before startup, records it in the owner receipt, and reports the
+captured identity (never a newly inherited parent). It checks parent
+identity at startup and every 200 ms while serving. Loss of the parent
+stops new IPC admission and enters the existing orderly shutdown path:
+drain admitted requests and queue/keepalive work, stop Sessions, release
+leases, shut down the policy service, and clear ownership only after
+successful cleanup. The independent Chrome is preserved. LoginGuard
+then starts the same selected release. Until the old ownership markers
+are cleared, autostart continues to fail closed.
+
+A real fixture kills the supervisor with SIGKILL after a trusted
+zero-credit Action writes a marker proving it is executing in its
+worker. The finite Action finishes; Core drains and releases the
+Session, Worker and IPC ownership, and the generated LoginGuard
+command launches a new supervisor and Core. The old supervisor
+3046 and Core 3047 are replaced by 3084 and 3085; Chrome PID 2937
+remains unchanged, zero old workers, queue receipt and wallet retained.
+An earlier probe killed the supervisor before IPC admission and was
+correctly refused; the corrected marker-based probe distinguishes
+admitted work from unaccepted requests. The complete managed fixture
+also passes normal switch, rollback, Core crash recovery and cold
+startup, with no duplicate fixture delivery.
+
+This is graceful orphan-Core recovery, not recovery of a simultaneously
+dead supervisor and Core, a permanently hung Core, or a failed Chrome.
+Uncertain cleanup still blocks takeover. No production launchd domain,
+profile or wallet was changed during this fault injection.

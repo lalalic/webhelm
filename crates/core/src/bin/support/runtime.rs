@@ -143,12 +143,12 @@ impl Runtime {
             _owner: owner,
         })
     }
-    pub fn mark_managed_running(&self, chrome: &Value) -> Result<(), String> {
+    pub fn mark_managed_running(&self, chrome: &Value, supervisor_pid: u32) -> Result<(), String> {
         write_receipt(
             &self.dir.join(RUNNING),
             &json!({"schema":1,"mode":"managed","pid":std::process::id(),
             "generation":self.generation,"platforms":self.platforms,"chrome":chrome,
-            "supervisor_pid":unsafe{libc::getppid()}}),
+            "supervisor_pid":supervisor_pid}),
         )?;
         if self.recovered {
             fs::remove_file(self.dir.join(CRASH)).map_err(|e| e.to_string())?;

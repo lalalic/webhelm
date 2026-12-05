@@ -1,5 +1,5 @@
-//! Explicitly isolated development daemon. No production socket, profile,
-//! queue directory, remote CDP endpoint or implicit fallback is supported.
+//! Rust daemon: explicit isolated development or supervised managed mode.
+//! Managed ownership is never inferred from an unverified remote endpoint.
 use serde_json::json;
 #[path = "support/config.rs"]
 mod config;
@@ -167,7 +167,11 @@ async fn run(mut config: Config) -> Result<(), String> {
         config.runtime.dir.join("services")
     };
     if let Some(m) = &config.managed {
-        config.runtime.mark_managed_running(&m.identity())?;
+        let parent = config.supervisor_pid.ok_or("Missing managed supervisor")?;
+        if !supervisor::parent_alive(parent) {
+            return Err("Managed supervisor exited during startup".into());
+        }
+        config.runtime.mark_managed_running(&m.identity(), parent)?;
     }
     let service = PolicyService::start(
         ServicePaths {
@@ -220,8 +224,19 @@ async fn run(mut config: Config) -> Result<(), String> {
         json!({"ready":true,"implementation":implementation,"socket":config.runtime.dir.join("session-node.sock"),"chrome_pid":chrome.as_ref().and_then(|c|c.id()).or_else(||config.live.as_ref().or(config.managed_browser.as_ref()).map(|l|l.pid)),"borrowed_chrome":config.live.is_some(),"cdp_port":port,"generation":config.runtime.generation})
     );
     let mut handlers = JoinSet::new();
+    let parent = config.supervisor_pid;
+    let parent_lost = supervisor::wait_parent_lost(parent);
+    tokio::pin!(parent_lost);
     let outcome = loop {
+        if parent.is_some_and(|pid| !supervisor::parent_alive(pid)) {
+            eprintln!("Managed supervisor exited; draining Core without stopping Chrome");
+            break Ok(());
+        }
         tokio::select! {
+            _=&mut parent_lost=>{
+                eprintln!("Managed supervisor exited; draining Core without stopping Chrome");
+                break Ok(())
+            },
             _=term.recv()=>break Ok(()),
             _=upgrade_rx.changed()=>break Ok(()),
             _=interrupt.recv()=>break Ok(()),
@@ -250,6 +265,7 @@ async fn run(mut config: Config) -> Result<(), String> {
                     let upgrade_stop=upgrade_stop.clone();
                     handlers.spawn(async move{
                         let _=serve_connection(stream,move |req|async move{
+                            if parent.is_some_and(|pid|!supervisor::parent_alive(pid)){return Err("Managed supervisor exited; Core is draining".into());}
                             if !borrowed && let Some(result)=upgrade::handshake(&gate,&registry,&pool,&req,&upgrade_stop).await{return result;}
                             let _admission=upgrade::admit(&gate,&req)?;
                             if req["op"]=="ping"{
@@ -259,7 +275,7 @@ async fn run(mut config: Config) -> Result<(), String> {
                                 if let Some(m)=&managed{
                                     v["implementation"]=json!("rust-production");
                                     v["release_root"]=json!(release);
-                                    v["supervisor_pid"]=json!(unsafe{libc::getppid()});
+                                    v["supervisor_pid"]=json!(parent);
                                     v["managed_chrome"]=m.chrome.clone();
                                     v["chrome_guard"]=m.health(&browser,&pool).await.unwrap_or_else(|error|json!({"status":"degraded","error":error}));
                                 }

@@ -161,6 +161,46 @@ try{
  assert.equal((await call('credits-status')).balance,2);
  assert.equal((await call('queue-receipt',{queue_id:b.queue_id})).state,'SENT');
  console.log('PERSISTENT_RUST_RESTART',JSON.stringify({old_pid:oldRust.pid,new_pid:restarted.pid,chrome_pid:chrome.pid}));
+ // Kill the actual supervisor while Core and its Worker remain live.
+ // Core must detect reparenting, drain its finite admitted action and
+ // release the old socket/receipt; LoginGuard starts a new supervisor.
+ const unsupervised=spawn(path.join(release,'bin/webhelm-rust-dev'),['--managed',release],{stdio:'ignore'});
+ const [unsupervisedCode]=await once(unsupervised,'exit');
+ assert.notEqual(unsupervisedCode,0);
+ const orphanSession=await call('start',{url:'data:text/html,<title>Orphan Core proof</title>'});
+ const orphanCore=await call('ping');
+ // A trusted local fixture Action writes a marker only after it has
+ // actually entered the worker, then performs a finite browser wait.
+ const admittedFile=path.join(scratch,'admitted.txt');
+ const finite=call('platform-run',{platform:'proof',action:'finite-drain',session_id:orphanSession.session_id,config:{proof_file:admittedFile}});
+ await wait(async()=>await fs.readFile(admittedFile,'utf8')==='started','orphan Core Action admitted');
+ assert.equal(workers(orphanCore.pid).length,2);
+ process.kill(orphanCore.supervisor_pid,'SIGKILL');
+ const admitted=await finite;
+ assert.equal(admitted.result.ok,true,JSON.stringify(admitted));
+ assert.equal(admitted.result.value.title,'Orphan Core proof');
+ await wait(async()=>{
+  for(const name of ['session-node.lock','session-node.sock','running-generation.json','crash-recovery.json']){
+   try{await fs.lstat(path.join(runtime,name));return false;}catch(e){if(e.code!=='ENOENT')throw e;}
+  }
+  const ps=execFileSync('ps',['-axo','pid=,pgid=,stat='],{encoding:'utf8'});
+  return !ps.split('\n').some(line=>{
+   const [pid,group,status]=line.trim().split(/\s+/);
+   return Number(group)===orphanCore.pid&&status&&!status.startsWith('Z');
+  });
+ },'orphan Core graceful drain',30000);
+ assert.equal(workers(orphanCore.pid).length,0);
+ const reGuard=await guardRun();
+ assert.equal(reGuard.implementation,'rust-production');
+ assert.equal(reGuard.chrome_guard.status,'healthy');
+ const reparented=await call('ping');
+ assert.notEqual(reparented.pid,orphanCore.pid);
+ assert.notEqual(reparented.supervisor_pid,orphanCore.supervisor_pid);
+ assert.equal(reparented.managed_chrome.pid,chrome.pid);
+ assert.equal((await call('list')).session_count,0);
+ assert.equal((await call('credits-status')).balance,2);
+ assert.equal((await call('queue-receipt',{queue_id:b.queue_id})).state,'SENT');
+ console.log('MANAGED_SUPERVISOR_LOSS',JSON.stringify({old_supervisor:orphanCore.supervisor_pid,new_supervisor:reparented.supervisor_pid,old_core:orphanCore.pid,new_core:reparented.pid,chrome_pid:chrome.pid,old_workers:0,admitted_action_drained:true}));
  const back=await cli('engine','switch','node','--confirm');
  console.log('SWITCH_TO_NODE',JSON.stringify(back));
  assert.equal(back.changed,true);assert.equal(back.engine,'node');
@@ -217,7 +257,7 @@ try{
  assert.equal((await call('credits-status')).balance,2);
  assert.equal((await call('queue-receipt',{queue_id:b.queue_id})).state,'SENT');
  console.log('MANAGED_COLD_START',JSON.stringify({old_chrome:chrome.pid,new_chrome:coldPid,same_profile:true,persistent_local_storage:true}));
- console.log(JSON.stringify({pass:true,same_chrome_pid:chrome.pid,queue_aliases_preserved:true,credits_before:3,credits_after:2,rollback:true,crash_recovery:true,cold_start:true,delivery_count:lines.length,old_wallet_present:Boolean(oldWallet)}));
+ console.log(JSON.stringify({pass:true,same_chrome_pid:chrome.pid,queue_aliases_preserved:true,credits_before:3,credits_after:2,rollback:true,crash_recovery:true,supervisor_loss:true,cold_start:true,delivery_count:lines.length,old_wallet_present:Boolean(oldWallet)}));
  success=true;
 }finally{
  // The dedicated fixture socket is the only daemon we address.

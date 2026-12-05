@@ -102,6 +102,36 @@ fn runtime_path(args: &[OsString]) -> Result<PathBuf, String> {
     Ok(parent.join(path.file_name().ok_or("Missing runtime name")?))
 }
 
+// A managed child must be the actual direct child of its supervisor,
+// not a standalone invocation. Capture the expected PID before startup:
+// getppid() after reparenting must never become a new owner identity.
+pub fn managed_parent() -> Result<u32, String> {
+    let expected = std::env::var("WEBHELM_MANAGED_SUPERVISOR_PID")
+        .ok()
+        .and_then(|p| p.parse::<u32>().ok())
+        .filter(|p| *p > 1 && *p <= i32::MAX as u32)
+        .ok_or("Managed Core must be launched by its supervisor")?;
+    if !parent_alive(expected) {
+        return Err("Managed supervisor parent identity mismatch".into());
+    }
+    if unsafe { libc::getpgrp() } != std::process::id() as i32 {
+        return Err("Managed Core must own its dedicated process group".into());
+    }
+    Ok(expected)
+}
+pub fn parent_alive(expected: u32) -> bool {
+    (unsafe { libc::getppid() }) == expected as i32
+}
+pub async fn wait_parent_lost(expected: Option<u32>) {
+    if let Some(pid) = expected {
+        while parent_alive(pid) {
+            sleep(Duration::from_millis(200)).await;
+        }
+    } else {
+        std::future::pending::<()>().await;
+    }
+}
+
 pub async fn run(mut args: Vec<OsString>) -> Result<(), String> {
     let managed = args.first().is_some_and(|a| a == "--managed");
     let dir = if managed {
@@ -129,6 +159,12 @@ pub async fn run(mut args: Vec<OsString>) -> Result<(), String> {
     loop {
         let mut command = Command::new(&exe);
         command.args(&args).process_group(0);
+        if managed {
+            command.env(
+                "WEBHELM_MANAGED_SUPERVISOR_PID",
+                std::process::id().to_string(),
+            );
+        }
         // Recovery after an approved switch must not inherit its one-time
         // activation hold. A crash DURING a switch is fenced below.
         if managed && restarted {

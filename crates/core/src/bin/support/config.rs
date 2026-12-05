@@ -9,6 +9,7 @@ pub(super) struct Config {
     pub(super) live: Option<LiveTest>,
     pub(super) managed: Option<super::managed::Managed>,
     pub(super) managed_browser: Option<LiveTest>,
+    pub(super) supervisor_pid: Option<u32>,
 }
 pub(super) fn config() -> Result<Config, String> {
     let mut args = std::env::args_os().skip(1);
@@ -16,6 +17,7 @@ pub(super) fn config() -> Result<Config, String> {
     if mode.as_deref() == Some(std::ffi::OsStr::new("--managed"))
         || mode.as_deref() == Some(std::ffi::OsStr::new("--managed-recover"))
     {
+        let supervisor_pid = super::supervisor::managed_parent()?;
         let recover = mode.as_deref() == Some(std::ffi::OsStr::new("--managed-recover"));
         let repo = PathBuf::from(args.next().ok_or("Managed release root required")?)
             .canonicalize()
@@ -35,6 +37,7 @@ pub(super) fn config() -> Result<Config, String> {
             live: None,
             managed: Some(managed),
             managed_browser: browser,
+            supervisor_pid: Some(supervisor_pid),
         });
     }
     if mode.as_deref() != Some(std::ffi::OsStr::new("--isolated")) {
@@ -170,6 +173,7 @@ pub(super) fn config() -> Result<Config, String> {
         live,
         managed: None,
         managed_browser: None,
+        supervisor_pid: None,
         runtime,
         repo,
         node,

@@ -15,3 +15,6 @@ actions:
   paid:
     path: actions/paid.mjs
     credits: 1
+  finite-drain:
+    path: actions/finite-drain.mjs
+    credits: 0
