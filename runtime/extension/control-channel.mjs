@@ -109,17 +109,18 @@ export class ControlChannel {
     });
   }
 
-  async requestCommerce(action,cents,slug,version,registry,platform) {
+  async requestCommerce(action,cents,slug,version,registry,platform,healagent) {
     return this.serialize(async()=>{
-      if(!['credits-status','credits-topup','credits-refresh','actions-catalog','pack-install','pack-remove','stats-status','stats-enable','stats-disable','stats-ads-enable','stats-ads-disable','setup-status','setup-improve-enable','setup-improve-disable'].includes(action))throw Error('Invalid commerce request');
+      if(!['credits-status','credits-topup','credits-refresh','actions-catalog','pack-install','pack-remove','stats-status','stats-enable','stats-disable','stats-ads-enable','stats-ads-disable','setup-status','setup-improve-enable','setup-improve-disable','setup-healagent'].includes(action))throw Error('Invalid commerce request');
       if(['pack-install','pack-remove'].includes(action)&&(!['Official','Public','Local'].includes(registry)||typeof slug!=='string'||!(registry!=='Public'?/^[a-z0-9][a-z0-9-]*$/:/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/).test(slug)||(action==='pack-install'&&(typeof version!=='string'||!(registry==="Local"?/^local$/:registry==="Official"?/^[a-f0-9]{40}$/:/^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/).test(version)))))throw Error('Invalid pack identifier');
       if(platform!==undefined&&(!['Official','Public','Local'].includes(registry)||typeof platform!=='string'||!/^[a-z0-9][a-z0-9-]*$/.test(platform)))throw Error('Invalid platform');
       if(registry==='Local'&&(action!=='pack-remove'||!platform||slug!==platform))throw Error('Invalid local platform');
+      if(action==='setup-healagent'&&healagent!==null&&(!Array.isArray(healagent)||healagent.length===0||healagent.length>64||healagent.some(v=>typeof v!=='string'||!v.length||v.length>8192||v.includes('\0'))))throw Error('Invalid HealAgent command');
       if(action==='credits-topup'&&![500,1000,2000].includes(cents))throw Error('Invalid topup amount');
       const state=this.normalize(await this.read());
       if(state.request)throw Error('Another WebHelm operation is already running');
       if(!Number.isFinite(state.daemon?.seenAt)||this.now()-state.daemon.seenAt>=FRESH_MS)throw Error('WebHelm daemon is not responding');
-      const request={id:this.makeId(),action,...(action==='credits-topup'?{cents}:{}),...(['pack-install','pack-remove'].includes(action)?{slug,version,registry,...(platform?{platform}:{})}:{}),state:'pending',createdAt:this.now()};
+      const request={id:this.makeId(),action,...(action==='setup-healagent'?{healagent}:{}),...(action==='credits-topup'?{cents}:{}),...(['pack-install','pack-remove'].includes(action)?{slug,version,registry,...(platform?{platform}:{})}:{}),state:'pending',createdAt:this.now()};
       await this.save({...state,request,lastResult:null});
       return {id:request.id,state:'pending'};
     });
@@ -146,7 +147,7 @@ export class ControlChannel {
       await this.save({...state, request, daemon: {seenAt: this.now(), sessions}, queue});
       return request?.state === 'processing' && state.request?.state === 'pending'
         ? {id: request.id, action: request.action, ...(request.sessionId ? {sessionId:request.sessionId} : {}),
-          ...(request.requestId ? {requestId:request.requestId} : {}), ...(request.workspace ? {workspace:request.workspace} : {}), ...(request.queueId ? {queueId:request.queueId} : {}), ...(request.action==="credits-topup"?{cents:request.cents}:{}),...(["pack-install","pack-remove"].includes(request.action)?{slug:request.slug,version:request.version,registry:request.registry,...(request.platform?{platform:request.platform}:{})}:{})}
+          ...(request.requestId ? {requestId:request.requestId} : {}), ...(request.workspace ? {workspace:request.workspace} : {}), ...(request.queueId ? {queueId:request.queueId} : {}), ...(request.action==="setup-healagent"?{healagent:request.healagent}:{}),...(request.action==="credits-topup"?{cents:request.cents}:{}),...(["pack-install","pack-remove"].includes(request.action)?{slug:request.slug,version:request.version,registry:request.registry,...(request.platform?{platform:request.platform}:{})}:{})}
         : null;
     });
   }
@@ -159,7 +160,7 @@ export class ControlChannel {
       const errors = response?.errors || [];
       const errorText = response?.error || errors.map(e => e.error || String(e)).join('; ');
       const lastResult = response?.ok
-        ? {id, ok: errors.length === 0, stoppedCount, errors, ...(state.request.action === "resume-user" ? {resumed:true} : {}), ...(response.queue_id ? {queue_id:response.queue_id,state:response.state} : {}), ...(errors.length ? {error: errorText} : {}), ...((state.request.action.startsWith("credits-")||["actions-catalog","pack-install","pack-remove","stats-status","stats-enable","stats-disable","stats-ads-enable","stats-ads-disable","setup-status","setup-improve-enable","setup-improve-disable"].includes(state.request.action))?{data:response.data}:{})}
+        ? {id, ok: errors.length === 0, stoppedCount, errors, ...(state.request.action === "resume-user" ? {resumed:true} : {}), ...(response.queue_id ? {queue_id:response.queue_id,state:response.state} : {}), ...(errors.length ? {error: errorText} : {}), ...((state.request.action.startsWith("credits-")||["actions-catalog","pack-install","pack-remove","stats-status","stats-enable","stats-disable","stats-ads-enable","stats-ads-disable","setup-status","setup-improve-enable","setup-improve-disable","setup-healagent"].includes(state.request.action))?{data:response.data}:{})}
         : {id, ok: false, stoppedCount, errors, error: String(errorText || 'Unable to complete WebHelm action')};
       await this.save({...state, request: null, lastResult});
       return lastResult;

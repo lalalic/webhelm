@@ -123,6 +123,7 @@ impl SessionRegistry {
             },
             Some(
                 "setup-status"
+                | "setup-healagent"
                 | "setup-improve-enable"
                 | "setup-improve-disable"
                 | "actions-catalog"

@@ -1,5 +1,5 @@
 // Policy-only management. All browser ownership remains in Rust.
-import {readSettings,writeSettings} from '../webhelm-settings.mjs';
+import {readSettings,writeSettings,writeHealagent} from '../webhelm-settings.mjs';
 import {syncActions} from '../actions-repo.mjs';
 import {createOfficialActionsUpdater} from '../official-auto-update.mjs';
 import {installationStats} from '../installation-stats.mjs';
@@ -81,6 +81,7 @@ export function createManagement({wallet,registry,core,managed,settingsRoot}){
     let data;
     switch(args.action){
      case 'setup-status':data=readSettings(settingsRoot);break;
+     case 'setup-healagent':data=writeHealagent(settingsRoot,args.healagent);break;
      case 'setup-improve-enable':case 'setup-improve-disable':data=writeSettings(settingsRoot,args.action==='setup-improve-enable');break;
      case 'actions-catalog':data=await catalog();break;
      case 'pack-install':case 'pack-remove':data=await packMutation(args.action,args);break;

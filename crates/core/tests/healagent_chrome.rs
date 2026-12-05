@@ -215,6 +215,53 @@ async fn healagent_reuses_session_and_verifies_action() {
         eval(&c, page, "document.getElementById('setup-panel').hidden").await,
         false
     );
+    assert_eq!(
+        eval(&c, page, "document.querySelector('#setup-panel h1')===null").await,
+        true
+    );
+    let config_file = scratch.0.join("settings.json");
+    eval(&c,page,&format!("document.getElementById('global-healagent').value={};document.getElementById('save-healagent').click();true",json!(argv.to_string()))).await;
+    ready_switch(&c, page, false).await;
+    let saved: Value = serde_json::from_slice(&std::fs::read(&config_file).unwrap()).unwrap();
+    assert_eq!(saved["healagent"], argv);
+    let fallback = call(
+        &socket,
+        run(
+            json!({"message":"global-provider","improvement_off":true}),
+            Value::Null,
+        ),
+    )
+    .await;
+    assert_eq!(fallback["result"]["healed"], true, "{fallback}");
+    assert_eq!(fallback["result"]["value"]["message"], "global-provider");
+    assert!(!scratch.0.join("healagent-fixes").exists());
+    // Explicit override still wins over the saved provider.
+    let override_failure = call(
+        &socket,
+        run(json!({"message":"override"}), json!(["/no/such/healagent"])),
+    )
+    .await;
+    assert_eq!(override_failure["result"]["ok"], false);
+    assert!(
+        override_failure["result"]["error"]
+            .as_str()
+            .unwrap()
+            .contains("launch")
+    );
+    eval(&c,page,"document.getElementById('global-healagent').value='';document.getElementById('save-healagent').click();true").await;
+    ready_switch(&c, page, false).await;
+    let saved: Value = serde_json::from_slice(&std::fs::read(&config_file).unwrap()).unwrap();
+    assert!(saved["healagent"].is_null());
+    let cleared = call(&socket, run(json!({"message":"cleared"}), Value::Null)).await;
+    assert!(
+        cleared["result"]["error"]
+            .as_str()
+            .unwrap()
+            .contains("not configured")
+    );
+    println!(
+        "GLOBAL HEALAGENT PASS: UI save/readback, actual recovery, explicit override and clear"
+    );
     eval(
         &c,
         page,

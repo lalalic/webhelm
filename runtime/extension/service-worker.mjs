@@ -144,8 +144,22 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if(![chrome.runtime.getURL("actions.html")].includes(sender?.url)){
       sendResponse({ok:false,error:{message:"Commerce requests require the local Advance page"}});return false;
     }
-    const task=request.method==="commerce.status"?control.status().then(s=>({connected:s.connected,lastResult:s.lastResult,request:(s.request?.action?.startsWith("credits-")||["actions-catalog","pack-install","pack-remove","stats-status","stats-enable","stats-disable","stats-ads-enable","stats-ads-disable","setup-status","setup-improve-enable","setup-improve-disable"].includes(s.request?.action))?s.request:null})):
-      request.method==="commerce.request"?control.requestCommerce(request.args?.action,request.args?.cents,request.args?.slug,request.args?.version,request.args?.registry,request.args?.platform):Promise.reject(Error("Unknown commerce request"));
+    const task=(async()=>{
+      // A managed Session must not select a host executable by navigating
+      // its leased Tab to the Advance page.
+      if(request.method==="commerce.request"&&request.args?.action?.startsWith("setup-")){
+        const tab=sender.tab;
+        if(!Number.isInteger(tab?.id))throw Error("Setup requires a user-owned Advance tab");
+        const state=await control.status();
+        const owned=state.sessions?.some(s=>s.tabId===tab.id||s.tabIds?.includes(tab.id));
+        const config=await manager.loadConfig();
+        const group=tab.groupId>=0?await chrome.tabGroups.get(tab.groupId):null;
+        if(!state.connected||owned||manager.isOwnedTab(tab)||manager.inFlightTabIds.has(tab.id)||group&&Object.hasOwn(config.workspaces,group.title))
+          throw Error("Setup requires a user-owned Advance tab");
+      }
+      return request.method==="commerce.status"?control.status().then(s=>({connected:s.connected,lastResult:s.lastResult,request:(s.request?.action?.startsWith("credits-")||["actions-catalog","pack-install","pack-remove","stats-status","stats-enable","stats-disable","stats-ads-enable","stats-ads-disable","setup-status","setup-improve-enable","setup-improve-disable","setup-healagent"].includes(s.request?.action))?s.request:null})):
+      request.method==="commerce.request"?control.requestCommerce(request.args?.action,request.args?.cents,request.args?.slug,request.args?.version,request.args?.registry,request.args?.platform,request.args?.healagent):Promise.reject(Error("Unknown commerce request"));
+    })();
     task.then(result=>sendResponse({ok:true,result}),error=>sendResponse({ok:false,error:{message:error.message}}));return true;
   }
   if (APPLICATION_ONLY_METHODS.has(request?.method)) {

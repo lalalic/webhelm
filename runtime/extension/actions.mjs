@@ -7,7 +7,7 @@ const $=id=>document.getElementById(id);
 let items=[],packs=[],selectedTag="",busy=false,billingEnabled=false,balanceLoaded=false,pendingTopups=false,lastReceiptCheck=0;
 let openedPlatform=null;
 const CACHE_KEY="advance.cache.v1";
-let setupLoaded=false,setupBusy=false,setupValue=false;
+let setupLoaded=false,setupBusy=false,setupValue=false,setupAgent=null;
 let catalogLoaded=false,catalogFresh=false,cacheShown=false,operation="";
 async function readCache(){
  try{
@@ -252,15 +252,18 @@ function renderSetup(){
  $("help-improve-actions").checked=setupValue;
  $("help-improve-actions").disabled=setupBusy||!setupLoaded;
  $("setup-refresh").disabled=setupBusy;
+ $("global-healagent").disabled=setupBusy||!setupLoaded;
+ $("save-healagent").disabled=setupBusy||!setupLoaded;
 }
-async function setupRequest(action){
+async function setupRequest(action,args={}){
  if(setupBusy)return;
  setupBusy=true;renderSetup();
  $("setup-status").textContent=t("loading","Loading…");
  try{
-  const data=await request(action);
+  const data=await request(action,args);
   if(typeof data?.helpImproveActions!=="boolean")throw Error(t("settings_unavailable","Configuration unavailable. Refresh to verify."));
-  setupValue=data.helpImproveActions;setupLoaded=true;
+  setupValue=data.helpImproveActions;setupAgent=data.healagent??null;setupLoaded=true;
+  if(action==="setup-status"||action==="setup-healagent")$("global-healagent").value=setupAgent?JSON.stringify(setupAgent):"";
   $("setup-status").textContent=action==="setup-status"?"":t("settings_saved","Settings saved.");
  }catch(e){
   setupLoaded=false;
@@ -280,6 +283,13 @@ $("usage-tab").onclick=()=>selectTab("usage");
 $("setup-tab").onclick=()=>selectTab("setup");
 $("setup-refresh").onclick=()=>setupRequest("setup-status");
 $("help-improve-actions").onchange=e=>setupRequest(e.target.checked?"setup-improve-enable":"setup-improve-disable");
+$("save-healagent").onclick=()=>{
+ try{
+  const raw=$("global-healagent").value.trim(),argv=raw?JSON.parse(raw):null;
+  if(raw&&(!Array.isArray(argv)||!argv.length||argv.length>64||argv.some(v=>typeof v!=="string"||!v.length||v.length>8192||v.includes("\0"))))throw Error();
+  setupRequest("setup-healagent",{healagent:argv});
+ }catch{$("setup-status").textContent=t("invalid_healagent","Enter a JSON array of executable and arguments, or leave empty.");}
+};
 $("search").addEventListener("input",render);$("reload").onclick=()=>work(async()=>{await refresh();await refreshWallet(true)});
 $("usage-refresh").onclick=()=>work(async()=>{await refreshWallet(true);await refreshStats()});
 $("topup").onclick=()=>work(async()=>{

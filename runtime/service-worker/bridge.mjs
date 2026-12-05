@@ -7,7 +7,8 @@ import {PlatformQueueRegistry} from '../queue-registry.mjs';
 import {resolveAction,resolveAutomaticAction,validateConfig,queueForAction,contractFor} from '../platforms.mjs';
 import {LocalCredits,actionSucceeded,CREDIT_DB} from '../local-credits.mjs';
 import {join,dirname} from 'node:path';
-import {validateOutputSchema,validateOutput,healagentCommand} from '../action-output.mjs';
+import {resolveHealagent} from '../webhelm-settings.mjs';
+import {validateOutputSchema,validateOutput} from '../action-output.mjs';
 import {startLocalFileServer} from '../local-file-server.mjs';
 import {createSiteKeepaliveScheduler,heartbeatPageTitle} from '../site-keepalive.mjs';
 
@@ -65,7 +66,7 @@ async function runAction(req,automatic=false,heartbeatSite=null){
     if(metadata.output!==undefined)validateOutputSchema(metadata.output);
     // Only trusted invocation policy or daemon environment supplies the
     // executable, never a published Action or its input/metadata.
-    const healagent=heartbeatSite===null&&resolved.name.toLowerCase()!=='heartbeat'?healagentCommand(req.healagent??process.env.WEBHELM_HEALAGENT):null;
+    const healagent=heartbeatSite===null&&resolved.name.toLowerCase()!=='heartbeat'?resolveHealagent(settingsRoot,req.healagent):null;
     management.record(resolved,platform);
     const credits=resolved.credits,heartbeat=heartbeatSite!==null||resolved.name.toLowerCase()==='heartbeat';
     if(heartbeat&&credits!==0)throw Error('Heartbeat Actions must be free');
@@ -104,7 +105,8 @@ const registry=new PlatformQueueRegistry({platformsRoot:platforms,persistenceRoo
  paused:true,failClosedSends:true,startSession:args=>core('start',args),stopSession:session_id=>core('stop',{session_id}),
  runAction:req=>runAction(req,true),logger:entry=>console.error(JSON.stringify(entry))});
 await registry.start();
-const management=createManagement({wallet,registry,core,managed,settingsRoot:process.env.WEBHELM_SERVICE_SOCKET?dirname(dirname(process.env.WEBHELM_SERVICE_SOCKET)):root});
+const settingsRoot=process.env.WEBHELM_SERVICE_SOCKET?dirname(dirname(process.env.WEBHELM_SERVICE_SOCKET)):root;
+const management=createManagement({wallet,registry,core,managed,settingsRoot});
 const demo=createDemoService({core,serialSession});
 let closing=false;
 const keepalive=createSiteKeepaliveScheduler({

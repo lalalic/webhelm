@@ -223,5 +223,9 @@
   "help_improve_actions": {"message": "帮助改进 Actions"},
   "improve_description": {"message": "允许 HealAgent 在恢复后保存本地修复建议。不自动修改代码或上传。默认关闭。"},
   "settings_unavailable": {"message": "无法读取配置，请刷新确认。"},
-  "settings_saved": {"message": "设置已保存。"}
+  "settings_saved": {"message": "设置已保存。"},
+  "global_healagent": {"message": "全局 HealAgent"},
+  "agent_description": {"message": "默认受信任的非交互 Provider，使用 JSON 参数数组。单次调用和环境变量优先。留空则仅使用环境变量。"},
+  "save_healagent": {"message": "保存"},
+  "invalid_healagent": {"message": "请输入包含可执行文件及参数的 JSON 数组，或留空。"}
 }

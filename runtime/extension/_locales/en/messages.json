@@ -223,5 +223,9 @@
   "help_improve_actions": {"message": "Help improve Actions"},
   "improve_description": {"message": "Let HealAgent save local fix suggestions after recovery. No automatic code changes or uploads. Off by default."},
   "settings_unavailable": {"message": "Configuration unavailable. Refresh to verify."},
-  "settings_saved": {"message": "Settings saved."}
+  "settings_saved": {"message": "Settings saved."},
+  "global_healagent": {"message": "Global HealAgent"},
+  "agent_description": {"message": "Default trusted non-interactive provider, as a JSON argv array. Per-call and environment settings override it. Leave empty to use environment only."},
+  "save_healagent": {"message": "Save"},
+  "invalid_healagent": {"message": "Enter a JSON array of executable and arguments, or leave empty."}
 }

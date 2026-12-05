@@ -25,8 +25,10 @@ webhelm platform run PLATFORM ACTION --session-id SESSION_ID --config input.json
 ```
 
 Both settings take a JSON argv array (executable followed by arguments),
-not shell syntax. The invocation flag overrides the environment.
-Unset means no provider, unless the daemon has its own configuration.
+not shell syntax. The invocation flag overrides the environment. Configure a persistent default
+in Advance → Setup → Global HealAgent. The daemon environment overrides
+that saved default; queued Actions use the daemon environment or saved default.
+Unset everywhere means no provider.
 
 ## Provider protocol: webhelm.healagent.v1
 

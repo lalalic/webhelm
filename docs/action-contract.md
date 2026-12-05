@@ -72,8 +72,8 @@ are mandatory for recovery. Do not hand off invalid inputs or ambiguous
 irreversible writes unless the verifier and checkpoint make recovery safe.
 
 Provider selection for a direct Action: `--healagent JSON_ARGV` overrides the
-invoking CLI's `WEBHELM_HEALAGENT`, then the daemon's environment. Only the
-daemon environment is used for durable Queue runs. Commands are trusted
+invoking CLI's `WEBHELM_HEALAGENT`, then the daemon's environment, then the saved Global HealAgent in Advance → Setup.
+Durable Queue runs use the daemon environment or saved default. Commands are trusted
 local executable argv arrays, never shell strings or manifest-provided
 executables. No provider is launched when unset or when normal code succeeds.
 

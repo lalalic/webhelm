@@ -62,7 +62,8 @@ Legacy Actions without declared metadata may require platform source.
 HealAgent runs only if the Action explicitly calls helpers.ai.healagent().
 The provider must be non-interactive: no TTY, prompts or waiting for approvals.
 JSON_ARGV and WEBHELM_HEALAGENT are JSON arrays, e.g. ["/path/to/provider","--flag"], not shell strings.
-The flag overrides the CLI environment, then the daemon environment.
+The flag overrides the CLI environment, then the daemon environment, then
+the saved Global HealAgent in Advance > Setup.
 stdin: one JSON document followed by EOF, protocol webhelm.healagent.v1.
 Fields: protocol, cli, instructions, platform, action, session_id, target_id,
 metadata (including output schema), input, source, exception, context, logs.
@@ -75,7 +76,7 @@ The borrowed-Session contract overrides normal Skill lifecycle instructions.
 The original caller owns cleanup. Optional fix proposal: write diagnosis,
 solution, evidence and optional test strings to WEBHELM_HEALAGENT_FIX_FILE.
 Local records: ~/.config/webhelm/healagent-fixes/ (not applied automatically).
-Queued Actions use only the Runtime environment's WEBHELM_HEALAGENT.
+Queued Actions use the daemon environment or the saved Global HealAgent.
 Output: JSON Action result. An accepted submission may require later verification.
 
 Examples:
