@@ -20,6 +20,7 @@ const FILES=[
   'control-channel.mjs','control-rpc.mjs','design-mode.mjs','site-registry.mjs','popup-data.mjs','workspace-summary.mjs','session-badge.mjs','popup.html','popup.mjs',
   ...[16,32,48,128].map(size => `icons/webhelm-${size}.png`),
   ...[16,32].map(size => `icons/webhelm-offline-${size}.png`),
+  ...["red","orange","gray","green"].flatMap(state => [16,32].map(size => `icons/webhelm-${state}-${size}.png`)),
   ...PLATFORM_LOGOS.map(platformLogo),
 ];
 

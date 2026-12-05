@@ -66,10 +66,46 @@ async fn session(args: &[String]) -> Result<(Value, i32), String> {
             0,
         ));
     }
-    if !matches!(cmd, "heartbeat" | "stop" | "snapshot" | "tools" | "exec") {
+    if !matches!(
+        cmd,
+        "heartbeat" | "stop" | "snapshot" | "tools" | "exec" | "ask-user" | "resume-user"
+    ) {
         return Err(format!("unknown session command: {cmd}"));
     }
     owned(id).await?;
+    if cmd == "ask-user" {
+        if !matches!(args.len(), 5 | 7)
+            || get(args, 3) != "--message"
+            || (args.len() == 7 && get(args, 5) != "--resume-command")
+        {
+            return Err(
+                "usage: webhelm session ask-user ID --message TEXT [--resume-command JSON_ARGV]"
+                    .into(),
+            );
+        }
+        let command: Value = if args.len() == 7 {
+            serde_json::from_str(get(args, 6))
+                .map_err(|_| "Resume command must be a JSON argv array")?
+        } else {
+            Value::Null
+        };
+        return Ok((
+            request(
+                json!({"op":cmd,"session_id":id,"message":get(args,4),"resume_command":command}),
+            )
+            .await?,
+            0,
+        ));
+    }
+    if cmd == "resume-user" {
+        if args.len() != 5 || get(args, 3) != "--request-id" {
+            return Err("usage: webhelm session resume-user ID --request-id REQUEST_ID".into());
+        }
+        return Ok((
+            request(json!({"op":cmd,"session_id":id,"request_id":get(args,4)})).await?,
+            0,
+        ));
+    }
     if matches!(cmd, "stop" | "heartbeat") {
         return Ok((request(json!({"op":cmd,"session_id":id})).await?, 0));
     }

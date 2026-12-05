@@ -139,8 +139,12 @@ export function formatQueueElapsed(createdAt, snapshotSeconds) {
 // not yet reloaded its control RPC. Do not mutate the persisted configuration.
 export const WORKSPACE_STORAGE_KEY='browserWorkspaceManager.v1';
 export function menuWorkspaces(workspaces,config={}) {
-  return (Array.isArray(workspaces)?workspaces:[]).filter(workspace =>
-    workspace.showInMenu !== false && config?.workspaces?.[workspace.name]?.showInMenu !== false);
+  return (Array.isArray(workspaces)?workspaces:[]).flatMap(workspace => {
+    if (workspace.showInMenu !== false && config?.workspaces?.[workspace.name]?.showInMenu !== false) return [workspace];
+    // Only the explicit human request is surfaced, not unrelated hidden Sessions.
+    const sessions = (workspace.sessions || []).filter(s => s.user_action);
+    return sessions.length ? [{...workspace,sessions,showInMenu:false}] : [];
+  });
 }
 export async function readMenuWorkspaces(chromeApi,workspaces) {
   try {

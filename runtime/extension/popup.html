@@ -13,7 +13,7 @@
     .daemon-state { font-size:11px; color:light-dark(var(--muted),#acb8c9); white-space:nowrap; }
     .daemon-state::before { content:""; display:inline-block; vertical-align:middle; width:6px; height:6px; border-radius:50%; background:#8893a1; margin-right:5px; }
     .daemon-state.online::before { background:#23915c; }
-    .daemon-state.offline::before { background:#ae3849; }
+    .daemon-state.offline::before { background:#8893a1; }
     p { margin:3px 0 9px; color:light-dark(var(--muted),#acb8c9); }
     button { width:100%; border:1px solid light-dark(var(--border),#40516a); background:light-dark(#fff,#22314a); color:inherit; border-radius:9px; padding:9px; cursor:pointer; font:inherit; font-weight:600; }
     button:disabled { opacity:.5; cursor:not-allowed; }
@@ -31,6 +31,7 @@
     .workspace-details { color:light-dark(var(--muted),#acb8c9); font-size:11px; margin:2px 0 0; white-space:nowrap; }
     .session-row { display:flex; align-items:center; gap:8px; padding:5px 0 0; }
     .session-info { min-width:0; flex:1; }
+    .session-info span.user-action-message { color:light-dark(#c42b3c,#ff9ca8); overflow-wrap:anywhere; white-space:pre-wrap; }
     .session-info strong { display:block; font-size:12px; }
     .session-info span { display:block; color:light-dark(var(--muted),#acb8c9); font-size:11px; }
     .session-row button { width:auto; padding:5px 9px; font-size:11px; }

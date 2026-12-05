@@ -242,6 +242,20 @@ async function main(args = process.argv.slice(2)) {
       const sessions=onlyCliWorkspace(result.sessions);
       return emit({session_count:sessions.length,sessions});
     }
+    if (command === 'ask-user') {
+      if (![5,7].includes(args.length) || args[3]!=='--message' ||
+          (args.length===7 && args[5]!=='--resume-command'))
+        throw Error('usage: webhelm session ask-user ID --message TEXT [--resume-command JSON_ARGV]');
+      await requireCliSession(args[2]);
+      const resume_command=args.length===7?JSON.parse(args[6]):null;
+      return emit(await request({op:'ask-user',session_id:args[2],message:args[4],resume_command}));
+    }
+    if (command === 'resume-user') {
+      if (args.length!==5 || args[3]!=='--request-id')
+        throw Error('usage: webhelm session resume-user ID --request-id REQUEST_ID');
+      await requireCliSession(args[2]);
+      return emit(await request({op:'resume-user',session_id:args[2],request_id:args[4]}));
+    }
     if (command === 'heartbeat') {
       await requireCliSession(args[2]);
       return emit(await request({op:'heartbeat',session_id:args[2]}));

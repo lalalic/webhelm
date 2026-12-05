@@ -68,6 +68,8 @@ function iconButton(kind, disabled, onClick, title, active = false) {
   svg.setAttribute('aria-hidden','true');
   const paths=kind==='split'
     ? ['M12 3v18','M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z']
+    : kind==='resume'
+      ? ['M8 5l12 7-12 7z']
     : kind==='keepalive'
       ? ['M22 12h-4l-3 9L9 3l-3 9H2']
       : kind==="clear"
@@ -167,7 +169,7 @@ function renderKeptSites(sites, busy, connected) {
 
 function renderWorkspaces(workspaces, busy, connected) {
   const signature = JSON.stringify(workspaces.map(w => [
-    w.name,w.initialized,w.available,w.poolSize,w.idleTabs,w.leasedTabs,w.sessions.map(s => [s.session_id,s.tab_title,s.tabId,s.tab_url,s.designActive]),
+    w.name,w.initialized,w.available,w.poolSize,w.idleTabs,w.leasedTabs,w.sessions.map(s => [s.session_id,s.tab_title,s.tabId,s.tab_url,s.designActive,s.user_action]),
   ])) + ':' + JSON.stringify(currentSites.map(site=>[site.id,site.status])) + ':' + canControlSites + ':' + canEnableDesign + ':' + busy + ':' + connected;
   if (signature === lastSignature) return;
   lastSignature = signature;
@@ -184,7 +186,8 @@ function renderWorkspaces(workspaces, busy, connected) {
     header.className = 'workspace-title';
     const heading = document.createElement('strong');
     heading.textContent = workspace.name;
-    header.append(heading, iconButton("clear", busy || !connected || !workspace.sessions.length,
+    header.append(heading);
+    if (workspace.showInMenu !== false) header.append(iconButton("clear", busy || !connected || !workspace.sessions.length,
       () => showConfirmation("stop-workspace", {workspace:workspace.name}), t("clear_sessions","Clear sessions")));
     const info = document.createElement('div');
     info.className = 'workspace-details';
@@ -193,7 +196,8 @@ function renderWorkspaces(workspaces, busy, connected) {
     info.textContent = workspace.initialized
       ? t("workspace_stats","$1/$2 available · $3 idle · $4",workspace.available,workspace.poolSize,workspace.idleTabs,sessions)
       : t("workspace_unavailable","Unavailable · $1",sessions);
-    row.append(header, info);
+    row.append(header);
+    if (workspace.showInMenu !== false) row.append(info);
     for (const session of workspace.sessions) {
       const sessionRow = document.createElement('div');
       sessionRow.className = 'session-row';
@@ -207,6 +211,18 @@ function renderWorkspaces(workspaces, busy, connected) {
       details.append(title);
       const siteId=originForTab(session.tab_url);
       sessionRow.append(details);
+      if (session.user_action) {
+        const message = document.createElement('span');
+        message.className = 'user-action-message';
+        message.textContent = t('waiting_user','Waiting for user') + ': ' + session.user_action.message;
+        details.append(message);
+        sessionRow.append(iconButton('resume', busy || !connected, async () => {
+          try {
+            await rpc('workspace.control.resumeUser', {sessionId:session.session_id, requestId:session.user_action.request_id});
+            lastSignature=''; refresh();
+          } catch(error) { el('message').textContent=localizeError(error.message); }
+        }, t("resume_agent","Resume agent")));
+      }
       if (workspace.name === 'WebHelm' && siteId) {
         const registered=currentSites.find(site=>site.id===siteId);
         const enabled=Boolean(registered);
@@ -364,7 +380,7 @@ async function refresh() {
       el('message').textContent = t("applying_action","Applying WebHelm action…");
     } else if (state.lastResult) {
       el('message').textContent = state.lastResult.ok
-        ? (state.lastResult.queue_id ? '' : t("last_stopped","Last action: stopped $1 session(s).",state.lastResult.stoppedCount))
+        ? (state.lastResult.resumed ? t('agent_resumed','User action acknowledged') : state.lastResult.queue_id ? '' : t("last_stopped","Last action: stopped $1 session(s).",state.lastResult.stoppedCount))
         : t("last_failed","Last action failed: $1",localizeError(state.lastResult.error));
     }
   } catch (error) {

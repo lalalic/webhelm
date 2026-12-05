@@ -213,5 +213,9 @@
   "ad_persons": {"message": "persons / day"},
   "ad_reach_note": {"message": "Persons are reporting installations per day, not guaranteed viewers."},
   "ad_budget_range": {"message": "Budget range: USD $MIN$–$MAX$", "placeholders": {"min": {"content": "$1"}, "max": {"content": "$2"}}},
-  "error_ad_start": {"message": "Choose a valid UTC start date within the next 90 days."}
+  "error_ad_start": {"message": "Choose a valid UTC start date within the next 90 days."},
+  "resume_agent": {"message": "Resume agent"},
+  "agent_resumed": {"message": "User action acknowledged"},
+  "badge_waiting_user": {"message": " · $ARG1$ waiting for user", "placeholders": {"arg1": {"content": "$1"}}},
+  "waiting_user": {"message": "Waiting for user"}
 }

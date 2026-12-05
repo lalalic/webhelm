@@ -30,19 +30,16 @@ function configureAdStats(args){
 }
 const closingWindowIds = new Set();
 let badgeTimer = null;
-let lastOfflineIcon = null;
+let lastIconState = null;
 
 async function refreshBadge() {
-  const {connected, sessionCount} = await control.status();
+  const {connected, sessionCount, sessions} = await control.status();
   const offlineSites = (await sitesWithStatus(chrome)).filter(siteIsOffline).length;
-  const badge = sessionBadge({connected, sessionCount, offlineSites});
-  const offlineIcon=offlineSites>0;
-  if (lastOfflineIcon !== offlineIcon) {
+  const badge = sessionBadge({connected, sessionCount, offlineSites, waitingUsers:sessions.filter(s=>s.user_action).length});
+  if (lastIconState !== badge.iconState) {
     try {
-      await chrome.action.setIcon({path:offlineIcon
-        ? {16:"icons/webhelm-offline-16.png",32:"icons/webhelm-offline-32.png"}
-        : {16:"icons/webhelm-16.png",32:"icons/webhelm-32.png"}});
-      lastOfflineIcon=offlineIcon;
+      await chrome.action.setIcon({path:{16:`icons/webhelm-${badge.iconState}-16.png`,32:`icons/webhelm-${badge.iconState}-32.png`}});
+      lastIconState=badge.iconState;
     } catch(error) { console.warn("WebHelm icon update failed",error); }
   }
   await chrome.action.setBadgeText({text: badge.text});
@@ -157,7 +154,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
   if (request?.method?.startsWith("workspace.control.") &&
       (sender?.url !== chrome.runtime.getURL("popup.html") ||
-        !["workspace.control.requestStop", "workspace.control.queueCancel", "workspace.control.status",
+        !["workspace.control.requestStop", "workspace.control.resumeUser", "workspace.control.queueCancel", "workspace.control.status",
          "workspace.control.activateTab", "workspace.control.openQueue",
          "workspace.control.site.toggle", "workspace.control.site.addActive", "workspace.control.site.open",
          "workspace.control.site.remove", "workspace.control.site.resume", "workspace.control.design.toggle"].includes(request.method))) {

@@ -31,6 +31,8 @@ Commands:
   webhelm session tools ID                Discover native WebMCP tools (JSON)
   webhelm session snapshot ID             Capture current page snapshot (JSON)
   webhelm session exec ID [--code-file F]  Run JavaScript in a Session
+  webhelm session ask-user ID --message TEXT [--resume-command JSON_ARGV]
+  webhelm session resume-user ID --request-id REQUEST_ID
   webhelm session heartbeat ID            Keep a Session alive during idle waits
   webhelm session stop ID|--all           Stop a Session or explicitly stop all CLI Sessions
   webhelm design start --url URL          Open reference site with native ChatGPT Split View
@@ -238,6 +240,8 @@ Subcommands:
   tools ID [--discovery-ms MS] Discover current-page WebMCP tools
   snapshot ID                 Capture current page and element references
   exec ID [--code-file FILE]  Run JavaScript in a persistent Session
+  ask-user ID --message TEXT [--resume-command JSON_ARGV]
+  resume-user ID --request-id REQUEST_ID
   heartbeat ID                Refresh the idle timer for a Session
   stop ID                     Stop one Session and release its tab
   stop --all                  Stop all CLI-owned Sessions (destructive)
@@ -352,6 +356,8 @@ Output: JSON with execution status and captured result/stdout.
 
 Example:
   printf 'console.log(await page_info());\\n' | webhelm session exec SESSION_ID`,
+  'session ask-user': 'Usage: webhelm session ask-user ID --message TEXT [--resume-command JSON_ARGV]\nNonblocking; normal Session expiry applies.',
+  'session resume-user': 'Usage: webhelm session resume-user ID --request-id REQUEST_ID\nAcknowledge the current user-action request.',
   'session heartbeat': `webhelm session heartbeat — keep an active Session alive
 
 Usage:

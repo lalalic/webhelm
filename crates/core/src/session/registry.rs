@@ -19,6 +19,8 @@ pub(super) struct Entry {
     pub(super) last_used: AtomicU64,
     pub(super) activity: std::sync::Mutex<usize>,
     pub(super) design: Mutex<super::design::DesignState>,
+    pub(super) user_action: std::sync::Mutex<Option<super::user_action::UserAction>>,
+    pub(super) resume_gate: Mutex<()>,
     stop_gate: Mutex<()>,
     local_file: Mutex<Option<String>>,
     returned_tabs: Mutex<Option<super::ReleaseCounts>>,
@@ -38,7 +40,7 @@ pub(super) fn now() -> u64 {
         .unwrap_or_default()
         .as_millis() as u64
 }
-fn id() -> Result<String, String> {
+pub(super) fn id() -> Result<String, String> {
     let mut bytes = [0u8; 8];
     std::fs::File::open("/dev/urandom")
         .and_then(|mut file| file.read_exact(&mut bytes))
@@ -87,7 +89,8 @@ impl SessionRegistry {
     async fn list(&self) -> Vec<Value> {
         self.sessions.lock().await.values().map(|e|json!({
             "session_id":e.session.id,"workspace":e.session.lease.workspace,
-            "target_id":e.session.current_target(),"last_used_at":e.last_used.load(Ordering::Acquire)
+            "target_id":e.session.current_target(),"last_used_at":e.last_used.load(Ordering::Acquire),
+            "user_action":e.user_action_view()
         })).collect()
     }
     pub(super) async fn stop(&self, id: &str) -> Result<Value, String> {
@@ -162,6 +165,8 @@ impl SessionRegistry {
                 activity: std::sync::Mutex::new(0),
                 design: Mutex::new(super::design::DesignState::default()),
                 stop_gate: Mutex::new(()),
+                user_action: std::sync::Mutex::new(None),
+                resume_gate: Mutex::new(()),
                 local_file: Mutex::new(local_file),
                 returned_tabs: Mutex::new(None),
             }),
@@ -291,6 +296,8 @@ impl SessionRegistry {
                 let n = e.heartbeat()?;
                 Ok(json!({"session_id":id,"alive":true,"last_used_at":n}))
             }
+            "ask-user" => self.ask_user(&req).await,
+            "resume-user" => self.resume_user(&req).await,
             "exec" => {
                 let id = required(&req, "session_id")?;
                 let e = self.get(id).await?;

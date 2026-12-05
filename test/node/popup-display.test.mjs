@@ -145,3 +145,11 @@ test('popup prefers persisted titles, with matching live title for legacy worker
   chrome.tabs.query=async()=>[];
   assert.equal((await keptSitesWithTitles(chrome,[registered]))[0].title,'Saved title');
 });
+
+test('hidden workspaces surface only explicit user requests',()=>{
+  const pending={session_id:'needs',user_action:{request_id:'r1',message:'Login'}};
+  const workspaces=[{name:'Hidden',showInMenu:false,sessions:[{session_id:'other'},pending]}];
+  const result=menuWorkspaces(workspaces);
+  assert.deepEqual(result[0].sessions,[pending]);
+  assert.equal(result[0].showInMenu,false);
+});

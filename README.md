@@ -114,6 +114,17 @@ queued `newTurn` queue Policy persists the context and checks it for idempotency
 
 The daemon-managed Chrome Extension is installed from the native Runtime and does not require the Chrome Web Store. Click the WebHelm toolbar icon to see daemon connectivity, each configured workspace's available capacity and current Session count. The toolbar badge shows the number of **active daemon Sessions** across all workspaces (including `0` when idle). `!` means the daemon heartbeat is stale and `?` means the Session count is unknown. The popup separately shows pool availability and idle tabs.
 
+When an Agent needs login, CAPTCHA, consent or other human input, it can call
+`webhelm session ask-user SESSION_ID --message "Please sign in"` and end its
+turn without stopping the Session. The popup shows the request and a Resume
+icon. Optionally supply `--resume-command '["/absolute/path/to/cli","arg"]'`
+to notify the original Agent on Resume; otherwise the user notifies it
+manually. Callbacks execute only from a trusted local request, with no shell
+interpretation. A pending request follows the ordinary five-minute idle
+expiry; no waiting code or GC exemption is introduced. The toolbar icon
+is gray offline, red for pending user actions, orange for offline Keep Alive
+sites, otherwise green.
+
 The compact popup shows daemon connectivity and per-workspace capacity and Session counts, with confirmation before stopping a Session or clearing Sessions in one workspace. The popup does not include a global stop-all action. These actions are executed by the same Rust daemon as the CLI, over the existing CDP-backed Extension RPC. No shell access or HTTP listener is granted to the Extension. Persistent Platform queues are not deleted, and queued work may create new Sessions afterward.
 
 New installations use the default Chrome tab group `WebHelm` and the idle page `helm.html`. Idle URLs use only `workspace` and `role=idle`; Lease URLs use Chrome's actual `tabId` for initial CDP target discovery. There is no separate slot identity. Every newly created WebHelm-managed tab group (default and custom) is placed at the far left of its Chrome window, immediately after pinned tabs. Existing groups retain their user-chosen position during restoration, legacy migration and Session allocation. Chrome-saved tab group shortcuts in the bookmarks bar are separate from active groups and cannot safely be deduplicated through the Extension API. Legacy `Harness` default groups migrate only when their tabs are idle. Custom workspace names are unchanged; the old `workspace.html` path and lease titles remain readable until their Sessions finish. Closing an allocated Session returns its managed tabs to the idle page, retaining physical Chrome targets, while unleased popup children are closed. **A new lease only selects an actual `role=idle` extension tab with no pending navigation, excluding every tab owned by a live or pending daemon Session.** A briefly idle-looking URL is never sufficient to reclaim an active Session; stale Sessions are recovered only after the inactivity timeout. Do not manually remove active managed tabs.

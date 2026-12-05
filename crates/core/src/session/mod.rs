@@ -12,6 +12,7 @@ mod maintenance;
 mod network;
 pub mod registry;
 mod tabs;
+mod user_action;
 mod webmcp;
 use crate::{
     browser::CdpClient,

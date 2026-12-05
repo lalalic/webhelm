@@ -14,7 +14,7 @@ impl SessionRegistry {
                 id.clone(),
                 json!({"session_id":id,"workspace":entry.session.lease.workspace,
                 "last_used_at":entry.last_used.load(std::sync::atomic::Ordering::Acquire),
-                "tabId":null,"tabIds":[]}),
+                "tabId":null,"tabIds":[],"user_action":entry.user_action_view()}),
             );
         }
         for (id, workspace, tab_id) in self.pool.ownership().await {
@@ -98,6 +98,12 @@ impl SessionRegistry {
             .as_str()
             .ok_or("Missing Extension request id")?;
         let result = match request["action"].as_str() {
+            Some("resume-user") => {
+                self.resume_user(
+                    &json!({"session_id":request["sessionId"],"request_id":request["requestId"]}),
+                )
+                .await
+            }
             Some("stop") => self
                 .stop(request["sessionId"].as_str().unwrap_or(""))
                 .await

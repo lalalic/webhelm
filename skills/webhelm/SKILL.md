@@ -39,7 +39,7 @@ install. Never start a second unmanaged Chrome.
 
 ## Sessions: always start and stop as a pair
 
-Before using a Session, plan **all three commands**: `webhelm session start --url URL` → `webhelm session exec SESSION_ID` → `webhelm session stop SESSION_ID`. Stop only the Session you started, even on failure; never leave cleanup implicit. `session start` without `--url` opens `about:blank`—it cannot attach to arbitrary existing tabs. If the website is unspecified, obtain its URL before starting. Run this example as one shell script:
+Before using a Session, plan **all three commands**: `webhelm session start --url URL` → `webhelm session exec SESSION_ID` → `webhelm session stop SESSION_ID`. Stop only your own Session, except after human-action handoff. `session start` without `--url` opens `about:blank`—it cannot attach to arbitrary existing tabs. Obtain the target URL first. Example:
 
 ```sh
 set -eu
@@ -51,9 +51,11 @@ console.log(await snapshot());  // Page structure; use await click('a') only if 
 JS
 ```
 
+When human action is required, use `webhelm session ask-user` and follow [Human-action handoff](references/human-action.md); do not stop a successfully handed-off Session.
+
 For local HTML, use `webhelm session start --file ./index.html` or `webhelm design start --file ./index.html` instead of `--url`. The daemon serves the file's parent directory on a temporary loopback port until the Session closes. Only serve directories intended for browser access.
 
-The shell trap releases your Session even if `exec` fails. The Session's JavaScript context persists between `exec` calls. Browser helpers include:
+The trap cleans up after failure. JavaScript context persists across calls. Helpers:
 
 - **Inspect/navigation:** `snapshot`, `page_info`, `goto_url`, `wait_for_response({url, navigate, timeout_ms})`, `wait_for_load`, `wait_for_element`.
 - **Interact:** `click`, `fill_input`, `type_text`, `upload_file`, `js`, `press_key`.

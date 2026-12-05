@@ -169,6 +169,130 @@ async fn extension_control_stop_and_design_rollback() {
             .iter()
             .any(|s| s["session_id"] == id && s["tabIds"].as_array().unwrap().len() == 1)
     );
+    // Exercise the real popup page (not just a simulated request).
+    let callback_marker = _chrome.profile.join("resume-callback-marker");
+    let action = registry
+        .handle(json!({"op":"ask-user","session_id":id,
+        "message":"Please sign in to the fixture","resume_command":["/usr/bin/touch",callback_marker]}))
+        .await
+        .unwrap();
+    assert_eq!(action["status"], "waiting_user");
+    registry.publish_heartbeat().await.unwrap();
+    let state = rpc(&c, "workspace.control.status", json!({})).await;
+    let pending = state["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["session_id"] == id)
+        .unwrap();
+    assert_eq!(pending["user_action"]["request_id"], action["request_id"]);
+    assert!(pending["user_action"].get("command").is_none());
+    let page = c
+        .send(
+            "Target.createTarget",
+            json!({"url":"chrome-extension://kkkpgmhpoeceojalkpfdidffdfnlgdog/popup.html"}),
+            None,
+        )
+        .await
+        .unwrap();
+    let target = page["targetId"].as_str().unwrap();
+    let attach = c
+        .send(
+            "Target.attachToTarget",
+            json!({"targetId":target,"flatten":true}),
+            None,
+        )
+        .await
+        .unwrap();
+    let popup = attach["sessionId"].as_str().unwrap();
+    timeout(Duration::from_secs(12),async {
+        loop {
+            let r=c.send("Runtime.evaluate",json!({"expression":"document.querySelector('.user-action-message')?.textContent","returnByValue":true}),Some(popup)).await.unwrap();
+            if r["result"]["value"].as_str().is_some_and(|v|v.contains("Please sign in to the fixture")) {break;}
+            sleep(Duration::from_millis(150)).await;
+        }
+    }).await.unwrap();
+    assert!(!callback_marker.exists());
+    let click=c.send("Runtime.evaluate",json!({"expression":"document.querySelector('button[aria-label=\"Resume agent\"]').click(); true","returnByValue":true}),Some(popup)).await.unwrap();
+    assert_eq!(click["result"]["value"], true, "{click}");
+    timeout(Duration::from_secs(12), async {
+        loop {
+            let status = rpc(&c, "workspace.control.status", json!({})).await;
+            if status["lastResult"]["resumed"] == true
+                && status["sessions"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|v| v["session_id"] == id && v["user_action"].is_null())
+            {
+                break;
+            }
+            sleep(Duration::from_millis(150)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(callback_marker.is_file(), "resume callback executed");
+    c.send("Target.closeTarget", json!({"targetId":target}), None)
+        .await
+        .unwrap();
+    assert_eq!(
+        registry
+            .handle(json!({"op":"exec","session_id":id,"code":"await title()"}))
+            .await
+            .unwrap()["value"],
+        "Control A"
+    );
+    assert!(
+        registry
+            .handle(json!({"op":"resume-user","session_id":id,"request_id":action["request_id"]}))
+            .await
+            .is_err()
+    );
+    let failing=registry.handle(json!({"op":"ask-user","session_id":id,"message":"Retry test","resume_command":["/usr/bin/false"]})).await.unwrap();
+    assert!(
+        registry
+            .handle(json!({"op":"resume-user","session_id":id,"request_id":failing["request_id"]}))
+            .await
+            .is_err()
+    );
+    assert!(
+        registry.handle(json!({"op":"list"})).await.unwrap()["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["session_id"] == id
+                && v["user_action"]["request_id"] == failing["request_id"])
+    );
+    // Manual notification and normal idle expiry use a third isolated Session.
+    let third = registry
+        .handle(json!({"op":"start","url":"data:text/html,<title>Manual</title>"}))
+        .await
+        .unwrap();
+    let tid = third["session_id"].as_str().unwrap();
+    let manual = registry
+        .handle(json!({"op":"ask-user","session_id":tid,"message":"Manual"}))
+        .await
+        .unwrap();
+    assert_eq!(
+        registry
+            .handle(json!({"op":"resume-user","session_id":tid,"request_id":manual["request_id"]}))
+            .await
+            .unwrap()["state"],
+        "resumed"
+    );
+    registry
+        .handle(json!({"op":"ask-user","session_id":tid,"message":"Expires normally"}))
+        .await
+        .unwrap();
+    registry
+        .handle(json!({"op":"stop","session_id":tid}))
+        .await
+        .unwrap();
+    println!(
+        "USER ACTION PASS: real popup Resume, callback success/failure, manual acknowledgement, stale request rejection, same Session reused"
+    );
+
     let request = rpc(
         &c,
         "workspace.control.requestStop",

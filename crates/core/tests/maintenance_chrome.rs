@@ -94,6 +94,11 @@ async fn workspace_capacity_and_idle_gc_fence_active_calls() {
             .await
             .is_empty()
     );
+    registry
+        .handle(json!({"op":"ask-user","session_id":sid,"message":"Login needed"}))
+        .await
+        .unwrap();
+    // Waiting for the user follows exactly the same collector policy.
     let results = registry.collect_idle(Duration::ZERO).await;
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].1.as_ref().unwrap()["returned_to_idle"], true);
