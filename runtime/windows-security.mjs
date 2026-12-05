@@ -5,14 +5,17 @@ import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 export function powershell(script,vars={}){
  const exe=path.join(process.env.SystemRoot||'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
+ const env={...process.env,...vars};
+ // pwsh and Windows PowerShell have different module roots.
+ for(const key of Object.keys(env))if(key.toLowerCase()==='psmodulepath')delete env[key];
  return execFileSync(exe,['-NoProfile','-NonInteractive','-Command',"$ErrorActionPreference='Stop';[Console]::OutputEncoding=[Text.Encoding]::UTF8;"+script],
-  {env:{...process.env,...vars},windowsHide:true,encoding:'utf8',timeout:20000,maxBuffer:2_000_000}).trim();
+  {env,windowsHide:true,encoding:'utf8',timeout:20000,maxBuffer:2_000_000}).trim();
 }
 const aclCheck=`
  $p=$env:WH_PRIVATE_PATH;
  $item=Get-Item -LiteralPath $p -Force;
  if(($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw 'Reparse path forbidden'};
- $acl=Get-Acl -LiteralPath $p;
+ $acl=if($item.PSIsContainer){[IO.Directory]::GetAccessControl($p)}else{[IO.File]::GetAccessControl($p)};
  $user=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;
  $allowed=@($user,'S-1-5-18','S-1-5-32-544');
  $owner=$acl.GetOwner([Security.Principal.SecurityIdentifier]).Value;
@@ -52,7 +55,7 @@ export function ensurePrivateWindowsDir(dir){
       [Security.AccessControl.PropagationFlags]::None,[Security.AccessControl.AccessControlType]::Allow);
     $acl.AddAccessRule($rule);
    }
-   Set-Acl -LiteralPath $p -AclObject $acl;
+   [IO.Directory]::SetAccessControl($p,$acl);
    `,{WH_PRIVATE_PATH:dir});
  }
  verifyPrivateWindowsPath(dir,true);

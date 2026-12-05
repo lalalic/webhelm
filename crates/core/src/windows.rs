@@ -336,6 +336,7 @@ fn powershell(script: &str, vars: &[(&str, &str)]) -> io::Result<String> {
     let result = std::process::Command::new(exe)
         .args(["-NoProfile", "-NonInteractive", "-Command", script])
         .envs(vars.iter().copied())
+        .env_remove("PSModulePath")
         .creation_flags(0x08000000)
         .output()?;
     if !result.status.success() {
