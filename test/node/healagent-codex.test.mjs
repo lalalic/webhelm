@@ -23,7 +23,9 @@ assert.equal(prompt.session_id,'borrowed');
 assert.equal(prompt.goal,'original goal');
 assert.equal(prompt.output.type,'object');
 assert(raw.includes('borrowed Session contract overrides'));
-assert(raw.includes('Read the following files as needed'));
+assert(raw.includes('Read the following reference files as needed'));
+assert.equal(prompt.fix_proposal_path,process.env.WEBHELM_HEALAGENT_FIX_FILE);
+fs.writeFileSync(prompt.fix_proposal_path,JSON.stringify({diagnosis:'fixture',solution:'repair',evidence:'observed'}));
 assert(!raw.includes('WebMCP'));
 assert(!raw.includes('ORIGINAL_SOURCE_MARKER'));
 assert(!raw.includes('PRIVATE_LOG_MARKER'));
@@ -40,11 +42,17 @@ fs.writeFileSync(args[args.indexOf('-o')+1],JSON.stringify({status:'completed'})
 `,{mode:0o700});
     const script=fileURLToPath(new URL('../../skills/webhelm/scripts/healagent-codex.mjs',import.meta.url));
     const input={protocol:'webhelm.healagent.v1',session_id:'borrowed',metadata:{description:'original goal',output:{type:'object'}},source:'// ORIGINAL_SOURCE_MARKER',logs:['PRIVATE_LOG_MARKER']};
-    const env={...process.env,HEALAGENT_TEST_PATH:join(dir,'paths.json'),WEBHELM_CODEX_BIN:exe,WEBHELM_HEALAGENT_SESSION_ID:'borrowed',WEBHELM_HEALAGENT_TOKEN:'lease',WEBHELM_HEALAGENT_CLI:'/tmp/test-cli'};
+    const env={...process.env,WEBHELM_HEALAGENT_CONTEXT_DIR:'',WEBHELM_HEALAGENT_FIX_FILE:join(dir,'fix-proposal.json'),HEALAGENT_TEST_PATH:join(dir,'paths.json'),WEBHELM_CODEX_BIN:exe,WEBHELM_HEALAGENT_SESSION_ID:'borrowed',WEBHELM_HEALAGENT_TOKEN:'lease',WEBHELM_HEALAGENT_CLI:'/tmp/test-cli'};
     const r=spawnSync(process.execPath,[script],{encoding:'utf8',input:JSON.stringify(input),env,timeout:10000});
     assert.equal(r.status,0,r.stderr);
     assert.deepEqual(JSON.parse(r.stdout),{status:'completed'});
     for(const file of JSON.parse(readFileSync(join(dir,'paths.json'),'utf8')))assert.equal(existsSync(file),false);
+    assert.equal(JSON.parse(readFileSync(env.WEBHELM_HEALAGENT_FIX_FILE,'utf8')).solution,'repair');
+    const context=mkdtempSync(join(dir,'runtime-owned-'));
+    const delegated=spawnSync(process.execPath,[script],{encoding:'utf8',input:JSON.stringify(input),env:{...env,WEBHELM_HEALAGENT_CONTEXT_DIR:context,WEBHELM_HEALAGENT_FIX_FILE:join(context,'fix-proposal.json')},timeout:10000});
+    assert.equal(delegated.status,0,delegated.stderr);
+    assert.equal(JSON.parse(readFileSync(join(context,'fix-proposal.json'),'utf8')).solution,'repair');
+    assert(existsSync(join(context,'handoff.json')),'Runtime owns cleanup');
     const invalid=spawnSync(process.execPath,[script],{encoding:'utf8',input:JSON.stringify({...input,session_id:'other'}),env,timeout:10000});
     assert.notEqual(invalid.status,0);
   }finally{rmSync(dir,{recursive:true,force:true});}
@@ -62,8 +70,9 @@ test('HealAgent help and installed reference document the same non-interactive p
     assert.ok(help.includes(fragment),fragment);
   }
   const examples=[...reference.matchAll(/```json\n([\s\S]+?)\n```/g)].map(m=>JSON.parse(m[1]));
-  assert.equal(examples.length,2);
-  const [handoff,result]=examples;
+  assert.equal(examples.length,3);
+  const [handoff,result,proposal]=examples;
+  for(const key of ["diagnosis","solution","evidence","test"])assert.equal(typeof proposal[key],"string");
   assert.equal(handoff.protocol,'webhelm.healagent.v1');
   for(const field of ['cli','instructions','platform','action','session_id','target_id','metadata','input','source','exception','context','logs']){
     assert.ok(Object.hasOwn(handoff,field),field);

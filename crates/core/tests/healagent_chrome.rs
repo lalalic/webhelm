@@ -186,6 +186,22 @@ async fn healagent_reuses_session_and_verifies_action() {
     assert_eq!(after["ok"], true, "{after}");
     assert_eq!(&after["target_id"], target);
     assert_eq!(after["value"], "failure-schema");
+    for kind in ["proposal-invalid", "proposal-missing"] {
+        let result = call(
+            &socket,
+            run(json!({"message":kind,"fail":kind}), argv.clone()),
+        )
+        .await;
+        assert_eq!(result["result"]["healed"], true, "{result}");
+        if kind == "proposal-invalid" {
+            assert!(
+                result["result"]["stdout"]
+                    .as_str()
+                    .unwrap()
+                    .contains("fix proposal was invalid")
+            );
+        }
+    }
     let unauthorized = call(
         &socket,
         json!({"op":"exec","session_id":sid,"heal_token":"stale-token","code":"await title()"}),
@@ -211,6 +227,33 @@ async fn healagent_reuses_session_and_verifies_action() {
             .starts_with("healagent-")),
         "Provider context directories must be removed after both success and failure"
     );
+    let fixes: Vec<Value> = std::fs::read_dir(scratch.0.join("healagent-fixes"))
+        .unwrap()
+        .map(|entry| {
+            serde_json::from_slice(&std::fs::read(entry.unwrap().path()).unwrap()).unwrap()
+        })
+        .collect();
+    assert_eq!(fixes.len(), 5);
+    assert_eq!(
+        fixes
+            .iter()
+            .filter(|f| f["recovery_verified"] == true)
+            .count(),
+        2
+    );
+    for fix in fixes {
+        assert_eq!(fix["schema"], "webhelm.healagent.fix.v1");
+        assert_eq!(fix["platform"], "proof");
+        assert_eq!(fix["action"], "heal");
+        assert_eq!(fix["status"], "proposed");
+        assert_eq!(fix["source_sha256"].as_str().unwrap().len(), 64);
+        assert!(fix["proposal"]["solution"].is_string());
+        assert!(
+            fix.get("input").is_none()
+                && fix.get("logs").is_none()
+                && fix.get("session_id").is_none()
+        );
+    }
     println!(
         "HEALAGENT CHROME PASS: native CLI, original Session/Tab, forbidden operations, independent verifier/schema rejection, caller and auto cleanup"
     );

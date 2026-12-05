@@ -72,7 +72,9 @@ Use the webhelm Skill (SKILL.md and references/healagent.md) as the primary
 browser operation guide. Use the supplied CLI and inherited environment on
 the original Session/Tab; no setup, start, switch, activate or stop.
 The borrowed-Session contract overrides normal Skill lifecycle instructions.
-The original caller owns cleanup.
+The original caller owns cleanup. Optional fix proposal: write diagnosis,
+solution, evidence and optional test strings to WEBHELM_HEALAGENT_FIX_FILE.
+Local records: ~/.config/webhelm/healagent-fixes/ (not applied automatically).
 Queued Actions use only the Runtime environment's WEBHELM_HEALAGENT.
 Output: JSON Action result. An accepted submission may require later verification.
 

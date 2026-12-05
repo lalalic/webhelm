@@ -7,6 +7,7 @@ mod diagnostics;
 pub mod extension;
 mod files;
 mod healagent;
+mod healagent_fixes;
 mod helpers;
 pub mod lease;
 mod maintenance;
