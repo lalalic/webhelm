@@ -2,46 +2,15 @@
 
 **You browse. Agents deliver.**
 
-Mission-first browser automation.
+**MISSION FIRST.** Browser automation built to deliver the outcome.
 
 Self-healing. Non-intrusive. Concurrent. Collaborative.
 
 WebHelm gives AI agents more than the ability to click through websites. It gives them the tools to pursue a goal, adapt when a workflow breaks, and verify the outcome — while you keep using your browser.
 
-## Product value structure
+## Mission-first by design
 
-```mermaid
-flowchart TB
-    A["Mission-first<br/>100% mission completion is the goal"] --> B["Core capability<br/>Self-healing"]
-    A --> C["User experience"]
-    A --> D["Platform and ecosystem"]
-
-    B --> B1["Keep Alive<br/>Stay ready before work starts"]
-    B --> B2["Marketplace Actions<br/>Reuse proven workflows"]
-    B --> B3["Code + Extensible Helpers<br/>Adapt to real pages dynamically"]
-    B --> B4["HealAgent<br/>Diagnose, recover, and continue"]
-    B --> B5["Verify + Improve<br/>Check outcomes and preserve fix proposals"]
-
-    C --> C1["Non-intrusive<br/>Your browser is still yours"]
-    C --> C2["Concurrent<br/>Multiple agents, one browser"]
-    C --> C3["Collaborative<br/>Work together on the same live page"]
-
-    D --> D1["Extensible<br/>Actions, helpers, code"]
-    D --> D2["Agent-agnostic<br/>Works with compatible agents"]
-    D --> D3["Persistent<br/>Sessions, sign-ins, context"]
-    D --> D4["Reusable<br/>Build once, use many times"]
-    D --> D5["Human-in-control<br/>Inspect, step in, stop"]
-    D --> D6["Local-first<br/>Use your real browser environment"]
-
-    classDef mission fill:#166534,stroke:#14532d,color:#fff
-    classDef core fill:#dcfce7,stroke:#16a34a,color:#14532d
-    classDef experience fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
-    classDef ecosystem fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
-    class A mission
-    class B,B1,B2,B3,B4,B5 core
-    class C,C1,C2,C3 experience
-    class D,D1,D2,D3,D4,D5,D6 ecosystem
-```
+![WebHelm mission-first product value structure: self-healing, user experience and open ecosystem](docs/images/product-value.svg)
 
 ## Our goal: 100% mission completion
 
@@ -53,22 +22,7 @@ Websites change. Buttons move. Unexpected pages appear. A fixed sequence of clic
 
 WebHelm combines five complementary capabilities to prevent avoidable failures and recover when they occur:
 
-```mermaid
-flowchart TD
-    M["Your mission"] --> K["Keep Alive · stay ready"]
-    K --> A["Marketplace Actions · reuse proven workflows"]
-    A --> E["Code + extensible helpers · execute"]
-    E --> V{"Outcome verified?"}
-    V -->|Yes| D["Mission complete"]
-    V -->|No| R{"Safe recovery available?"}
-    R -->|Yes| H["HealAgent · diagnose and adapt"]
-    H --> C{"Recovered outcome verified?"}
-    C -->|Yes| D
-    C -->|No| B["Report blocker or failure"]
-    R -->|No| B
-    B -. "Resolve blocker, then resume if safe" .-> M
-    D --> G["100% mission completion · our goal"]
-```
+![Mission-first recovery loop: prepare, execute, verify, recover or report a blocker](docs/images/mission-recovery.svg)
 
 *Conceptual mission lifecycle, not measured performance. Recovery requires supported Actions, appropriate permissions and a configured HealAgent.*
 
@@ -92,19 +46,7 @@ Give your agent more than generic browser controls. Install reusable Actions for
 
 Browse the Marketplace in WebHelm's **Advance → Actions** page. Choose Official Actions, community-published packs or your own local Actions. Install only code you trust.
 
-```mermaid
-flowchart LR
-    P["Marketplace Actions"] --> A["Agent uses an Action"]
-    A --> V{"Outcome verified?"}
-    V -->|Success| S["Reusable workflow"]
-    V -->|Recoverable failure| H["HealAgent"]
-    H --> C["Attempt recovery and verify"]
-    H -. "Opt-in" .-> F["Local fix proposal"]
-    F --> R["Human or maintenance agent reviews and tests"]
-    R --> U["Updated Action"]
-    U --> A
-    R -. "Authorized publication" .-> P
-```
+![Actions Marketplace: install, run, recover, propose a fix, review and improve](docs/images/marketplace-loop.svg)
 
 Each reviewed improvement can make the next mission more reliable. Fix proposals stay local unless deliberately reviewed and published; recovery does not automatically modify or publish Actions.
 
