@@ -13,7 +13,7 @@ use std::{
 const MARKER: &str = "clean-shutdown.json";
 const CRASH: &str = "crash-recovery.json";
 const RUNNING: &str = "running-generation.json";
-fn read_receipt(path: &Path) -> Result<Value, String> {
+pub(super) fn read_receipt(path: &Path) -> Result<Value, String> {
     let m = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
     if !m.is_file()
         || m.uid() != unsafe { libc::geteuid() }
@@ -24,7 +24,7 @@ fn read_receipt(path: &Path) -> Result<Value, String> {
     }
     serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
-fn write_receipt(path: &Path, value: &Value) -> Result<(), String> {
+pub(super) fn write_receipt(path: &Path, value: &Value) -> Result<(), String> {
     let mut f = OpenOptions::new()
         .create_new(true)
         .write(true)
@@ -52,7 +52,7 @@ pub fn create_private(path: &Path) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-fn lifetime_lock(dir: &Path) -> Result<File, String> {
+pub(super) fn lifetime_lock(dir: &Path) -> Result<File, String> {
     owned_lock(dir, "runtime-owner.lock")
 }
 pub fn supervisor_lock(dir: &Path) -> Result<File, String> {

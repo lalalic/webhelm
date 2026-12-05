@@ -12,6 +12,7 @@ import {verifyRelease} from './release-integrity.mjs';
 const selectionPath=path.join(CONFIG_ROOT,'engine-selection.json');
 const switchPath=path.join(CONFIG_ROOT,'engine-switch.lock');
 const running=path.join(RUNTIME_DIR,'running-generation.json');
+const abandoned=path.join(RUNTIME_DIR,'abandoned-recovery.json');
 const socket=path.join(RUNTIME_DIR,'session-node.sock'),lock=path.join(RUNTIME_DIR,'session-node.lock');
 const nodeChoice={schema:1,engine:'node'};
 function present(p){try{fs.lstatSync(p);return true;}catch(e){if(e.code==='ENOENT')return false;throw e;}}
@@ -37,7 +38,7 @@ export function matches(choice,p){
  return p.implementation==='rust-production'&&p.version===choice.version&&p.release_root===choice.release;
 }
 export function assertNoUnresolvedOwner(){
- if(present(running)||present(path.join(RUNTIME_DIR,'crash-recovery.json')))throw Error('Unresolved Rust owner receipt; refusing automatic startup');
+ if(present(running)||present(abandoned)||present(path.join(RUNTIME_DIR,'crash-recovery.json')))throw Error('Unresolved Rust owner receipt; refusing automatic startup');
 }
 function assertDefaultLayout(){
  for(const k of ['WEBHELM_RUNTIME_DIR','WEBHELM_SOCKET','WEBHELM_LOCK','WEBHELM_CDP_URL','WEBHELM_CONFIG_ROOT','WEBHELM_LOCAL_ROOT','WEBHELM_PLATFORM_DIR','WEBHELM_ACTIONS_HOME','WEBHELM_PACKS_HOME','WEBHELM_RUST_ONLY','BU_CDP_URL']){
@@ -61,13 +62,17 @@ function assertVacant(){
  assertNoUnresolvedOwner();
  if(present(lock)||present(socket))throw Error('Previous daemon IPC ownership unresolved');
 }
-async function launch(choice,nodeEntry,{prepared=false,upgradeExtension=false}={}){
- assertDefaultLayout();assertVacant();
+async function launch(choice,nodeEntry,{prepared=false,upgradeExtension=false,coldRecovery=false}={}){
+ assertDefaultLayout();
+ if(!coldRecovery)assertVacant();
+ else if(choice.engine!=='rust'||!present(running)||present(abandoned)||present(path.join(RUNTIME_DIR,'crash-recovery.json')))throw Error('Unresolved Rust owner receipt; refusing cold recovery');
  if(choice.engine==='rust')await verifyRelease(choice.release,choice.sha256);
  const exe=choice.engine==='rust'?path.join(choice.release,'bin/webhelm-rust-dev'):process.execPath;
  const args=choice.engine==='rust'?['--supervise','--managed',choice.release]:[nodeEntry,'daemon'];
  const env={...process.env};
  delete env.WEBHELM_MANAGED_PREPARED;
+ delete env.WEBHELM_MANAGED_COLD_RECOVERY;
+ if(coldRecovery)env.WEBHELM_MANAGED_COLD_RECOVERY="1";
  delete env.WEBHELM_MANAGED_UPGRADE_EXTENSION;
  if(upgradeExtension&&choice.engine==='rust')env.WEBHELM_MANAGED_UPGRADE_EXTENSION='1';
  if(upgradeExtension&&choice.engine==='node'){env.WEBHELM_SOURCE_MODE='0';delete env.WEBHELM_EXTENSION_HOME;}
@@ -100,7 +105,7 @@ async function awaitHealthy(choice,request,chromePid,attempt,profile){
 function alive(pid){if(!pid)return false;try{process.kill(pid,0);return true;}catch(e){if(e.code==="ESRCH")return false;throw e;}}
 async function waitVacant(pid,supervisorPid){
  for(let i=0;i<240;i++){
-  if(!present(lock)&&!present(socket)&&!present(running)&&!alive(pid)&&!alive(supervisorPid)&&!present(path.join(RUNTIME_DIR,'crash-recovery.json')))return;
+  if(!present(lock)&&!present(socket)&&!present(running)&&!present(abandoned)&&!alive(pid)&&!alive(supervisorPid)&&!present(path.join(RUNTIME_DIR,'crash-recovery.json')))return;
   await sleep(250);
  }
  throw Error('Previous daemon did not relinquish IPC/receipt; refusing takeover');
@@ -140,17 +145,27 @@ async function prepare(request){
 export async function startSelected(choice,request,nodeEntry){
  assertNoSwitch();assertDefaultLayout();
  if(choice.engine!=='rust')throw Error('Explicit Rust selection required');
+ // Do not create a persistent start journal for a still-live owner.
+ const previous=present(running)?readPrivate(running):null;
+ if(previous){
+  if(previous.schema!==1||previous.mode!=='managed'||[previous.pid,previous.supervisor_pid,previous.chrome?.pid].some(p=>!Number.isSafeInteger(p)||p<=1||alive(p)))throw Error('Unresolved Rust owner receipt; previous process is live or invalid');
+  if(present(abandoned)||present(path.join(RUNTIME_DIR,'crash-recovery.json')))throw Error('Unresolved Rust owner receipt; recovery already pending');
+ }else assertVacant();
  const fd=await fsp.open(switchPath,'wx',0o600);
  let clear=false,attempt;
  try{
   await fd.writeFile(JSON.stringify({schema:1,pid:process.pid,operation:'start',choice})+'\n');await fd.sync();
   if(JSON.stringify(choice)!==JSON.stringify(selection()))throw Error('Engine selection changed during startup');
-  attempt=await launch(choice,nodeEntry);
+  if(Boolean(previous)!==present(running)||previous&&JSON.stringify(readPrivate(running))!==JSON.stringify(previous))throw Error("Owner receipt changed during startup");
+  attempt=await launch(choice,nodeEntry,{coldRecovery:Boolean(previous)});
   const ready=await awaitHealthy(choice,request,undefined,attempt);
   clear=true;return ready;
  }catch(e){
   // Never clear an ambiguous launch journal or fall back to Node.
-  if((!attempt||attempt.exited)&&!present(lock)&&!present(socket)&&!present(running))clear=true;
+  if((!attempt||attempt.exited)&&!present(abandoned)){
+   if(!present(lock)&&!present(socket)&&!present(running))clear=true;
+   else if(previous&&present(running)&&JSON.stringify(readPrivate(running))===JSON.stringify(previous))clear=true;
+  }
   throw e;
  }finally{await fd.close();if(clear)await fsp.unlink(switchPath);}
 }
@@ -186,7 +201,7 @@ export async function installSelected(next,request){
   }
   clear=true;return {changed:true,engine:'rust',pid:ready.pid,chrome_pid:ready.managed_chrome.pid};
  }catch(e){
-  if((!attempt||attempt.exited)&&!present(lock)&&!present(socket)&&!present(running)&&!present(path.join(RUNTIME_DIR,'crash-recovery.json'))){
+  if((!attempt||attempt.exited)&&!present(lock)&&!present(socket)&&!present(running)&&!present(abandoned)&&!present(path.join(RUNTIME_DIR,'crash-recovery.json'))){
    if(present(selectionPath)&&JSON.stringify(selection())===JSON.stringify(next))await fsp.unlink(selectionPath);
    clear=true;
   }

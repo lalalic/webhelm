@@ -42,3 +42,27 @@ installation against every provider, all-platform CI publication, and
 production node migration are distinct from isolated acceptance. Do not
 infer them from the local tests. A logged-out website remains logged out
 after migration; the upgrade preserves the Profile, not authentication.
+
+## Worknode abandoned-owner hotfix, December 5, 2026
+
+The Worknode 3.0 startup failure left an owner receipt, socket and lock
+after the recorded supervisor, Core and Chrome had all exited. The
+selected Runtime now requests cold recovery under its private startup
+journal. The supervisor holds both native lifetime locks and validates
+the receipt, original Profile and platform root, absent recorded PIDs
+and Core group, refused IPC connection, vacant CDP port, and unopened
+Queue/Credits databases. It archives the old IPC artifacts and keeps a
+pending recovery fence until workspace recovery and policy startup are
+complete. Live, malformed, mismatched or partially recovered ownership
+remains blocked. This does not recover a live wedged browser or
+unresolved native Design bindings.
+
+Real isolated test: Core 74684 -> 74778; Chrome 74717 -> 74811,
+after simultaneous supervisor/Core-group/Chrome termination.
+LoginGuard started the same selected release, the original Profile
+retained localStorage, and old ownership records were archived.
+Other independent Runtime process groups were deliberately preserved.
+The launcher now retargets the known managed global CLI symlink to
+an owned stable wrapper using bundled Node; the installed Skill and
+unrelated global launchers are not overwritten. No npm fallback is
+permitted from this wrapper.

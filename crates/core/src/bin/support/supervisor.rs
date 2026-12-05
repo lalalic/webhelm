@@ -152,6 +152,12 @@ pub async fn run(mut args: Vec<OsString>) -> Result<(), String> {
     } else {
         None
     };
+    if managed && std::env::var("WEBHELM_MANAGED_COLD_RECOVERY").as_deref() == Ok("1") {
+        let release = PathBuf::from(&args[1])
+            .canonicalize()
+            .map_err(|e| e.to_string())?;
+        super::abandoned::recover(&dir, &release)?;
+    }
     let mut term = signal(SignalKind::terminate()).map_err(|e| e.to_string())?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(|e| e.to_string())?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;

@@ -1,6 +1,8 @@
 //! Rust daemon: explicit isolated development or supervised managed mode.
 //! Managed ownership is never inferred from an unverified remote endpoint.
 use serde_json::json;
+#[path = "support/abandoned.rs"]
+mod abandoned;
 #[path = "support/config.rs"]
 mod config;
 #[path = "support/managed.rs"]
@@ -94,6 +96,11 @@ async fn run(mut config: Config) -> Result<(), String> {
         Some(live) => Some(live.fence()?),
         None => None,
     };
+    let abandoned_recovery = if config.managed.is_some() {
+        abandoned::pending_for(&config.runtime.dir, config.supervisor_pid)?
+    } else {
+        false
+    };
     let mut cold = config.managed.is_some() && config.managed_browser.is_none();
     if let Some(managed) = config.managed.as_mut()
         && std::env::var("WEBHELM_MANAGED_UPGRADE_EXTENSION").as_deref() == Ok("1")
@@ -154,7 +161,7 @@ async fn run(mut config: Config) -> Result<(), String> {
         extension.wait_ready().await?;
     }
     let pool = Arc::new(LeasePool::new(browser.clone(), extension));
-    if config.runtime.recovered {
+    if config.runtime.recovered || abandoned_recovery {
         if config.managed.is_some() {
             pool.recover_managed_leases().await?;
         } else {
@@ -199,6 +206,10 @@ async fn run(mut config: Config) -> Result<(), String> {
             return Err("Managed supervisor exited during startup".into());
         }
         config.runtime.mark_managed_running(&m.identity(), parent)?;
+        if abandoned_recovery {
+            std::fs::remove_file(config.runtime.dir.join(abandoned::PENDING))
+                .map_err(|e| e.to_string())?;
+        }
     }
     registry.attach_policy_service(&service);
     let (stop, rx) = watch::channel(false);

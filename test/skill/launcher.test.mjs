@@ -63,6 +63,7 @@ test('installed Skill launcher uses staged control CLI whenever an engine select
     const staged=join(dir,'.local/share/webhelm/runtime-current/bin');
     mkdirSync(staged,{recursive:true});
     writeFileSync(join(staged,'webhelm.mjs'),'console.log("STAGED_CONTROL_CLI")');
+    writeFileSync(join(staged,'node'),'#!/bin/sh\nexec '+JSON.stringify(process.execPath)+' "$@"\n',{mode:0o755});
     const selected=spawnSync('sh',[bin,'status'],{encoding:'utf8',env});
     assert.equal(selected.status,0,selected.stderr);
     assert.equal(selected.stdout.trim(),'STAGED_CONTROL_CLI');

@@ -106,6 +106,38 @@ try{
  assert.equal(await proof(false),'retained');
  assert.equal((await call('list')).session_count,0);
  assert.equal((await call('queue-list')).items.length,0);
+ // Reproduce Worknode: supervisor, Core/worker group and independent
+ // Chrome all gone, leaving stale IPC and the original Profile.
+ const old=await call('ping');
+ const oldReceipt=JSON.parse(await fs.readFile(path.join(runtime,'running-generation.json'),'utf8'));
+ assert.equal(oldReceipt.pid,old.pid);
+ const group=execFileSync('ps',['-p',String(old.pid),'-o','pgid='],{encoding:'utf8'}).trim();
+ assert.equal(Number(group),old.pid);
+ process.kill(old.pid,'SIGSTOP');
+ process.kill(old.supervisor_pid,'SIGKILL');
+ process.kill(-old.pid,'SIGKILL');
+ await killBrowser('SIGKILL');
+ await wait(()=>{
+  for(const pid of [old.pid,old.supervisor_pid,old.managed_chrome.pid]){
+   try{process.kill(pid,0);return false;}catch(e){if(e.code!=='ESRCH')throw e;}
+  }
+  return true;
+ },'all recorded processes gone');
+ assert.equal(JSON.parse(await fs.readFile(path.join(runtime,'running-generation.json'),'utf8')).pid,old.pid);
+ const coldRecovered=await guard();
+ assert.equal(coldRecovered.implementation,'rust-production');
+ assert.equal(coldRecovered.chrome_guard.status,'healthy');
+ const fresh=await call('ping');
+ assert.notEqual(fresh.pid,old.pid);assert.notEqual(fresh.managed_chrome.pid,old.managed_chrome.pid);
+ assert.equal(fresh.managed_chrome.profile_dir,profile);
+ assert.equal(await proof(false),'retained');
+ assert.equal((await call('list')).session_count,0);
+ const archives=(await fs.readdir(runtime)).filter(n=>n.startsWith('abandoned-owner-'+old.pid+'-'));
+ assert.equal(archives.length,1);
+ assert.equal(JSON.parse(await fs.readFile(path.join(runtime,archives[0],'running-generation.json'),'utf8')).pid,old.pid);
+ await assert.rejects(fs.lstat(path.join(runtime,'abandoned-recovery.json')),e=>e.code==='ENOENT');
+ await assert.rejects(fs.lstat(path.join(config,'engine-switch.lock')),e=>e.code==='ENOENT');
+ console.log('ABANDONED_OWNER_REAL_RECOVERY_PASS',JSON.stringify({old_core:old.pid,new_core:fresh.pid,old_chrome:old.managed_chrome.pid,new_chrome:fresh.managed_chrome.pid,storage_retained:true,archived:true}));
  console.log('V3_MANAGED_INSTALL_RECOVERY_PASS',JSON.stringify({fresh_install:true,engine_switch:true,core_recovery:true,supervisor_loss:true,cold_start:true,profile_retained:true,chrome_pid:cold.managed_chrome.pid}));
  pass=true;
 }finally{

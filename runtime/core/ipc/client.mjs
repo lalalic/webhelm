@@ -68,8 +68,8 @@ export async function ensureDaemon(){
     if(!matches(choice,p)||choice.engine!=='rust')throw Error('Run explicit verified Rust engine migration before using the 3.0 CLI');
     return p;
   }
-  assertNoUnresolvedOwner();
   if(choice.engine==='rust')return startSelected(choice,request,null);
+  assertNoUnresolvedOwner();
   // A published npm control package includes a trusted release index.
   // No npm package can replace a running legacy daemon through this path.
   const indexFile=fileURLToPath(new URL('../../release-index.json',import.meta.url));

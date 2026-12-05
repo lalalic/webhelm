@@ -24,6 +24,11 @@ if [ -e "$HOME/.config/webhelm/engine-selection.json" ] || [ -L "$HOME/.config/w
     echo "WebHelm managed selection exists but the staged control CLI is missing" >&2
     exit 1
   fi
-  exec node "$STABLE" "$@"
+  BUNDLED="$HOME/.local/share/webhelm/runtime-current/bin/node"
+  if [ ! -x "$BUNDLED" ]; then
+    echo "WebHelm managed selection exists but the bundled Node is missing" >&2
+    exit 1
+  fi
+  exec "$BUNDLED" "$STABLE" "$@"
 fi
 exec npm exec --yes --package=webhelm@latest -- webhelm "$@"

@@ -77,3 +77,21 @@ test('npm distribution index download verifies package identity and skips lifecy
  }});
  assert.deepEqual(result,expected);assert.equal(fs.existsSync(prefix),false);
 });
+
+test('managed release takes over the known installed Skill CLI using bundled Node',()=>{
+ const home=tempHome();
+ try{
+  const release=path.join(home,'.local/share/webhelm/rust-releases/fixture');
+  const bin=path.join(release,'bin');fs.mkdirSync(bin,{recursive:true});
+  fs.writeFileSync(path.join(bin,'node'),'#!/bin/sh\nprintf "BUNDLED\\n"\n',{mode:0o755});
+  fs.writeFileSync(path.join(bin,'webhelm.mjs'),'');
+  activateRuntime(release,{home});
+  const skill=path.join(home,'.agents/skills/webhelm/bin/webhelm');
+  fs.mkdirSync(path.dirname(skill),{recursive:true});fs.writeFileSync(skill,'OLD NPM LAUNCHER');
+  const link=path.join(home,'.local/bin/webhelm');fs.mkdirSync(path.dirname(link),{recursive:true});fs.symlinkSync(skill,link);
+  const r=migrateLegacyRuntimeCli({home});assert.equal(r.status,'migrated');
+  assert.equal(fs.readFileSync(skill,'utf8'),'OLD NPM LAUNCHER');
+  assert.match(fs.readFileSync(fs.readlinkSync(link),'utf8'),/exec "\$R\/bin\/node"/);
+  assert.equal(migrateLegacyRuntimeCli({home}).status,'current');
+ }finally{fs.rmSync(home,{recursive:true,force:true});}
+});

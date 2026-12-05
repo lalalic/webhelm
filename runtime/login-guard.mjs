@@ -161,15 +161,31 @@ export function activateRuntime(stagedPath,{home=os.homedir()}={}) {
 // preserve Skill launchers, unmanaged binaries and other symlinks.
 export function migrateLegacyRuntimeCli({home=os.homedir()}={}) {
   const link=path.join(home,'.local/bin/webhelm');
-  const stable=path.join(currentRuntimePath(home),'bin/webhelm.mjs');
+  const current=currentRuntimePath(home);
+  const stable=path.join(current,'bin/webhelm.mjs');
   if(!fs.existsSync(stable))return {status:'skipped',reason:'stable_runtime_missing'};
+  const launcher=path.join(home,'.local/share/webhelm/managed-cli');
   try{if(!fs.lstatSync(link).isSymbolicLink())return {status:'preserved',reason:'unmanaged_cli'};}
   catch(error){if(error.code==='ENOENT')return {status:'skipped',reason:'no_existing_cli'};throw error;}
   const resolved=path.resolve(path.dirname(link),fs.readlinkSync(link));
   const relative=path.relative(path.join(home,'.local/share/webhelm'),resolved).split(path.sep).join('/');
+  const skill=path.join(home,'.agents/skills/webhelm/bin/webhelm');
+  if(fs.existsSync(path.join(current,'bin/node'))&&(resolved===skill||resolved===launcher||resolved===stable||/^runtime-\d+\.\d+\.\d+\/bin\/webhelm\.mjs$/.test(relative))){
+    // Stable external wrapper always uses the selected bundle's Node.
+    // Do not overwrite the installed Skill or an unrelated global CLI.
+    const body='#!/bin/sh\nset -eu\nR="$HOME/.local/share/webhelm/runtime-current"\nexec "$R/bin/node" "$R/bin/webhelm.mjs" "$@"\n';
+    const temp=launcher+'.'+process.pid+'.'+Date.now()+'.tmp';
+    fs.writeFileSync(temp,body,{mode:0o755,flag:'wx'});
+    try{fs.renameSync(temp,launcher);}finally{if(fs.existsSync(temp))fs.unlinkSync(temp);}
+    if(resolved===launcher)return {status:'current',path:link,target:launcher};
+    const tmp=link+'.'+process.pid+'.'+Date.now()+'.tmp';
+    fs.symlinkSync(launcher,tmp);
+    try{fs.renameSync(tmp,link);}finally{if(fs.existsSync(tmp))fs.unlinkSync(tmp);}
+    return {status:'migrated',path:link,target:launcher};
+  }
   if(!/^runtime-\d+\.\d+\.\d+\/bin\/webhelm\.mjs$/.test(relative))
     return {status:'preserved',reason:'not_a_versioned_runtime_link'};
-  const tmp=`${link}.${process.pid}.${Date.now()}.tmp`;
+  const tmp=link+'.'+process.pid+'.'+Date.now()+'.tmp';
   fs.symlinkSync(stable,tmp);
   try{fs.renameSync(tmp,link);}finally{if(fs.existsSync(tmp))fs.unlinkSync(tmp);}
   return {status:'migrated',path:link,target:stable};

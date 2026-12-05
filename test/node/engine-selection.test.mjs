@@ -48,3 +48,18 @@ test('selected Rust bundle with missing files fails closed without Node fallback
  await assert.rejects(fs.lstat(path.join(runtime,'session-node.lock')),e=>e.code==='ENOENT');
  await assert.rejects(fs.lstat(path.join(config,'engine-switch.lock')),e=>e.code==='ENOENT');
 });
+
+test('selected Rust refuses a live recorded process or pending recovery without stranding a new journal',async t=>{
+ const {config,runtime,run}=await fixture(t);
+ const selectionFile=path.join(config,'engine-selection.json');
+ await fs.writeFile(selectionFile,JSON.stringify({schema:1,engine:'rust',version:'3.0.0',release:'/nonexistent',sha256:'a'.repeat(64)}),{mode:0o600});
+ const receipt=path.join(runtime,'running-generation.json');
+ await fs.writeFile(receipt,JSON.stringify({schema:1,mode:'managed',pid:process.pid,supervisor_pid:process.pid,chrome:{pid:process.pid}}),{mode:0o600});
+ const code="import {ensureDaemon} from './runtime/core/ipc/client.mjs';await ensureDaemon()";
+ await assert.rejects(run(code),/previous process is live or invalid/);
+ await assert.rejects(fs.lstat(path.join(config,'engine-switch.lock')),e=>e.code==='ENOENT');
+ await fs.unlink(receipt);
+ await fs.writeFile(path.join(runtime,'abandoned-recovery.json'),'{}',{mode:0o600});
+ await assert.rejects(run(code),/Unresolved Rust owner receipt/);
+ await assert.rejects(fs.lstat(path.join(config,'engine-switch.lock')),e=>e.code==='ENOENT');
+});
