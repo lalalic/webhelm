@@ -6,7 +6,8 @@ export function showSessionTab(url, extensionUrl) {
     const page = new URL(url);
     if (page.protocol === 'about:' && page.pathname === 'blank') return false;
     const ownOrigin = extensionUrl ? new URL(extensionUrl).origin : null;
-    if (ownOrigin && page.origin === ownOrigin &&
+    const httpIdle=page.origin === 'http://127.0.0.1:19481';
+    if ((httpIdle || ownOrigin && page.origin === ownOrigin) &&
         ['/helm.html', '/workspace.html', '/popup.html'].includes(page.pathname)) return false;
     return true;
   } catch { return false; }

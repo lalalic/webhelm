@@ -1,6 +1,6 @@
 {
   "name": "webhelm",
-  "version": "2.0.0",
+  "version": "3.0.14",
   "description": "Agent browser automation in a visible managed Chrome with persistent JavaScript sessions",
   "type": "module",
   "bin": {
@@ -35,5 +35,6 @@
   },
   "dependencies": {
     "yaml": "^2.9.1"
-  }
+  },
+  "private": true
 }

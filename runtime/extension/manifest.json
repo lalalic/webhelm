@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "WebHelm",
-  "version": "2.0.0",
+  "version": "3.0.14",
   "description": "__MSG_extension_description__",
   "default_locale": "en",
   "permissions": [
@@ -12,6 +12,7 @@
     "contextMenus",
     "alarms"
   ],
+  "externally_connectable": {"matches": ["http://127.0.0.1/*"]},
   "host_permissions": [
     "http://*/*",
     "https://*/*"
@@ -24,7 +25,7 @@
   "action": {
     "default_title": "WebHelm",
     "default_popup": "popup.html",
-    "default_icon": { "16": "icons/webhelm-16.png", "32": "icons/webhelm-32.png" }
+    "default_icon": { "16": "icons/webhelm-gray-16.png", "32": "icons/webhelm-gray-32.png" }
   },
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtovrqHYRxYDBSofmlykO8RDtsePhg8KV1fmq07nnhtbmYiNXAnIKrgRyLHeZv+cwm9DSgP5Ig7FDJ7Q6XrSi+Z1FpU6Y/SJkX5Rozo0oAJcX1ggoGD3vxpfHZThSSG/vRSnD8pH3XFf2nDUD7QP6GXc8dX9lN5pslRUNh1J4UCAOcu2UpPSsvpA+wPPTZr2JYzm3AevFXkQM6y0B+4exgw/Hy21ULST4nLWZihuCSu+gfWnftiTNzUPHtseRJcrpd0zT0R46d+OC+JRwXMVBpYSksDDtOXgERwMBSZf+vvskrEqYoXKN8Z9+Rrr7y9PTOvlwQioVLEDEjr9e7RIegQIDAQAB"
 }

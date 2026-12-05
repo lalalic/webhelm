@@ -213,5 +213,19 @@
   "ad_persons": {"message": "人 / 天"},
   "ad_reach_note": {"message": "人数按每日上报的安装实例计，并非保证观看人数。"},
   "ad_budget_range": {"message": "预算范围：USD $MIN$–$MAX$", "placeholders": {"min": {"content": "$1"}, "max": {"content": "$2"}}},
-  "error_ad_start": {"message": "请选择未来 90 天内有效的 UTC 开始日期。"}
+  "error_ad_start": {"message": "请选择未来 90 天内有效的 UTC 开始日期。"},
+  "resume_agent": {"message": "恢复 Agent"},
+  "agent_resumed": {"message": "已确认人工操作"},
+  "badge_waiting_user": {"message": " · $ARG1$ 个会话等待人工操作", "placeholders": {"arg1": {"content": "$1"}}},
+  "waiting_user": {"message": "等待人工操作"},
+  "setup_tab": {"message": "设置"},
+  "setup_subtitle": {"message": "WebHelm 配置 · 仅本设备"},
+  "help_improve_actions": {"message": "帮助改进 Actions"},
+  "improve_description": {"message": "允许 HealAgent 在恢复后保存本地修复建议。不自动修改代码或上传。默认关闭。"},
+  "settings_unavailable": {"message": "无法读取配置，请刷新确认。"},
+  "settings_saved": {"message": "设置已保存。"},
+  "global_healagent": {"message": "全局 HealAgent"},
+  "agent_description": {"message": "默认受信任的非交互 Provider，使用 JSON 参数数组。单次调用和环境变量优先。留空则仅使用环境变量。"},
+  "save_healagent": {"message": "保存"},
+  "invalid_healagent": {"message": "请输入包含可执行文件及参数的 JSON 数组，或留空。"}
 }

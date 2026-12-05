@@ -1,4 +1,5 @@
-import {resolveAction,resolveAutomaticAction,validateConfig} from '../../platforms.mjs';
+import {validateOutputSchema,validateOutput} from '../../action-output.mjs';
+import {resolveAction,resolveAutomaticAction,validateConfig,contractFor} from '../../platforms.mjs';
 import {localCredits,actionSucceeded} from '../../local-credits.mjs';
 import {installationStats} from '../../installation-stats.mjs';
 import {SessionDeadlineError} from '../../session-lifecycle.mjs';
@@ -29,6 +30,8 @@ async function runPlatform(req,automatic=false,onResult=null,keepAlive=false) {
       try {
         const resolved=automatic?resolveAutomaticAction(platform,action):resolveAction(platform,action);
         validateConfig(platform,action,config,resolved.manifest);
+        const {output}=contractFor(resolved.manifest,resolved.name);
+        if(output!==undefined)validateOutputSchema(output);
         const credits=resolved.credits;
         const heartbeat=keepAlive||resolved.name.toLowerCase()==='heartbeat';
         if(heartbeat&&credits!==0)throw Error('Heartbeat Actions must be free');
@@ -37,6 +40,7 @@ async function runPlatform(req,automatic=false,onResult=null,keepAlive=false) {
         const actionTimeoutMs=Math.max(50,Math.min(300000,Number(process.env.WEBHELM_PLATFORM_TIMEOUT_MS)||180000));
         if(!heartbeat)try{installationStats().record(resolved,platform)}catch{/* Statistics never block an Action. */}
         const value=await workerSupervisor.run(session,{kind:'action',platform,action,config,resolved:{file:resolved.file}},helpers,logs,actionTimeoutMs);
+        if(output!==undefined)validateOutput(output,value);
         // Keep the legacy stdout JSON receipt for NeoY/Relay callers, while
         // retaining the structured `value` for new integrations. Do not print
         // a duplicate receipt if the Action already logged its JSON result.

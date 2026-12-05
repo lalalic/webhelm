@@ -1,3 +1,5 @@
+import {CONFIG_ROOT} from '../../config-paths.mjs';
+import {readSettings,writeSettings,writeHealagent} from '../../webhelm-settings.mjs';
 import {endedDesignSessions} from '../../session-lifecycle.mjs';
 import {listActionCatalog,localPlatformCatalog,removeLocalPlatform} from '../../platforms.mjs';
 import {listRegistryCatalog,installMarketplacePack,installOfficialPlatform,removeRegistryPack,installedRegistryCatalog} from '../../registry-packs.mjs';
@@ -90,6 +92,12 @@ async function pollExtensionControl() {
           await state.queueRegistry?.refresh();
           response={ok:true,data};
         }finally{state.actionsActivating=false;if(!state.shuttingDown&&!state.upgradePending&&process.env.WEBHELM_QUEUE_PAUSED!=='1')state.queueRegistry?.setPaused(false)}
+      } else if (action === 'setup-status') {
+        response={ok:true,data:readSettings(CONFIG_ROOT)};
+      } else if (action === 'setup-improve-enable' || action === 'setup-improve-disable') {
+        response={ok:true,data:writeSettings(CONFIG_ROOT,action==='setup-improve-enable')};
+      } else if (action === 'setup-healagent') {
+        response={ok:true,data:writeHealagent(CONFIG_ROOT,pendingAction.healagent)};
       } else if (action === 'stats-status') {
         response={ok:true,data:installationStats().status()};
       } else if (action === 'stats-ads-enable' || action === 'stats-ads-disable') {

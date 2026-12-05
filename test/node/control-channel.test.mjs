@@ -271,3 +271,28 @@ test('local removal is explicit, scoped and rejects Local install or mismatched 
  assert.equal((await channel.poll([])).platform,'fixture');
  await channel.complete(p.id,{ok:true,data:{removed:true}});
 });
+
+test('resume request is bound to current request id and dispatched only once',async()=>{
+  const {channel}=build();
+  const pending=[{...sessions[0],user_action:{request_id:'u1',message:'Sign in'}}];
+  await channel.poll(pending);
+  await assert.rejects(channel.requestResume(sessions[0].session_id,'old'),/no longer pending/);
+  const r=await channel.requestResume(sessions[0].session_id,'u1');
+  assert.deepEqual(await channel.poll(pending),{id:r.id,action:'resume-user',sessionId:sessions[0].session_id,requestId:'u1'});
+  assert.equal(await channel.poll(pending),null);
+  await channel.complete(r.id,{ok:true});
+  assert.equal((await channel.status()).lastResult.resumed,true);
+  await channel.poll(sessions);
+  await assert.rejects(channel.requestResume(sessions[0].session_id,'u1'),/no longer pending/);
+});
+
+test('Global HealAgent configuration preserves argv across the control mailbox',async()=>{
+ const {channel}=build();await channel.poll([]);
+ await assert.rejects(channel.requestCommerce('setup-healagent',undefined,undefined,undefined,undefined,undefined,'codex exec'),/Invalid HealAgent/);
+ for(const argv of [['/usr/bin/node','/path with spaces/provider.mjs'],null]){
+  const cmd=await channel.requestCommerce('setup-healagent',undefined,undefined,undefined,undefined,undefined,argv);
+  assert.deepEqual(await channel.poll([]),{id:cmd.id,action:'setup-healagent',healagent:argv});
+  await channel.complete(cmd.id,{ok:true,data:{healagent:argv}});
+  assert.deepEqual((await channel.status()).lastResult.data,{healagent:argv});
+ }
+});

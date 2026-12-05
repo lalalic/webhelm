@@ -1,0 +1,13 @@
+// Compare committed or staged shared files with a fetched Rust main baseline.
+import {spawnSync} from 'node:child_process';
+const ref=process.argv[2]||'origin/main';
+const paths=[
+  'runtime/extension','runtime/extension-manager.mjs','runtime/action-worker',
+  'runtime/action-output.mjs','runtime/platforms.mjs','runtime/actions-repo.mjs',
+  'runtime/public-packs.mjs','runtime/registry-packs.mjs','runtime/user-helpers.mjs',
+  'runtime/webhelm-settings.mjs','docs/action-contract.md',
+];
+const check=spawnSync('git',['diff','--exit-code',ref,'--',...paths],{stdio:'inherit'});
+if(check.error)throw check.error;
+if(check.status!==0){console.error('Shared Extension/Action parity failed against '+ref);process.exit(check.status||1);}
+console.log('Shared Extension/Action sources match '+ref);

@@ -1,8 +1,23 @@
+// HTTP Idle pages cannot call chrome.i18n; load the same bundled catalog.
+let idleMessages=null;
+let idleLoading=null;
+export async function initializeIdleLocale(){
+ if(globalThis.location?.origin !== "http://127.0.0.1:19481")return;
+ if(!idleLoading)idleLoading=(async()=>{
+  const locale=globalThis.navigator?.language?.toLowerCase().startsWith("zh")?"zh_CN":"en";
+  try{
+   const r=await fetch("/_locales/"+locale+"/messages.json",{cache:"no-store"});
+   if(r.ok)idleMessages=await r.json();
+  }catch{} // English literals remain available while Runtime restarts.
+ })();
+ await idleLoading;
+}
 // Chrome resolves the user's UI locale and falls back to the English catalog.
 // English literals are also safe fallbacks for isolated Node tests.
 export function t(key, fallback, ...args) {
   const values = args.map(value => String(value ?? ""));
-  const translated = globalThis.chrome?.i18n?.getMessage(key, values);
+  const translated = globalThis.chrome?.i18n?.getMessage(key, values)
+    || idleMessages?.[key]?.message?.replace(/\$(\d+)/g, (_,n)=>values[Number(n)-1]??"");
   return translated || fallback.replace(/\$(\d+)/g, (_, n) => values[Number(n)-1] ?? "");
 }
 

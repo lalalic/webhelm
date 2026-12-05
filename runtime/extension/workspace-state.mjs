@@ -1,4 +1,6 @@
 const STORAGE_KEY = "browserWorkspaceManager.v1";
+export const PERSISTENT_IDLE_ORIGIN = "http://127.0.0.1:19481";
+export const PERSISTENT_IDLE_KEY = "webhelm.idle-origin.v1";
 const MIN_POOL_SIZE = 1;
 const MAX_POOL_SIZE = 64;
 export const EXTENSION_MANAGEMENT_RECENCY_MS = 15_000;
@@ -39,6 +41,7 @@ function queryString(workspace) {
 export class WorkspaceState {
   constructor(chromeApi, { now = () => Date.now(), orphanGraceMs = ORPHAN_LEASE_GRACE_MS } = {}) {
     this.chrome = chromeApi;
+    this.persistentIdleOrigin = null;
     this.now = now;
     this.orphanGraceMs = orphanGraceMs;
     this.getDaemonSessions = async () => null;
@@ -52,6 +55,12 @@ export class WorkspaceState {
     // They are never pooled, adopted, reclaimed or counted as capacity.
     this.designCompanionTabIds = new Set();
     this.designActiveGroupIds = new Set();
+  }
+
+  async loadPersistentIdleOrigin() {
+    const saved = (await this.chrome.storage.local.get(PERSISTENT_IDLE_KEY))[PERSISTENT_IDLE_KEY];
+    this.persistentIdleOrigin = saved === PERSISTENT_IDLE_ORIGIN ? saved : null;
+    return this.persistentIdleOrigin;
   }
 
   setOwnershipProvider(provider) {
@@ -178,7 +187,10 @@ export class WorkspaceState {
   }
 
   idleUrl(workspace) {
-    return this.chrome.runtime.getURL(`helm.html?${queryString(workspace)}`);
+    const origin = this.persistentIdleOrigin;
+    return origin
+      ? `${origin}/helm.html?${queryString(workspace)}`
+      : this.chrome.runtime.getURL(`helm.html?${queryString(workspace)}`);
   }
 
   identityTitle(tabId) {
@@ -191,14 +203,17 @@ export class WorkspaceState {
       role: "lease",
       tabId: String(tabId),
     }).toString();
-    return this.chrome.runtime.getURL(`helm.html?${query}`);
+    return this.persistentIdleOrigin
+      ? `${this.persistentIdleOrigin}/helm.html?${query}`
+      : this.chrome.runtime.getURL(`helm.html?${query}`);
   }
 
   parseManagedUrl(url) {
     try {
       const parsed = new URL(url);
       const own = new URL(this.chrome.runtime.getURL("helm.html"));
-      if (parsed.origin !== own.origin ||
+      if ((parsed.origin !== own.origin &&
+           !(this.persistentIdleOrigin && parsed.origin === this.persistentIdleOrigin)) ||
           !["/helm.html", "/workspace.html"].includes(parsed.pathname)) return null;
       return {
         workspace: parsed.searchParams.get("workspace") || "",
@@ -230,13 +245,17 @@ export class WorkspaceState {
     await this.saveConfig(config);
   }
 
-  async configure(name, {showInMenu} = {}) {
+  async configure(name, {showInMenu, blockRuntimeRestart} = {}) {
     const normalizedName = normalizeWorkspaceName(name);
-    if (typeof showInMenu !== 'boolean') throw Error('showInMenu must be a boolean');
+    if ((showInMenu !== undefined && typeof showInMenu !== 'boolean') ||
+        (showInMenu === undefined && blockRuntimeRestart === undefined)) throw Error('showInMenu must be a boolean');
+    if (blockRuntimeRestart !== undefined && typeof blockRuntimeRestart !== 'boolean') throw Error('blockRuntimeRestart must be a boolean');
     return this.workspaceLock(normalizedName).run(async () => {
       const { config, entry } = await this.configuredWorkspace(normalizedName);
       if (!entry) throw Error(`Workspace ${normalizedName} does not exist`);
-      config.workspaces[normalizedName] = {...entry, showInMenu};
+      config.workspaces[normalizedName] = {...entry,
+        ...(showInMenu === undefined ? {} : {showInMenu}),
+        ...(blockRuntimeRestart === undefined ? {} : {blockRuntimeRestart})};
       await this.saveConfig(config);
       // Visibility is presentation-only: never navigate, close or regroup tabs.
       return this.status(normalizedName);

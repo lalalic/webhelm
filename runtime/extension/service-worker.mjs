@@ -5,8 +5,10 @@ import { sessionBadge } from "./session-badge.mjs";
 import { createControlRpc } from "./control-rpc.mjs";
 import { DesignMode } from "./design-mode.mjs";
 import { sitesWithStatus, siteIsOffline, rememberKeptSiteTitles } from "./site-registry.mjs";
+import {authorizeIdleSender,remoteIdleResource} from "./idle-external.mjs";
 
 const manager = new WorkspaceManager(chrome);
+const idleReady = manager.loadPersistentIdleOrigin();
 const control = new ControlChannel(chrome);
 const design = new DesignMode(chrome, manager, control);
 manager.setOwnershipProvider(async () => {
@@ -30,19 +32,16 @@ function configureAdStats(args){
 }
 const closingWindowIds = new Set();
 let badgeTimer = null;
-let lastOfflineIcon = null;
+let lastIconState = null;
 
 async function refreshBadge() {
-  const {connected, sessionCount} = await control.status();
+  const {connected, sessionCount, sessions} = await control.status();
   const offlineSites = (await sitesWithStatus(chrome)).filter(siteIsOffline).length;
-  const badge = sessionBadge({connected, sessionCount, offlineSites});
-  const offlineIcon=offlineSites>0;
-  if (lastOfflineIcon !== offlineIcon) {
+  const badge = sessionBadge({connected, sessionCount, offlineSites, waitingUsers:sessions.filter(s=>s.user_action).length});
+  if (lastIconState !== badge.iconState) {
     try {
-      await chrome.action.setIcon({path:offlineIcon
-        ? {16:"icons/webhelm-offline-16.png",32:"icons/webhelm-offline-32.png"}
-        : {16:"icons/webhelm-16.png",32:"icons/webhelm-32.png"}});
-      lastOfflineIcon=offlineIcon;
+      await chrome.action.setIcon({path:{16:`icons/webhelm-${badge.iconState}-16.png`,32:`icons/webhelm-${badge.iconState}-32.png`}});
+      lastIconState=badge.iconState;
     } catch(error) { console.warn("WebHelm icon update failed",error); }
   }
   await chrome.action.setBadgeText({text: badge.text});
@@ -79,7 +78,7 @@ async function removeLegacyContextMenu() {
   catch { /* already absent */ }
 }
 
-design.reconcile().then(() => manager.restoreConfiguredWorkspaces())
+idleReady.then(() => design.reconcile()).then(() => manager.restoreConfiguredWorkspaces())
   .then(scheduleBadge)
   .catch(error => console.warn("WebHelm failed to restore configured workspaces", error));
 removeLegacyContextMenu().catch(() => {});
@@ -96,6 +95,7 @@ const controlRpc = createControlRpc({control, manager, design, summarizeWorkspac
 
 globalThis.browserWorkspaceManagerRpc = async (request) => {
   try {
+    await idleReady;
     await design.ready;
     const method = String(request?.method || "");
     if(method==="ads.collect")return {ok:true,result:await configureAdStats(request.args||{})};
@@ -126,29 +126,70 @@ const APPLICATION_ONLY_METHODS = new Set([
   "workspace.acquire", "workspace.acquireIdentity",
   "workspace.release", "workspace.releaseAll",
 ]);
-chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-  if(request?.method?.startsWith("ads.")){
-    const url=sender?.url||"",prefix=chrome.runtime.getURL("helm.html")+"?";
-    let idle=false;try{idle=url.startsWith(prefix)&&new URL(url).searchParams.get("role")==="idle"&&!!new URL(url).searchParams.get("workspace")}catch{}
-    if(!idle||!["ads.identity","ads.displayed"].includes(request.method)){sendResponse({ok:false,error:{message:"Advertisement statistics require an idle page"}});return false}
-    adTransaction(async()=>{
-     const state=await control.status();
-     if(!state.connected||state.sessions?.some(s=>s.tabId===sender.tab?.id||s.tabIds?.includes(sender.tab?.id))||!adIdentity||Date.now()-adIdentityAt>15000)return {installationId:null};
-     if(request.method==="ads.identity")return {installationId:adIdentity};
-     const {token,eventId}=request.args||{};
-     if(!adUuid.test(token)||!adUuid.test(eventId))throw Error("Invalid advertisement event");
-     const events=await adEvents();
-     if(events.length>=2000)return {recorded:false};
-     if(!events.some(e=>e.eventId===eventId)){events.push({token,eventId,createdAt:Date.now()});await chrome.storage.local.set({[AD_EVENTS]:events})}
-     return {recorded:true};
-    }).then(result=>sendResponse({ok:true,result}),error=>sendResponse({ok:false,error:{message:error.message}}));return true;
+async function idleAdRequest(request,sender){
+ return adTransaction(async()=>{
+  const state=await control.status();
+  if(!state.connected||state.sessions?.some(s=>s.tabId===sender.tab?.id||s.tabIds?.includes(sender.tab?.id))||!adIdentity||Date.now()-adIdentityAt>15000)return {installationId:null};
+  if(request.method==="ads.identity")return {installationId:adIdentity};
+  const {token,eventId}=request.args||{};
+  if(!adUuid.test(token)||!adUuid.test(eventId))throw Error("Invalid advertisement event");
+  const events=await adEvents();
+  if(events.length>=2000)return {recorded:false};
+  if(!events.some(e=>e.eventId===eventId)){
+   events.push({token,eventId,createdAt:Date.now()});
+   await chrome.storage.local.set({[AD_EVENTS]:events});
   }
+  return {recorded:true};
+ });
+}
+chrome.runtime.onMessageExternal.addListener((request,sender,sendResponse)=>{
+ (async()=>{
+  await idleReady;
+  await authorizeIdleSender(chrome,manager,sender);
+  if(["ads.identity","ads.displayed"].includes(request?.method))
+   return idleAdRequest(request,sender);
+  if(request?.method==="idle.remote")return remoteIdleResource(request);
+  throw Error("Unsupported Idle message");
+ })().then(result=>sendResponse({ok:true,result}),
+  error=>sendResponse({ok:false,error:{message:error.message}}));
+ return true;
+});
+chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+ if(request?.method?.startsWith("ads.")){
+  const url=sender?.url||"",prefix=chrome.runtime.getURL("helm.html")+"?";
+  let idle=false;
+  try{
+   const parsed=new URL(url);
+   idle=url.startsWith(prefix)&&parsed.searchParams.get("role")==="idle"&&!!parsed.searchParams.get("workspace");
+  }catch{}
+  if(!idle||!["ads.identity","ads.displayed"].includes(request.method)){
+   sendResponse({ok:false,error:{message:"Advertisement statistics require an idle page"}});
+   return false;
+  }
+  idleAdRequest(request,sender).then(result=>sendResponse({ok:true,result}),
+   error=>sendResponse({ok:false,error:{message:error.message}}));
+  return true;
+ }
   if(request?.method?.startsWith("commerce.")){
     if(![chrome.runtime.getURL("actions.html")].includes(sender?.url)){
       sendResponse({ok:false,error:{message:"Commerce requests require the local Advance page"}});return false;
     }
-    const task=request.method==="commerce.status"?control.status().then(s=>({connected:s.connected,lastResult:s.lastResult,request:(s.request?.action?.startsWith("credits-")||["actions-catalog","pack-install","pack-remove","stats-status","stats-enable","stats-disable","stats-ads-enable","stats-ads-disable"].includes(s.request?.action))?s.request:null})):
-      request.method==="commerce.request"?control.requestCommerce(request.args?.action,request.args?.cents,request.args?.slug,request.args?.version,request.args?.registry,request.args?.platform):Promise.reject(Error("Unknown commerce request"));
+    const task=(async()=>{
+      // A managed Session must not select a host executable by navigating
+      // its leased Tab to the Advance page.
+      if(request.method==="commerce.request"&&request.args?.action?.startsWith("setup-")){
+        const tab=sender.tab;
+        if(!Number.isInteger(tab?.id))throw Error("Setup requires a user-owned Advance tab");
+        const state=await control.status();
+        const owned=state.sessions?.some(s=>s.tabId===tab.id||s.tabIds?.includes(tab.id));
+        const config=await manager.loadConfig();
+        const group=tab.groupId>=0?await chrome.tabGroups.get(tab.groupId):null;
+        if(!state.connected||owned||manager.isOwnedTab(tab)||manager.inFlightTabIds.has(tab.id)||group&&Object.hasOwn(config.workspaces,group.title))
+          throw Error("Setup requires a user-owned Advance tab");
+      }
+      return request.method==="commerce.status"?control.status().then(s=>({connected:s.connected,lastResult:s.lastResult,request:(s.request?.action?.startsWith("credits-")||["actions-catalog","pack-install","pack-remove","stats-status","stats-enable","stats-disable","stats-ads-enable","stats-ads-disable","setup-status","setup-improve-enable","setup-improve-disable","setup-healagent"].includes(s.request?.action))?s.request:null})):
+      request.method==="commerce.request"?control.requestCommerce(request.args?.action,request.args?.cents,request.args?.slug,request.args?.version,request.args?.registry,request.args?.platform,request.args?.healagent):Promise.reject(Error("Unknown commerce request"));
+    })();
     task.then(result=>sendResponse({ok:true,result}),error=>sendResponse({ok:false,error:{message:error.message}}));return true;
   }
   if (APPLICATION_ONLY_METHODS.has(request?.method)) {
@@ -157,7 +198,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
   if (request?.method?.startsWith("workspace.control.") &&
       (sender?.url !== chrome.runtime.getURL("popup.html") ||
-        !["workspace.control.requestStop", "workspace.control.queueCancel", "workspace.control.status",
+        !["workspace.control.requestStop", "workspace.control.resumeUser", "workspace.control.queueCancel", "workspace.control.status",
          "workspace.control.activateTab", "workspace.control.openQueue",
          "workspace.control.site.toggle", "workspace.control.site.addActive", "workspace.control.site.open",
          "workspace.control.site.remove", "workspace.control.site.resume", "workspace.control.design.toggle"].includes(request.method))) {

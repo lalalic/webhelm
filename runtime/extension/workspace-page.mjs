@@ -1,4 +1,4 @@
-import {t, localizePage} from "./i18n.mjs";
+import {t, localizePage, initializeIdleLocale} from "./i18n.mjs";
 localizePage();
 const params = new URLSearchParams(location.search);
 const workspace = params.get("workspace") || "";
@@ -29,3 +29,17 @@ if (role === "idle" && workspace) {
   setText("status-label", t("reserved_task","Reserved for a task"));
   setText("description", t("reserved_desc","WebHelm has assigned this tab to a browser session."));
 }
+
+// Refresh the localized UI when an HTTP Idle page finishes loading its
+// catalog. Keep initial rendering synchronous for fast lease identity.
+void initializeIdleLocale().then(()=>{
+ localizePage();
+ if(role==="idle"&&workspace){
+  setText("status-label",t("idle_wait","Idle · Awaiting next task"));
+  setText("description",t("idle_desc","This tab is in the WebHelm pool and will be reused automatically when a task needs it."));
+  setText("help-text",t("idle_help","No action required. Leave this tab open. This status describes the tab, not daemon connectivity."));
+ }else if(role==="lease"&&validTabId&&workspace){
+  setText("status-label",t("reserved_task","Reserved for a task"));
+  setText("description",t("reserved_desc","WebHelm has assigned this tab to a browser session."));
+ }
+});

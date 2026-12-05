@@ -1,3 +1,4 @@
+import {validateOutputSchema,validateOutput} from './action-output.mjs';
 import fs from 'node:fs';
 import {executeActionModule} from './action-worker/action-module.mjs';
 import path from 'node:path';
@@ -137,7 +138,7 @@ export function platformQueueFiles(root=PLATFORMS){
   return output;
 }
 
-function contractFor(manifest,action){
+export function contractFor(manifest,action){
   const name=canonical(action);
   const entry=Object.entries(manifest.actions??{}).find(([key])=>canonical(key)===name)?.[1];
   const meta=entry&&typeof entry==='object'?entry:{};
@@ -148,6 +149,7 @@ function contractFor(manifest,action){
     fields:ownFields?meta.fields: name==='post'?(manifest.fields??{}):undefined,
     media:ownMedia?meta.media: name==='post'?manifest.media:undefined,
     ...(typeof meta.notes==='string'?{notes:meta.notes}:{}),
+    ...(typeof meta.context==='string'?{context:meta.context}:{}),
     ...(meta.output!==undefined?{output:meta.output}:{})};
 }
 export function actionProfile(platform,action){
@@ -246,7 +248,11 @@ export function validateConfig(platform, action, config, profile) {
 
 export async function invokePlatformAction(platform, action, { helpers, config, log, resolved=resolveAction(platform,action) }) {
   validateConfig(platform,action,config,resolved.manifest);
-  return executeActionModule({file:resolved.file,platform,action,helpers,config,log});
+  const {output}=contractFor(resolved.manifest,action);
+  if(output!==undefined)validateOutputSchema(output);
+  const value=await executeActionModule({file:resolved.file,platform,action,helpers,config,log});
+  if(output!==undefined)validateOutput(output,value);
+  return value;
 }
 
 /** Find the queue whose policy dispatches an Action. Never infer registration from
