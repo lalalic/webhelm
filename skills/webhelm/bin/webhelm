@@ -1,5 +1,5 @@
 #!/bin/sh
-# Stable Skill entry point. Each invocation resolves the latest published CLI.
+# Stable Skill entry point. Setup fetches an exact verified GitHub release.
 set -eu
 SOURCE=$0
 while [ -L "$SOURCE" ]; do
@@ -12,7 +12,7 @@ export WEBHELM_ADMIN_HELPER="${WEBHELM_ADMIN_HELPER:-$SKILL_DIR/scripts/admin.mj
 # On Neo Master this Skill is symlinked into the WebHelm source checkout.
 # Run that checkout directly; never install npm Runtime copies on Master.
 REPO_DIR=$(CDPATH= cd -- "$SKILL_DIR/../.." && pwd -P)
-if [ -f "$REPO_DIR/package.json" ] && [ -f "$REPO_DIR/runtime/cli.mjs" ] && [ -f "$REPO_DIR/bin/webhelm.mjs" ]; then
+if [ "${WEBHELM_SOURCE_MODE:-0}" = 1 ] && [ -f "$REPO_DIR/package.json" ] && [ -f "$REPO_DIR/runtime/cli.mjs" ] && [ -f "$REPO_DIR/bin/webhelm.mjs" ]; then
   export WEBHELM_SOURCE_MODE=1
   exec node "$REPO_DIR/bin/webhelm.mjs" "$@"
 fi
@@ -24,11 +24,16 @@ if [ -e "$HOME/.config/webhelm/engine-selection.json" ] || [ -L "$HOME/.config/w
     echo "WebHelm managed selection exists but the staged control CLI is missing" >&2
     exit 1
   fi
-  BUNDLED="$HOME/.local/share/webhelm/runtime-current/bin/node"
-  if [ ! -x "$BUNDLED" ]; then
-    echo "WebHelm managed selection exists but the bundled Node is missing" >&2
-    exit 1
+  WRAPPER="$HOME/.local/share/webhelm/managed-cli"
+  if [ -x "$WRAPPER" ]; then exec "$WRAPPER" "$@"; fi
+  NATIVE="$HOME/.local/share/webhelm/runtime-current/bin/webhelm-cli"
+  if [ -x "$NATIVE" ]; then exec "$NATIVE" "$@"; fi
+  # Compatibility with pre-lightweight releases and interrupted setup.
+  if [ -x "$HOME/.local/share/webhelm/runtime-current/bin/node" ]; then
+    exec "$HOME/.local/share/webhelm/runtime-current/bin/node" "$STABLE" "$@"
   fi
-  exec "$BUNDLED" "$STABLE" "$@"
+  exec node "$STABLE" "$@"
 fi
-exec npm exec --yes --package=webhelm@latest -- webhelm "$@"
+if [ "${1:-}" = setup ]; then exec node "$SKILL_DIR/scripts/setup.mjs"; fi
+echo "WebHelm Core is not installed. Run webhelm setup or sh $SKILL_DIR/scripts/install.sh" >&2
+exit 4

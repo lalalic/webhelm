@@ -23,7 +23,7 @@ Commands:
   webhelm engine switch rust RELEASE SHA256 --confirm   Explicitly switch to Rust
   webhelm status                           Report browser and daemon status (JSON)
   webhelm ensure                           Check and recover managed Chrome health
-  webhelm upgrade [--force]                Check npm and upgrade the Runtime
+  webhelm upgrade [--force]                Check GitHub Releases and upgrade the Runtime
   webhelm capacity                         Report available browser capacity (JSON)
   webhelm session start [--url URL | --file HTML_FILE]        Start a persistent browser Session
   webhelm session list                    List CLI-owned Sessions
@@ -91,7 +91,7 @@ alongside the existing Runtime. It does not activate the candidate.
 Switch requires a healthy incumbent, no active
 Sessions or pending Queue work, and explicit --confirm. Failed clean launch
 rolls back; uncertain ownership blocks takeover. Version-changing upgrades restart Chrome using the original Profile.
-The npm updater downloads a verified platform release using its exact-version release index.
+The updater downloads a verified platform release using its exact-version release index.
 `,
   setup: `webhelm setup — prepare local Actions and managed Chrome
 

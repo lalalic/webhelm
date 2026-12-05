@@ -1,5 +1,4 @@
-// Smoke the actual packaged executable and CLI without source Runtime or
-// system Node in PATH. Uses a disposable Chrome profile and trusted fixture.
+// Smoke the actual packaged executable and CLI without source Runtime, using only device Node. Uses a disposable Chrome profile and trusted fixture.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -16,12 +15,14 @@ const fixture=path.resolve(fileURLToPath(new URL('../crates/core/tests/fixtures/
 const chrome=process.env.WEBHELM_TEST_CHROME||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const scratch=await fs.mkdtemp('/tmp/wh-bundle-');
 const runtime=path.join(scratch,'runtime');
-const env={...process.env,PATH:'/usr/bin:/bin',WEBHELM_DEV_RUNTIME:runtime,
+const env={...process.env,PATH:path.dirname(process.execPath)+':/usr/bin:/bin',WEBHELM_DEV_RUNTIME:runtime,
  WEBHELM_DEV_CHROME:chrome,WEBHELM_DEV_PLATFORM_DIR:fixture};
 for(const name of ['WEBHELM_CDP_URL','WEBHELM_SOCKET','WEBHELM_LOCK','WEBHELM_RUNTIME_DIR','WEBHELM_PACKS_HOME'])delete env[name];
 const manifest=JSON.parse(await fs.readFile(path.join(bundle,'bundle-manifest.json'),'utf8'));
 assert.equal(manifest.implementation,'rust-development');
-const node=path.join(bundle,'bin/node'),cli=path.join(bundle,'bin/webhelm');
+const node=process.execPath,cli=path.join(bundle,'bin/webhelm');
+assert.equal(manifest.node_mode,'device');
+await assert.rejects(fs.lstat(path.join(bundle,'bin/node')),e=>e.code==='ENOENT');
 let child,exited=false,output='',errors='';
 async function invoke(args){
  const r=await exec(cli,args,{env,timeout:30000,maxBuffer:2*1024*1024});
@@ -39,7 +40,7 @@ async function poll(fn,ms=20000){
 }
 try{
  const version=await exec(node,['--version'],{env});
- assert.equal(version.stdout.trim(),manifest.node);
+ assert.ok(version.stdout.trim());
  assert.equal((await exec(cli,['--version'],{env})).stdout.trim(),JSON.parse(await fs.readFile(path.join(bundle,'package.json'),'utf8')).version);
  await assert.rejects(exec(cli,['setup'],{env}));
  child=spawn(path.join(bundle,'bin/webhelm-dev-daemon'),[],{env,stdio:['ignore','pipe','pipe']});
@@ -74,7 +75,7 @@ try{
  assert.equal(receipts.find(x=>x.stopped)?.held_leases,0);
  await assert.rejects(fs.stat(path.join(runtime,'session-node.sock')));
  await assert.rejects(exec(cli,['session','list'],{env}));
- console.log(JSON.stringify({ok:true,node:manifest.node,arch:manifest.arch,source_runtime:false,system_node_in_path:false,queue_receipt:'SENT',attempts:1,held_leases:0}));
+ console.log(JSON.stringify({ok:true,node:manifest.node,arch:manifest.arch,source_runtime:false,system_node_in_path:true,queue_receipt:'SENT',attempts:1,held_leases:0}));
 }finally{
  if(child&&!exited){child.kill('SIGTERM');await Promise.race([once(child,'exit'),sleep(5000)]).catch(()=>{});if(!exited)child.kill('SIGKILL');}
  await fs.rm(scratch,{recursive:true,force:true,maxRetries:10,retryDelay:100});

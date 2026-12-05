@@ -3,7 +3,7 @@ set -eu
 base=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
 # No install/update/pack/setup/commerce operations in the isolated bundle.
 case "${1:-help}:${2:-}" in
-    --version:*|-V:*|--help:*|-h:*|help:*) exec "$base/bin/node" "$base/bin/webhelm.mjs" "$@" ;;
+    --version:*|-V:*|--help:*|-h:*|help:*) exec "$base/bin/webhelm-cli" "$@" ;;
     session:start|session:list|session:exec|session:stop|session:heartbeat|session:snapshot|session:tools|\
     design:start|design:attach|design:stop|design:status|platform:run|platform:list|platform:info|\
     credits:status|credits:history) ;;
@@ -24,4 +24,4 @@ export WEBHELM_LOCAL_ROOT="$WEBHELM_RUNTIME_DIR/local"
 export WEBHELM_ACTIONS_HOME="$WEBHELM_RUNTIME_DIR/local"
 export WEBHELM_PLATFORM_DIR="${WEBHELM_DEV_PLATFORM_DIR:-$WEBHELM_RUNTIME_DIR/platforms}"
 unset WEBHELM_PACKS_HOME
-exec "$base/bin/node" "$base/bin/webhelm.mjs" "$@"
+exec "$base/bin/webhelm-cli" "$@"

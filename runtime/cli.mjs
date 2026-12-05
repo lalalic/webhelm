@@ -8,7 +8,7 @@ import { ensureDaemon, request, SOCKET } from './core/ipc/client.mjs';
 import { PLATFORMS, listPlatforms, platformProfile, actionProfile, actionPath, resolveAction, validateConfig, queueForAction } from './platforms.mjs';
 import { ACTIONS_DIR, ensureActions, publishActions } from './actions-repo.mjs';
 import { activateRuntime, currentRuntimePath, installLoginGuard, installRuntimeUpdate, migrateLegacyRuntimeCli, stageRuntimeForLoginGuard } from './login-guard.mjs';
-import {fetchRelease} from './release-fetch.mjs';
+import {fetchRelease,githubReleaseIndex} from './release-fetch.mjs';
 import { upgradeRuntime,installControlPlane } from './auto-update.mjs';
 import { candidate,selection,switchEngine,assertNoSwitch,installSelected,legacyEntry } from './engine-selection.mjs';
 import { stageRelease } from './release-integrity.mjs';
@@ -150,9 +150,8 @@ async function main(args = process.argv.slice(2)) {
     if(selection().engine!=='rust'){
       let incumbent;try{incumbent=await request({op:'ping'},false)}catch{}
       if(incumbent?.ok)throw Error('Existing Node Runtime requires explicit engine switch with archived rollback release');
-      const pkg=JSON.parse(fs.readFileSync(path.join(ROOT,'../package.json'),'utf8'));
-      const index=JSON.parse(fs.readFileSync(path.join(ROOT,'release-index.json'),'utf8'));
-      const staged=await fetchRelease(index,pkg.version);
+      const index=fs.existsSync(path.join(ROOT,'release-index.json'))?JSON.parse(fs.readFileSync(path.join(ROOT,'release-index.json'),'utf8')):await githubReleaseIndex();
+      const staged=await fetchRelease(index,index.version);
       await installSelected(await candidate(staged.path,staged.sha256),request);
     }
     const chrome=await ensureDaemon();

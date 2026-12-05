@@ -4,7 +4,7 @@ import {createManagement} from './management.mjs';
 import {decodeValue} from '../protocol/worker-wire.mjs';
 import {randomUUID} from 'node:crypto';
 import {PlatformQueueRegistry} from '../queue-registry.mjs';
-import {resolveAction,resolveAutomaticAction,validateConfig} from '../platforms.mjs';
+import {resolveAction,resolveAutomaticAction,validateConfig,queueForAction} from '../platforms.mjs';
 import {LocalCredits,actionSucceeded,CREDIT_DB} from '../local-credits.mjs';
 import {join} from 'node:path';
 import {startLocalFileServer} from '../local-file-server.mjs';
@@ -162,6 +162,11 @@ async function handle(op,args){
   case 'local-file-close':return closeLocal(args.id);
   case 'keepalive-tick':return keepalive.tick({siteIds:args.siteIds??null});
   case 'ping':return {ok:true,implementation:'node-policy-service',pid:process.pid};
+  case 'platform-cli-plan':{
+   const resolved=resolveAction(args.platform,args.action,{root:platforms});
+   validateConfig(args.platform,args.action,args.config,resolved.manifest);
+   return {queue:(await queueForAction(args.platform,args.action))||null,idempotency_key:randomUUID()};
+  }
   case 'platform-run':return runAction(args);
   case 'demo':return demo.demoRequest(args);
   case 'demo-dispose':return demo.dispose(args.session_id);

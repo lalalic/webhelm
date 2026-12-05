@@ -52,7 +52,7 @@ export function stageRuntimeForLoginGuard({home=os.homedir(),source=fileURLToPat
 }
 
 const escapeXml=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
-export function loginGuardDefinition(home=os.homedir(),{cliPath=path.join(home,'.local/bin/webhelm'),nodePath=null,sourceMode=false}={}) {
+export function loginGuardDefinition(home=os.homedir(),{cliPath=path.join(home,'.local/bin/webhelm'),nodePath=null,sourceMode=false,deviceNodePath=null}={}) {
   const cli=cliPath;
   const program=nodePath||cli;
   const args=nodePath?`<string>${escapeXml(cli)}</string><string>ensure</string>`:'<string>ensure</string>';
@@ -61,14 +61,14 @@ export function loginGuardDefinition(home=os.homedir(),{cliPath=path.join(home,'
   // Use a pinned local Runtime (or the source checkout on Neo Master), not
   // npm/network at login or after Chrome updates. This must call
   // 'ensure', not 'status': a live daemon does not imply a live Chrome.
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>\n<key>Label</key><string>${LABEL}</string>\n<key>ProgramArguments</key><array><string>${escapeXml(program)}</string>${args}</array>\n<key>EnvironmentVariables</key><dict><key>PATH</key><string>${escapeXml(environment)}</string><key>HOME</key><string>${escapeXml(home)}</string>${sourceMode?'<key>WEBHELM_SOURCE_MODE</key><string>1</string>':''}</dict>\n<key>RunAtLoad</key><true/>\n<key>StartInterval</key><integer>30</integer>\n<key>StandardOutPath</key><string>/dev/null</string>\n<key>StandardErrorPath</key><string>/dev/null</string>\n</dict></plist>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>\n<key>Label</key><string>${LABEL}</string>\n<key>ProgramArguments</key><array><string>${escapeXml(program)}</string>${args}</array>\n<key>EnvironmentVariables</key><dict><key>PATH</key><string>${escapeXml(environment)}</string><key>HOME</key><string>${escapeXml(home)}</string>${sourceMode?'<key>WEBHELM_SOURCE_MODE</key><string>1</string>':''}${deviceNodePath?'<key>WEBHELM_DEVICE_NODE</key><string>'+escapeXml(deviceNodePath)+'</string>':''}</dict>\n<key>RunAtLoad</key><true/>\n<key>StartInterval</key><integer>30</integer>\n<key>StandardOutPath</key><string>/dev/null</string>\n<key>StandardErrorPath</key><string>/dev/null</string>\n</dict></plist>\n`;
 }
-export function installLoginGuard({home=os.homedir(), platform=process.platform, apply=true,cliPath,nodePath,sourceMode=false}={}){
+export function installLoginGuard({home=os.homedir(), platform=process.platform, apply=true,cliPath,nodePath,sourceMode=false,deviceNodePath=null}={}){
   if(platform!=='darwin')return {status:'unsupported',label:LABEL};
   const cli=cliPath||path.join(home,'.local/bin/webhelm');
   if(!fs.existsSync(cli))return {status:'skipped',reason:'WebHelm runtime launcher missing',label:LABEL};
   const dest=path.join(home,'Library/LaunchAgents',`${LABEL}.plist`);
-  const content=loginGuardDefinition(home,{cliPath,nodePath,sourceMode});
+  const content=loginGuardDefinition(home,{cliPath,nodePath,sourceMode,deviceNodePath});
   fs.mkdirSync(path.dirname(dest),{recursive:true});
   if(fs.existsSync(dest)){
     const old=fs.readFileSync(dest,'utf8');
@@ -159,7 +159,7 @@ export function activateRuntime(stagedPath,{home=os.homedir()}={}) {
 // Pre-updater installations may have pointed ~/.local/bin/webhelm directly
 // at an immutable runtime-VERSION snapshot. Migrate ONLY this owned pattern;
 // preserve Skill launchers, unmanaged binaries and other symlinks.
-export function migrateLegacyRuntimeCli({home=os.homedir()}={}) {
+export function migrateLegacyRuntimeCli({home=os.homedir(),nodePath=null}={}) {
   const link=path.join(home,'.local/bin/webhelm');
   const current=currentRuntimePath(home);
   const stable=path.join(current,'bin/webhelm.mjs');
@@ -170,14 +170,18 @@ export function migrateLegacyRuntimeCli({home=os.homedir()}={}) {
   const resolved=path.resolve(path.dirname(link),fs.readlinkSync(link));
   const relative=path.relative(path.join(home,'.local/share/webhelm'),resolved).split(path.sep).join('/');
   const skill=path.join(home,'.agents/skills/webhelm/bin/webhelm');
-  if(fs.existsSync(path.join(current,'bin/node'))&&(resolved===skill||resolved===launcher||resolved===stable||/^runtime-\d+\.\d+\.\d+\/bin\/webhelm\.mjs$/.test(relative))){
+  const selectedNode=nodePath||(fs.existsSync(path.join(current,'bin/node'))?path.join(current,'bin/node'):null);
+  if(selectedNode){
     // Stable external wrapper always uses the selected bundle's Node.
     // Do not overwrite the installed Skill or an unrelated global CLI.
-    const body='#!/bin/sh\nset -eu\nR="$HOME/.local/share/webhelm/runtime-current"\nexec "$R/bin/node" "$R/bin/webhelm.mjs" "$@"\n';
+    if(!path.isAbsolute(selectedNode))throw Error('Absolute Node path required');
+    const quote=s=>"'"+s.replaceAll("'","'\"'\"'")+"'";
+    const body='#!/bin/sh\nset -eu\nR="$HOME/.local/share/webhelm/runtime-current"\nif [ -x "$R/bin/webhelm-cli" ]; then\n  export WEBHELM_DEVICE_NODE='+quote(selectedNode)+'\n  exec "$R/bin/webhelm-cli" "$@"\nfi\nexec '+quote(selectedNode)+' "$R/bin/webhelm.mjs" "$@"\n';
     const temp=launcher+'.'+process.pid+'.'+Date.now()+'.tmp';
     fs.writeFileSync(temp,body,{mode:0o755,flag:'wx'});
     try{fs.renameSync(temp,launcher);}finally{if(fs.existsSync(temp))fs.unlinkSync(temp);}
     if(resolved===launcher)return {status:'current',path:link,target:launcher};
+    if(resolved!==skill&&resolved!==stable&&!/^runtime-\d+\.\d+\.\d+\/bin\/webhelm\.mjs$/.test(relative))return {status:'preserved',reason:'other_skill_or_unmanaged_link',wrapper:launcher};
     const tmp=link+'.'+process.pid+'.'+Date.now()+'.tmp';
     fs.symlinkSync(launcher,tmp);
     try{fs.renameSync(tmp,link);}finally{if(fs.existsSync(tmp))fs.unlinkSync(tmp);}

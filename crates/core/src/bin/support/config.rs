@@ -25,7 +25,14 @@ pub(super) fn config() -> Result<Config, String> {
         if args.next().is_some() {
             return Err("Unexpected managed arguments".into());
         }
-        let node = repo.join("bin/node");
+        let node = PathBuf::from(
+            std::env::var_os("WEBHELM_MANAGED_NODE")
+                .unwrap_or_else(|| repo.join("bin/node").into_os_string()),
+        );
+        if !node.is_absolute() {
+            return Err("Managed Node must be an absolute path".into());
+        }
+        let node = node.canonicalize().map_err(|e| e.to_string())?;
         let (managed, runtime, browser) = super::managed::Managed::prepare(&repo, &node, recover)?;
         let platforms = runtime.platforms.clone();
         return Ok(Config {

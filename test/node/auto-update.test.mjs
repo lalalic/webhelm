@@ -91,7 +91,7 @@ test('managed release takes over the known installed Skill CLI using bundled Nod
   const link=path.join(home,'.local/bin/webhelm');fs.mkdirSync(path.dirname(link),{recursive:true});fs.symlinkSync(skill,link);
   const r=migrateLegacyRuntimeCli({home});assert.equal(r.status,'migrated');
   assert.equal(fs.readFileSync(skill,'utf8'),'OLD NPM LAUNCHER');
-  assert.match(fs.readFileSync(fs.readlinkSync(link),'utf8'),/exec "\$R\/bin\/node"/);
+  assert.ok(fs.readFileSync(fs.readlinkSync(link),'utf8').includes(path.join(home,'.local/share/webhelm/runtime-current/bin/node')));
   assert.equal(migrateLegacyRuntimeCli({home}).status,'current');
  }finally{fs.rmSync(home,{recursive:true,force:true});}
 });

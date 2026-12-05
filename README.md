@@ -6,12 +6,12 @@
 
 | Repository | Contents | Updates |
 |---|---|---|
-| [`lalalic/webhelm`](https://github.com/lalalic/webhelm) | Rust Runtime and npm CLI (including the Daemon-managed Chrome Extension), Skill (`skills/webhelm`), tests | npm `webhelm@latest`; Skill source separately |
+| [`lalalic/webhelm`](https://github.com/lalalic/webhelm) | Native Rust Runtime and CLI (including the Daemon-managed Chrome Extension), Skill (`skills/webhelm`), tests | GitHub Releases; Skill source separately |
 | [`lalalic/webhelm-actions`](https://github.com/lalalic/webhelm-actions) | Site manifests, ChatGPT/Z.ai/DeepSeek/XHS/etc. Actions | Git checkout at `~/.local/webhelm` |
 
 The npm Runtime and bundled Chrome Extension use the **same semantic version**. The tagged release workflow builds native bundles, publishes their verified SHA-256 index, and refuses mismatched versions. The Chrome toolbar popup displays the installed Extension version in its header. Use `node scripts/sync-extension-version.mjs --check` to verify the checkout before publishing.
 
-The npm package **does not include** the Skill or site Actions. The Skill's executable uses `npm exec --yes --package=webhelm@latest -- webhelm` to avoid inherited npm lifecycle variable conflicts; its contents may update without a Runtime release.
+Install the Skill from this repository. Its standalone bootstrap fetches a verified native Core from GitHub Releases. Device Node.js is required and is not bundled. Site Actions are installed separately.
 
 The agent-facing `webhelm` CLI uses only the `WebHelm` Workspace. It intentionally does not accept `--workspace` or expose Workspace management helpers in `session exec`. `session stop --all` only stops WebHelm Sessions. Application services such as Relay provision their own named Workspaces through daemon IPC `workspace-create`, `workspace-resize`, `workspace-configure`, and `workspace-delete`; they may start Sessions via the daemon `start` operation for those pre-provisioned names. To hide a group from the extension toolbar menu without removing its Chrome tab group or Sessions, send `{ "op": "workspace-configure", "name": "WeChat", "show_in_menu": false }`. On creation, `workspace-create` also accepts optional `show_in_menu: false`. The setting is persisted in the Chrome profile; omitted values preserve existing visibility, and the default is visible. `workspace.list` and `workspace.status` still expose hidden groups and their `showInMenu` property; only `workspace.control.status().workspaces` filters hidden groups for the menu. Leasing a missing Workspace fails rather than creating it.
 
@@ -19,24 +19,39 @@ Development may use an explicitly isolated Rust daemon. Production always uses a
 
 ## Install and use
 
+Ask your agent to install WebHelm from this repository, or install its Skill
+(`skills/webhelm`) and run its setup script from the installed directory.
+For a direct installation from a Git checkout:
+
 ```sh
-npx --yes webhelm@latest setup
-npx --yes webhelm@latest status
-npx --yes webhelm@latest capacity
-npx --yes webhelm@latest platform list
-npx --yes webhelm@latest pack install --all
-npx --yes webhelm@latest session start --url https://example.com
-npx --yes webhelm@latest session exec SESSION_ID <<'JS'
+git clone https://github.com/lalalic/webhelm.git
+cd webhelm
+sh skills/webhelm/scripts/install.sh
+```
+
+Prerequisites: device Node.js with working `node:sqlite`, Chrome, Git and tar.
+There is no fixed Node version requirement or bundled Node executable.
+Setup downloads and verifies the native Core for the device architecture
+from GitHub Releases. It does not require npm or a Rust compiler.
+
+```sh
+webhelm status
+webhelm capacity
+webhelm platform list
+webhelm pack install --all
+webhelm session start --url https://example.com
+webhelm session exec SESSION_ID <<'JS'
 console.log(await snapshot());
 JS
-npx --yes webhelm@latest session stop SESSION_ID
+webhelm session stop SESSION_ID
 # Long-running worker managers: session heartbeat SESSION_ID every 60 seconds
 ```
 
-Public users install all Official Actions with `webhelm pack install --all` or from the Extension Marketplace; `platform sync` is for maintainers with the existing development checkout.
-
-Use `npx skills add lalalic/webhelm --skill webhelm` to install agent guidance.
-The Extension is bundled with the npm Runtime and staged by WebHelm Daemon at `~/.local/webhelm/extension`. The Skill lives **in this repo** at `skills/webhelm/SKILL.md`. No Chrome Web Store publication or manual Extension installation is required.
+Use `~/.local/bin/webhelm` if that directory is not on PATH. Public users
+install Official Actions with `webhelm pack install --all` or through
+Marketplace. `platform sync` is for maintainers with a development checkout.
+The native Runtime stages its Extension at `~/.local/webhelm/extension`;
+no Chrome Web Store installation is required.
 
 ### Local HTML
 
@@ -69,7 +84,7 @@ retain the existing Action API, durable SQLite queue, Credits, media and
 marketplace functionality.
 
 `webhelm setup` installs a verified native bundle and the independent health
-and update LaunchAgents. The npm package carries a release index with the
+and update LaunchAgents. The official GitHub Release carries a release index with the
 exact platform archive and manifest hashes. Installation verifies both
 before activation; the stable `~/.local/share/webhelm/runtime-current` link
 selects the immutable release. `webhelm upgrade` checks for a newer release.
@@ -97,7 +112,7 @@ queued `newTurn` queue Policy persists the context and checks it for idempotency
 
 ## WebHelm Chrome Extension control panel
 
-The daemon-managed Chrome Extension is installed from the npm Runtime and does not require the Chrome Web Store. Click the WebHelm toolbar icon to see daemon connectivity, each configured workspace's available capacity and current Session count. The toolbar badge shows the number of **active daemon Sessions** across all workspaces (including `0` when idle). `!` means the daemon heartbeat is stale and `?` means the Session count is unknown. The popup separately shows pool availability and idle tabs.
+The daemon-managed Chrome Extension is installed from the native Runtime and does not require the Chrome Web Store. Click the WebHelm toolbar icon to see daemon connectivity, each configured workspace's available capacity and current Session count. The toolbar badge shows the number of **active daemon Sessions** across all workspaces (including `0` when idle). `!` means the daemon heartbeat is stale and `?` means the Session count is unknown. The popup separately shows pool availability and idle tabs.
 
 The compact popup shows daemon connectivity and per-workspace capacity and Session counts, with confirmation before stopping a Session or clearing Sessions in one workspace. The popup does not include a global stop-all action. These actions are executed by the same Rust daemon as the CLI, over the existing CDP-backed Extension RPC. No shell access or HTTP listener is granted to the Extension. Persistent Platform queues are not deleted, and queued work may create new Sessions afterward.
 

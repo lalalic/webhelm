@@ -4,7 +4,8 @@ import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {request} from './core/ipc/client.mjs';
 import {selection,candidate,switchEngine} from './engine-selection.mjs';
-import {fetchRelease} from './release-fetch.mjs';
+import {releaseNode} from './device-node.mjs';
+import {fetchRelease,githubReleaseIndex} from './release-fetch.mjs';
 import {activateRuntime,currentRuntimePath,installLoginGuard,installRuntimeUpdate,migrateLegacyRuntimeCli} from './login-guard.mjs';
 
 const REGISTRY='https://registry.npmjs.org';
@@ -51,24 +52,25 @@ export function downloadIndex(version,{run=execFileSync}={}){
 
 export function installControlPlane(choice,{home=os.homedir(),apply=true}={}){
  // Stage control code at the stable path; the selected immutable bundle
- // owns Rust and bundled Node. No npm cache is needed at login.
+ // owns Rust and records the validated device Node path. No npm cache is needed at login.
  activateRuntime(choice.release,{home});
  const cliPath=path.join(currentRuntimePath(home),'bin/webhelm.mjs');
- const nodePath=path.join(choice.release,'bin/node');
- return {global_cli:migrateLegacyRuntimeCli({home}),
-   login_guard:installLoginGuard({home,cliPath,nodePath,apply}),
+ const nodePath=releaseNode(choice.release,{home});
+ return {global_cli:migrateLegacyRuntimeCli({home,nodePath}),
+   login_guard:fs.existsSync(path.join(choice.release,'bin/webhelm-cli'))?installLoginGuard({home,cliPath:path.join(currentRuntimePath(home),'bin/webhelm-cli'),deviceNodePath:nodePath,apply}):installLoginGuard({home,cliPath,nodePath,apply}),
    auto_update:installRuntimeUpdate({home,cliPath,nodePath,apply})};
 }
 
-export async function upgradeRuntime({home=os.homedir(),latest=npmLatest,index=downloadIndex,download=fetchRelease,
+export async function upgradeRuntime({home=os.homedir(),latest=null,index=null,download=fetchRelease,
  requestFn=request,apply=true,force=false}={}){
  if(force)throw Error('3.x upgrade never force-stops active work');
  if(process.env.WEBHELM_SOURCE_MODE==='1')return {status:'source_checkout',upgraded:false};
  const selected=selection();
  if(selected.engine!=='rust')return {status:'deferred',upgraded:false,reason:'explicit_rust_migration_required'};
- const version=await latest();
+ const official=latest?null:await githubReleaseIndex();
+ const version=latest?await latest():official.version;
  if(compareVersions(version,selected.version)<=0)return {status:'current',upgraded:false,version:selected.version};
- const metadata=await index(version);
+ const metadata=official||(await index(version));
  const staged=await download(metadata,version,{home});
  const next=await candidate(staged.path,staged.sha256);
  const before=await requestFn({op:'ping'},false);

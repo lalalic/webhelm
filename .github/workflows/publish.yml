@@ -95,7 +95,7 @@ jobs:
           const version=JSON.parse(fs.readFileSync('package.json')).version;
           const assets=fs.readdirSync('dist').filter(f=>f.endsWith('.json')).map(f=>JSON.parse(fs.readFileSync('dist/'+f)));
           if(assets.length!==4)throw Error('Incomplete native release');
-          fs.writeFileSync('runtime/release-index.json',JSON.stringify({schema:1,version,assets},null,2)+'\n');
+          fs.writeFileSync('runtime/release-index.json',JSON.stringify({schema:1,version,node_mode:'device',assets},null,2)+'\n');
           JS
           npm ci --no-audit --no-fund
           npm pack --dry-run --json > "$RUNNER_TEMP/pack.json"

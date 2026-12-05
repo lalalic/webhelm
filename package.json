@@ -6,9 +6,6 @@
   "bin": {
     "webhelm": "bin/webhelm.mjs"
   },
-  "engines": {
-    "node": ">=22.5.0"
-  },
   "files": [
     "bin/",
     "runtime/",

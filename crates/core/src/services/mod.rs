@@ -89,8 +89,8 @@ pub async fn handle(
 ) -> Result<Value, String> {
     let op = req["op"].as_str().ok_or("Missing op")?;
     match op {
-        "demo" | "platform-run" | "credits-status" | "queue-enqueue" | "queue-list"
-        | "queue-cancel" | "queue-receipt" | "stats-status" | "stats-settings"
+        "demo" | "platform-cli-plan" | "platform-run" | "credits-status" | "queue-enqueue"
+        | "queue-list" | "queue-cancel" | "queue-receipt" | "stats-status" | "stats-settings"
         | "credits-topup" | "credits-refresh" | "credits-import" => {
             service.request(op, req.clone()).await
         }

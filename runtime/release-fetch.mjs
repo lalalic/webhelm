@@ -13,6 +13,14 @@ import {stageRelease} from './release-integrity.mjs';
 const exec=promisify(execFile);
 const SHA=/^[a-f0-9]{64}$/;
 const MAX=256*1024*1024;
+export async function githubReleaseIndex({fetcher=fetch}={}){
+ const response=await fetcher('https://github.com/lalalic/webhelm/releases/latest/download/release-index.json',{signal:AbortSignal.timeout(30000)});
+ if(!response.ok)throw Error('Official WebHelm release index unavailable: '+response.status);
+ const index=await response.json();
+ if(index?.schema!==1||index.node_mode!=='device')throw Error('No lightweight WebHelm release published');
+ selectAsset(index,index.version);
+ return index;
+}
 export function selectAsset(index,version,platform=process.platform,arch=process.arch){
  if(index?.schema!==1||index.version!==version||!/^\d+\.\d+\.\d+$/.test(version)||!Array.isArray(index.assets))throw Error('Invalid release index');
  const matches=index.assets.filter(a=>a.platform===platform&&a.arch===arch);

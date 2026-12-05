@@ -7,17 +7,35 @@ description: Use when a task needs real Google Chrome browser control (websites,
 
 Use WebHelm to work in the user's managed Chrome, including already signed-in sites. For native-site visual collaboration on web, iPhone/app UI or video, read [Design Mode](references/design-mode.md) before opening a Session. Choose an installed platform Action when it supports the user goal; otherwise use a browser Session. Do not create a Session just because a platform exists. **CLI `--help` is authoritative** for syntax and options; do not guess flags.
 
-## Initial setup (one time)
+## Initial setup and prerequisites (one time)
 
-If `webhelm` is not on `PATH`, run `sh ~/.agents/skills/webhelm/scripts/install-global-cli.sh` (or the same script via the discovered Skill path). Then:
+- Device Node.js. No pinned or minimum version: validate the required capabilities with `node -e 'new (require("node:sqlite").DatabaseSync)(":memory:").close()'`. Node is never bundled or installed by WebHelm.
+- Google Chrome installed, Git (for installing Actions), and tar. No Rust compiler, npm package install, or npx is needed on the user device.
+- macOS or Linux on arm64/x64 with a compatible Chrome and native release.
+
+When asked to install WebHelm from GitHub, install this Skill from
+`https://github.com/lalalic/webhelm/tree/main/skills/webhelm` using the agent's
+Skill installer (or copy the Skill directory). Then run the following from
+the discovered Skill directory. Also run this once on first use when Core
+is absent; a Skill installation alone does not install Core.
 
 ```sh
-webhelm setup
-webhelm status
-webhelm platform list
+sh ~/.agents/skills/webhelm/scripts/install.sh
 ```
 
-Skip setup when already configured. If managed Chrome needs recovery, run `webhelm ensure` and inspect its result; do not start a second unmanaged Chrome.
+Alternatively, if the CLI is already installed, run `webhelm setup`.
+The setup script checks prerequisites, installs the global CLI, downloads the matching
+lightweight Core from the official GitHub Release index, checks SHA-256,
+stages an immutable release, initializes managed Chrome and Actions, and
+runs a health check. No manual architecture choice is required. If Node or
+Chrome is missing, report the prerequisite and let the user install it;
+do not download Node or silently replace an existing Runtime. If the global
+CLI directory is not on PATH, use `~/.local/bin/webhelm` directly.
+
+For a previously installed healthy Core, skip bootstrap. Use
+`webhelm ensure` if recovery is needed and `webhelm platform list` to discover
+Actions. An existing 2.x daemon requires an explicit upgrade, not a fresh
+install. Never start a second unmanaged Chrome.
 
 ## Sessions: always start and stop as a pair
 

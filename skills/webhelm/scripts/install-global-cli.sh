@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install a stable link to the Skill; runtime is resolved independently via npm.
+# Install a stable link to the Skill; Core is installed separately from GitHub Releases.
 set -eu
 script=$0
 while [ -L "$script" ]; do
@@ -11,13 +11,12 @@ skill=$(CDPATH= cd -- "$(dirname -- "$script")/.." && pwd -P)
 source="$skill/bin/webhelm"
 bin="$HOME/.local/bin"
 cli="$bin/webhelm"
-node -e 'const [maj,min]=process.versions.node.split(".").map(Number);if(maj<22||(maj===22&&min<5))process.exit(1)' || { echo 'WebHelm requires Node >=22.5' >&2; exit 4; }
-command -v npx >/dev/null || { echo 'npx is required' >&2; exit 4; }
+node -e 'new (require("node:sqlite").DatabaseSync)(":memory:").close()' 2>/dev/null || { echo 'WebHelm requires Node.js with working node:sqlite' >&2; exit 4; }
 test -f "$skill/SKILL.md" && test -x "$source" || { echo 'Invalid WebHelm Skill directory' >&2; exit 2; }
 mkdir -p "$bin"
 if [ -L "$cli" ]; then
   old=$(readlink "$cli")
-  case "$old" in "$source") :;;
+  case "$old" in "$source"|"$HOME/.local/share/webhelm/managed-cli") :;;
     "$HOME/.agents/skills/webhelm/bin/webhelm"|"$HOME/.local/share/uv/tools/browser-workspace/bin/webhelm")
       rm "$cli"; ln -s "$source" "$cli";;
     *) echo "Refusing to replace foreign WebHelm symlink: $old" >&2; exit 3;;

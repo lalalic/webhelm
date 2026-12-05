@@ -7,6 +7,7 @@ import {spawn,execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {CONFIG_ROOT,RUNTIME_DIR} from './config-paths.mjs';
+import {releaseNode} from './device-node.mjs';
 import {verifyRelease} from './release-integrity.mjs';
 
 const selectionPath=path.join(CONFIG_ROOT,'engine-selection.json');
@@ -70,6 +71,8 @@ async function launch(choice,nodeEntry,{prepared=false,upgradeExtension=false,co
  const exe=choice.engine==='rust'?path.join(choice.release,'bin/webhelm-rust-dev'):process.execPath;
  const args=choice.engine==='rust'?['--supervise','--managed',choice.release]:[nodeEntry,'daemon'];
  const env={...process.env};
+ delete env.WEBHELM_MANAGED_NODE;
+ if(choice.engine==='rust')env.WEBHELM_MANAGED_NODE=releaseNode(choice.release);
  delete env.WEBHELM_MANAGED_PREPARED;
  delete env.WEBHELM_MANAGED_COLD_RECOVERY;
  if(coldRecovery)env.WEBHELM_MANAGED_COLD_RECOVERY="1";

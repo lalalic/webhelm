@@ -54,13 +54,26 @@ impl Managed {
         if !platforms.is_dir() {
             return Err("Managed platform root missing".into());
         }
-        if node.canonicalize().map_err(|e| e.to_string())?
+        let metadata: Value = serde_json::from_slice(
+            &std::fs::read(repo.join("bundle-manifest.json")).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
+        if metadata["node_mode"] == "device" {
+            if node.starts_with(home.join(".local/share/webhelm")) || repo.join("bin/node").exists()
+            {
+                return Err("Device Node prerequisite required; bundled Node forbidden".into());
+            }
+            let result=std::process::Command::new(node).args(["-e","const {DatabaseSync}=require('node:sqlite');new DatabaseSync(':memory:').close()"]).output().map_err(|e|e.to_string())?;
+            if !result.status.success() {
+                return Err("Device Node with working node:sqlite required".into());
+            }
+        } else if node
             != repo
                 .join("bin/node")
                 .canonicalize()
                 .map_err(|e| e.to_string())?
         {
-            return Err("Managed mode requires release-bundled Node".into());
+            return Err("Legacy managed release requires its original bundled Node".into());
         }
         let read = |p: &Path| -> Result<Value, String> {
             let bytes = std::fs::read(p).map_err(|e| e.to_string())?;

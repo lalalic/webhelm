@@ -2,6 +2,10 @@
 # Explicit isolated launcher, never the default production WebHelm command.
 set -eu
 base=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
+NODE=$(command -v node) || { echo 'Install device Node.js first' >&2; exit 4; }
+case "$NODE" in /*) ;; *) echo 'Absolute device Node required' >&2; exit 4;; esac
+"$NODE" -e 'new (require("node:sqlite").DatabaseSync)(":memory:").close()' 2>/dev/null || { echo 'Node.js must provide node:sqlite' >&2; exit 4; }
+
 : "${WEBHELM_DEV_RUNTIME:?Set WEBHELM_DEV_RUNTIME to an absolute directory}"
 : "${WEBHELM_DEV_CHROME:?Set WEBHELM_DEV_CHROME to the Chrome executable}"
 export PATH="$base/bin:$PATH"
@@ -16,4 +20,4 @@ case "${WEBHELM_DEV_RESUME:-0}" in
     *) echo "WEBHELM_DEV_RESUME must be 0 or 1" >&2; exit 2 ;;
 esac
 exec "$base/bin/webhelm-rust-dev" --supervise --isolated --runtime-dir "$WEBHELM_DEV_RUNTIME" \
-    --repo-root "$base" --node "$base/bin/node" --chrome "$WEBHELM_DEV_CHROME" "$@"
+    --repo-root "$base" --node "$NODE" --chrome "$WEBHELM_DEV_CHROME" "$@"
