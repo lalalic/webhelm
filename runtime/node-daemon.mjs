@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import {createOwnershipRpc} from './core/control/ownership-rpc.mjs';
 import net from 'node:net';
 import {createIpcServer} from './protocol/server.mjs';
 import {createBrowserHelpers} from './core/browser/helpers.mjs';
@@ -253,9 +254,7 @@ async function evaluateExtension(browser,sessionId,expression){
 // Extension service-worker RPC uses one debugger attachment and must not
 // race concurrent capacity polls, migration and browser Session allocation.
 const extensionRpcMutex=new Mutex();
-async function extensionCall(session,method,args={}) {
-  return extensionRpcMutex.run(()=>extensionCallSerialized(session,method,args));
-}
+const extensionCall=createOwnershipRpc({mutex:extensionRpcMutex,call:extensionCallSerialized,visibleSessions,ownedLeaseTabIds,queue:()=>queueRegistry?.list().items||[]});
 async function extensionCallSerialized(_session,method,args={}) {
   const browser=await connectBrowser();
   const request=JSON.stringify({method,args});

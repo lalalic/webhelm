@@ -121,12 +121,24 @@ async function targetUrl(browser,targetId) {
   return reply.targetInfo?.url||'';
 }
 
+async function confirmIdle(s,targetId){
+  if(process.env.WEBHELM_NO_PROFILE_EXTENSION_PROBE==='1')return;
+  const tabId=s.leasedTabs.get(targetId);
+  // CDP URL commits before Chrome's Tab status settles. Never acknowledge
+  // release until the Extension itself classifies this exact Tab as idle.
+  for(let i=0;i<60;i++){
+    const status=await extensionCall(null,'workspace.status',{name:s.workspace});
+    if(status.idleTabIds?.includes(tabId))return;
+    await delay(50);
+  }
+  throw Error('Extension idle readiness not confirmed; Session retained');
+}
 async function navigateIdle(browser,s,targetId,idleUrl){
   if(!idleUrl)throw Error('missing idle URL for owned tab');
-  if(sameIdleUrl(await targetUrl(browser,targetId),idleUrl))return;
+  if(sameIdleUrl(await targetUrl(browser,targetId),idleUrl)){await confirmIdle(s,targetId);return;}
   await browser.send('Page.navigate',{url:idleUrl},sidFor(s,targetId));
   for(let i=0;i<60;i++){
-    if(sameIdleUrl(await targetUrl(browser,targetId),idleUrl))return;
+    if(sameIdleUrl(await targetUrl(browser,targetId),idleUrl)){await confirmIdle(s,targetId);return;}
     await delay(50);
   }
   throw Error('idle navigation not confirmed; Session retained');
