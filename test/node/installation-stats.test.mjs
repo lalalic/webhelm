@@ -17,11 +17,11 @@ test('default-on, persisted counters and id, per-app payload, 15 minute interval
  assert.equal(store.record(action,'chatgpt'),true);
  assert.equal(store.record({...action,name:'heartbeat'},'chatgpt'),false);
  assert.equal(store.record({...action,name:'Heartbeat',source:'Public'},'youtube'),false);
- assert.equal(store.record({...action,source:'Local'},'private'),false);
- assert.equal(store.record({...action,source:'Override'},'private'),false);
+ assert.equal(store.record({...action,source:'Local'},'private'),true);
+ assert.equal(store.record({...action,source:'Override'},'private'),true);
  assert.equal(store.record({...action,source:'Public'},'youtube'),true);
  assert.equal((await store.tick()).status,'synced');
- assert.deepEqual(requests[0].calls,{'chatgpt.inspect':1,'youtube.inspect':1});
+ assert.deepEqual(requests[0].calls,{'chatgpt.inspect':1,'local.calls':2,'youtube.inspect':1});
  assert.deepEqual(Object.keys(requests[0]).sort(),['adViews','calls','installationId']);
  assert.match(requests[0].installationId,/^[a-f0-9-]{36}$/);
  now+=STATS_INTERVAL_MS-1;await store.tick();assert.equal(requests.length,1);
@@ -113,4 +113,26 @@ test('automatic statistics scheduler uploads with ads disabled and retries indep
   now+=STATS_INTERVAL_MS;
   await reporter.kick();assert.equal(reports.length,n+1);assert.equal(reports.at(-1).calls['chatgpt.inspect'],1);
  }finally{await reporter.stop();store.close()}
+});
+
+test('all Action sources are counted without exposing private or nonconforming names; first use is due',async t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'wh-all-actions-'));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const reports=[];const store=new InstallationStats(path.join(root,'stats.sqlite3'),{now:()=>1000000,fetcher:async(_,opt)=>{
+  reports.push(JSON.parse(opt.body));return Response.json({totalUsers:1,totalCalls:4});
+ }});
+ try{
+  store.setAdsEnabled(false);
+  await store.tick();assert.equal(store.status().lastSync,1000000);
+  for(const [source,name,platform] of [['Local','private_task','private'],['Override','inspect','private'],['Official','get_thread_state','chatgpt'],['Public','inspect','youtube']])
+   assert.equal(store.record({source,name},platform),true);
+  for(const source of ['Local','Override','Official','Public'])assert.equal(store.record({source,name:'Heartbeat'},'private'),false);
+  assert.deepEqual(store.localUsage(),{todayCalls:4,totalCalls:4});
+  assert.deepEqual(store.snapshot().calls,{'local.calls':3,'youtube.inspect':1});
+  assert.equal(store.status().lastSync,null);
+  await store.tick();
+  assert.equal(reports.length,2);
+  assert.deepEqual(reports[1].calls,{'local.calls':3,'youtube.inspect':1});
+  assert.ok(!JSON.stringify(reports[1]).includes('private'));
+ }finally{store.close()}
 });

@@ -8,6 +8,7 @@ export const STATS_INTERVAL_MS=15*60*1000;
 const BASE='https://webhelm-commerce-v2-staging.lalalic-48f.workers.dev/api/v3/apps/webhelm/stats';
 const KEY=/^[a-z0-9][a-z0-9-]{0,63}\.[a-z0-9][a-z0-9-]{0,79}$/;
 const MAX_KEYS=512,MAX_CALLS=1_000_000_000;
+const OTHER_CALLS="local.calls";
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 // Device calendar day, including DST.
 function localDay(ms){const d=new Date(ms);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
@@ -49,18 +50,26 @@ export class InstallationStats {
   return accepted;
  }
  record(resolved,platform){
-  // Never report private/local action names, configuration, account IDs or
-  // payment information. Count an attempted invocation, not a credit charge.
-  if(!['Official','Public'].includes(resolved?.source)||resolved.name?.toLowerCase()==='heartbeat'||!this.status().enabled)return false;
-  const key=platform+'.'+resolved.name;if(!KEY.test(key))return false;
+  // Count every actual Action invocation, including local and overridden
+  // Actions. Never send private names or names outside the public key format.
+  if(typeof resolved?.name!=='string'||!resolved.name||resolved.name.toLowerCase()==='heartbeat'||!this.status().enabled)return false;
+  const publicKey=platform+'.'+resolved.name;
+  let key=['Official','Public'].includes(resolved.source)&&KEY.test(publicKey)?publicKey:OTHER_CALLS;
   this.db.exec('BEGIN IMMEDIATE');
   try{
-   const prior=this.db.prepare('SELECT calls FROM counters WHERE action=?').get(key);
-   if((!prior&&this.db.prepare('SELECT COUNT(*) AS n FROM counters WHERE '+COUNTABLE).get().n>=MAX_KEYS)||(prior?.calls||0)>=MAX_CALLS){
+   const keys=this.db.prepare('SELECT COUNT(*) AS n FROM counters WHERE '+COUNTABLE).get().n;
+   const lookup=this.db.prepare('SELECT calls FROM counters WHERE action=?');
+   let prior=lookup.get(key);
+   // Reserve room for the anonymous aggregate rather than dropping local calls.
+   if(key!==OTHER_CALLS&&((!prior&&keys>=MAX_KEYS-1)||(prior?.calls||0)>=MAX_CALLS)){
+    key=OTHER_CALLS;prior=lookup.get(key);
+   }
+   if((!prior&&keys>=MAX_KEYS)||(prior?.calls||0)>=MAX_CALLS){
     this.db.exec('ROLLBACK');return false;
    }
    this.db.prepare('INSERT INTO counters(action,calls) VALUES(?,1) ON CONFLICT(action) DO UPDATE SET calls=calls+1').run(key);
    this.db.prepare('INSERT INTO daily_calls(day,calls) VALUES(?,1) ON CONFLICT(day) DO UPDATE SET calls=calls+1').run(localDay(this.now()));
+   if(keys===0)this.db.exec('UPDATE installation SET last_sync=0');
    this.db.exec('COMMIT');
   }catch(e){this.db.exec('ROLLBACK');throw e}
   return true;

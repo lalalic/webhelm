@@ -78,7 +78,7 @@ Example:
 Usage:
   webhelm stats status
 
-Published Action counts are uploaded automatically every 15 minutes. Advertisement receipts retain their separate consent.
+All non-heartbeat Action counts are uploaded automatically every 15 minutes. Advertisement receipts retain their separate consent.
 `,
   engine: `webhelm engine — explicit managed runtime selection
 

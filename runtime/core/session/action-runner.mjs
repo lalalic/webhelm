@@ -42,7 +42,7 @@ async function runPlatform(req,automatic=false,onResult=null,keepAlive=false) {
         if(!heartbeat)reservation=localCredits().reserve(platform,resolved.name,credits);
         helpers=await makeExtendedHelpers(session);
         const timeout=Math.max(50,Math.min(300000,Number(process.env.WEBHELM_PLATFORM_TIMEOUT_MS)||180000));
-        if(!heartbeat)try{installationStats().record(resolved,platform)}catch{}
+        if(!heartbeat)try{installationStats().record(resolved,platform)}catch(error){console.warn("Action statistics write failed: "+error.message)}
         try{value=await workerSupervisor.run(session,{kind:'action',platform,action,config,resolved:{file:resolved.file}},helpers,logs,timeout);}
         catch(error){
           if(error.name!=='HealAgentRequested')throw error;
