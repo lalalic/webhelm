@@ -15,7 +15,7 @@ process.env.WEBHELM_MANAGED_HEADLESS='1';
 process.env.WEBHELM_STATS_DISABLED='1';
 const dir=path.join(home,'.config/webhelm/runtime');
 await fs.mkdir(dir,{recursive:true,mode:0o700});
-await fs.cp(path.join(root,'crates/core/tests/fixtures/policy-platforms'),path.join(home,'.local/webhelm/platforms'),{recursive:true});
+await fs.cp(path.join(root,'test/fixtures/policy-platforms'),path.join(home,'.local/webhelm/platforms'),{recursive:true});
 const html=path.join(home,'proof.html');
 await fs.writeFile(html,"<title>Foreground</title><script>window.events=[];for(let n of ['focus','blur','visibilitychange','pagehide','pageshow'])(n==='visibilitychange'?document:window).addEventListener(n,()=>events.push([n,document.visibilityState,document.hasFocus()]));</script>");
 const url=pathToFileURL(html).href;

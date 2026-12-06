@@ -90,7 +90,7 @@ async fn healagent_reuses_session_and_verifies_action() {
         .arg("--chrome")
         .arg(&chrome)
         .arg("--platforms-root")
-        .arg(root.join("crates/core/tests/fixtures/policy-platforms"))
+        .arg(root.join("test/fixtures/policy-platforms"))
         .env_remove("WEBHELM_HEALAGENT")
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit())

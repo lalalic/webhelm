@@ -32,7 +32,7 @@ jobs:
       - name: Compare identical runtime contract sources
         run: |
           diff -r rust/test/interop/runtime-contract nodejs/test/interop/runtime-contract
-          diff -r rust/crates/core/tests/fixtures/policy-platforms nodejs/crates/core/tests/fixtures/policy-platforms
+          diff -r rust/test/fixtures/policy-platforms nodejs/test/fixtures/policy-platforms
       - name: Exercise both runtimes
         run: |
           node rust/test/interop/runtime-contract/run.mjs \

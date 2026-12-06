@@ -11,7 +11,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {setTimeout as sleep} from 'node:timers/promises';
 
 const entry=fileURLToPath(new URL('../../runtime/service-worker/bridge.mjs',import.meta.url));
-const platforms=fileURLToPath(new URL('../../crates/core/tests/fixtures/policy-platforms/',import.meta.url));
+const platforms=fileURLToPath(new URL('../../test/fixtures/policy-platforms/',import.meta.url));
 function launch(root,onCallback=()=>{},platformRoot=platforms){
  const child=spawn(process.execPath,[entry],{env:{...process.env,WEBHELM_SERVICE_ISOLATED:'1',WEBHELM_SERVICE_ROOT:root,WEBHELM_PLATFORM_DIR:platformRoot,WEBHELM_LOCAL_ROOT:join(root,'local'),WEBHELM_CONFIG_ROOT:join(root,'config'),WEBHELM_ACTIONS_HOME:join(root,'local'),WEBHELM_PACKS_HOME:''},stdio:['pipe','pipe','pipe']});
  let stderr='',serial=0;

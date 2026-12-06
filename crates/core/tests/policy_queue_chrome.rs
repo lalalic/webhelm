@@ -77,7 +77,7 @@ async fn rust_scheduler_runs_unchanged_js_policy_and_actual_node_actions() {
         .join("../..")
         .canonicalize()
         .unwrap();
-    let platforms = root.join("crates/core/tests/fixtures/policy-platforms");
+    let platforms = root.join("test/fixtures/policy-platforms");
     let node =
         PathBuf::from(std::env::var_os("WEBHELM_TEST_NODE_BIN").unwrap_or_else(|| "node".into()));
     let chrome =

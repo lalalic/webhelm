@@ -11,7 +11,7 @@ import {fileURLToPath} from 'node:url';
 
 const exec=promisify(execFile);
 const bundle=path.resolve(process.argv[2]||'');
-const fixture=path.resolve(fileURLToPath(new URL('../crates/core/tests/fixtures/policy-platforms',import.meta.url)));
+const fixture=path.resolve(fileURLToPath(new URL('../test/fixtures/policy-platforms',import.meta.url)));
 const chrome=process.env.WEBHELM_TEST_CHROME||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const scratch=await fs.mkdtemp('/tmp/wh-bundle-');
 const runtime=path.join(scratch,'runtime');

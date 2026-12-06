@@ -17,7 +17,7 @@ process.env.WEBHELM_MANAGED_HEADLESS='1';
 const config=path.join(home,'.config/webhelm'),runtime=path.join(config,'runtime');
 const local=path.join(home,'.local/webhelm'),profile=path.join(local,'chrome');
 await fs.mkdir(runtime,{recursive:true,mode:0o700});
-await fs.cp(path.join(root,'crates/core/tests/fixtures/policy-platforms'),path.join(local,'platforms'),{recursive:true});
+await fs.cp(path.join(root,'test/fixtures/policy-platforms'),path.join(local,'platforms'),{recursive:true});
 const file=path.join(home,'proof.html');await fs.writeFile(file,`<title>Foreground proof</title><script>window.focusEvents=[];for(const e of ['focus','blur','visibilitychange','pagehide','pageshow'])(e==='visibilitychange'?document:window).addEventListener(e,()=>window.focusEvents.push({event:e,visibility:document.visibilityState,focused:document.hasFocus(),time:Date.now()}));</script>`);
 const url=pathToFileURL(file).href;
 const {request}=await import('../runtime/core/ipc/client.mjs');

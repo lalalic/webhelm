@@ -17,7 +17,7 @@ process.env.WEBHELM_MANAGED_HEADLESS='1';
 const config=path.join(home,'.config/webhelm'),runtime=path.join(config,'runtime');
 const local=path.join(home,'.local/webhelm'),profile=path.join(local,'chrome');
 await fs.mkdir(runtime,{recursive:true,mode:0o700});
-await fs.cp(path.join(root,'crates/core/tests/fixtures/policy-platforms'),path.join(local,'platforms'),{recursive:true});
+await fs.cp(path.join(root,'test/fixtures/policy-platforms'),path.join(local,'platforms'),{recursive:true});
 const site=path.join(home,'storage.html');await fs.writeFile(site,'<title>3.0 managed fixture</title>');
 const url=pathToFileURL(site).href;
 const {request,ensureDaemon}=await import('../runtime/core/ipc/client.mjs');

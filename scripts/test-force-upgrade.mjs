@@ -14,7 +14,7 @@ process.env.WEBHELM_STATS_DISABLED='1';
 process.env.WEBHELM_MANAGED_HEADLESS='1';
 const runtime=path.join(home,'.config/webhelm/runtime');
 await fs.mkdir(runtime,{recursive:true,mode:0o700});
-await fs.cp(fileURLToPath(new URL('../crates/core/tests/fixtures/policy-platforms',import.meta.url)),
+await fs.cp(fileURLToPath(new URL('../test/fixtures/policy-platforms',import.meta.url)),
  path.join(home,'.local/webhelm/platforms'),{recursive:true});
 const {request}=await import('../runtime/core/ipc/client.mjs');
 const {candidate,installSelected,switchEngine,selection,extensionSelection}=await import('../runtime/engine-selection.mjs');

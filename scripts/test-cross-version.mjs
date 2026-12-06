@@ -21,7 +21,7 @@ process.env.WEBHELM_MANAGED_BOOTSTRAP='1';
 const config=path.join(home,'.config/webhelm'),runtime=path.join(config,'runtime');
 const local=path.join(home,'.local/webhelm'),profile=path.join(local,'chrome');
 await fs.mkdir(runtime,{recursive:true,mode:0o700});await fs.mkdir(profile,{recursive:true,mode:0o700});
-await fs.cp(path.join(root,'crates/core/tests/fixtures/policy-platforms'),path.join(local,'platforms'),{recursive:true});
+await fs.cp(path.join(root,'test/fixtures/policy-platforms'),path.join(local,'platforms'),{recursive:true});
 const file=path.join(home,'storage.html');await fs.writeFile(file,'<title>Version upgrade storage</title>');
 const url=pathToFileURL(file).href;
 const chromePath='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
