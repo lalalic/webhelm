@@ -54,7 +54,7 @@ This is the optional Rust implementation. The default [Node.js Runtime](https://
 
 Ask your agent:
 
-> Install the Rust version of WebHelm from https://github.com/lalalic/webhelm/tree/rust and verify that it is ready to use.
+> Install the [Rust WebHelm Skill](https://github.com/lalalic/webhelm/tree/rust/skills/webhelm), then run its setup and verify that WebHelm is ready to use.
 
 Then give it a mission:
 
@@ -62,13 +62,16 @@ Then give it a mission:
 
 Requires a compatible agent with local tools, Google Chrome, Node.js with SQLite support, Git and tar. Native releases target macOS and Linux (Intel and ARM64).
 
-Sign in to your websites in the WebHelm Chrome profile. For manual installation:
+Install the Rust Skill using your agent's Skill installer. From the installed Skill directory:
 
 ```sh
-git clone --branch rust https://github.com/lalalic/webhelm.git
-cd webhelm
-sh skills/webhelm/scripts/install.sh
+sh scripts/install-global-cli.sh
+export PATH="$HOME/.local/bin:$PATH"
+webhelm setup
+webhelm status
 ```
+
+Setup fetches the compatible published Rust Runtime. Sign in to your websites in the WebHelm Chrome profile.
 
 ## Trust and boundaries
 

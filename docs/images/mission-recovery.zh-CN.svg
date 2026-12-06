@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="350" viewBox="0 0 960 350" xml:lang="zh-CN" role="img" aria-labelledby="title desc">
+<title id="title">使命优先的自愈闭环</title><desc id="desc">准备、执行、验证。发生可恢复故障时，自愈智能体在原会话中调整并验证；无法安全恢复或恢复失败时报告阻塞。</desc>
+<rect x="1" y="1" width="958" height="348" rx="22" fill="#ffffff" stroke="#d6e2e9"/>
+<text x="32" y="40" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="23" font-weight="700" fill="#087b58" text-anchor="start">使命优先 / 自愈闭环</text>
+<text x="32" y="66" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="16" font-weight="400" fill="#476071" text-anchor="start">完成操作步骤不等于完成任务。</text>
+<rect x="32" y="91" width="205" height="78" rx="10" fill="#f5f8fa" stroke="#d6e2e9"/>
+<text x="134.5" y="116" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="16" font-weight="700" fill="#142b3b" text-anchor="middle">01 保持就绪</text>
+<text x="134.5" y="136" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">保持在线</text>
+<rect x="270" y="91" width="205" height="78" rx="10" fill="#f5f8fa" stroke="#d6e2e9"/>
+<text x="372.5" y="116" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="16" font-weight="700" fill="#142b3b" text-anchor="middle">02 执行任务</text>
+<text x="372.5" y="136" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">动作、代码、工具</text>
+<rect x="508" y="91" width="205" height="78" rx="10" fill="#f5f8fa" stroke="#d6e2e9"/>
+<text x="610.5" y="116" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="16" font-weight="700" fill="#142b3b" text-anchor="middle">03 验证结果</text>
+<text x="610.5" y="136" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">核验实际结果</text>
+<path d="M237 130 L270 130" fill="none" stroke="#92a9b5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M264 125 L270 130 L264 135" fill="none" stroke="#92a9b5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M475 130 L508 130" fill="none" stroke="#92a9b5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M502 125 L508 130 L502 135" fill="none" stroke="#92a9b5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="746" y="91" width="182" height="78" rx="10" fill="#e9f7ef" stroke="#b7d5c5"/>
+<text x="837.0" y="116" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="16" font-weight="700" fill="#087b58" text-anchor="middle">任务完成</text>
+<text x="837.0" y="136" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">结果已验证</text>
+<path d="M713 130 L746 130" fill="none" stroke="#087b58" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M740 125 L746 130 L740 135" fill="none" stroke="#087b58" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="729" y="116" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="12" font-weight="700" fill="#087b58" text-anchor="middle">通过</text>
+<path d="M610 169 L610 216" fill="none" stroke="#b77927" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M605 210 L610 216 L615 210" fill="none" stroke="#b77927" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="599" y="197" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="700" fill="#925514" text-anchor="end">可恢复故障</text>
+<rect x="508" y="216" width="205" height="86" rx="10" fill="#fff5e4" stroke="#ead2a6"/>
+<text x="610.5" y="241" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="16" font-weight="700" fill="#925514" text-anchor="middle">04 自愈智能体</text>
+<text x="610.5" y="261" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">诊断与调整</text>
+<text x="610.5" y="277" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">复用原会话</text>
+<rect x="746" y="216" width="182" height="86" rx="10" fill="#e9f7ef" stroke="#b7d5c5"/>
+<text x="837.0" y="241" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="16" font-weight="700" fill="#087b58" text-anchor="middle">05 再次验证</text>
+<text x="837.0" y="261" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">仅接受</text>
+<text x="837.0" y="277" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">已验证的恢复</text>
+<path d="M713 259 L746 259" fill="none" stroke="#087b58" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M740 254 L746 259 L740 264" fill="none" stroke="#087b58" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M837 216 L837 169" fill="none" stroke="#087b58" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M832 175 L837 169 L842 175" fill="none" stroke="#087b58" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="32" y="216" width="414" height="86" rx="10" fill="#f5f8fa" stroke="#d6e2e9"/>
+<text x="239.0" y="241" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="16" font-weight="700" fill="#142b3b" text-anchor="middle">报告阻塞或失败</text>
+<text x="239.0" y="261" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">当恢复不安全、不可用</text>
+<text x="239.0" y="277" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">或未能成功时</text>
+<path d="M508 259 H446" fill="none" stroke="#92a9b5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 5"/>
+<path d="M508 156 H474 V209 H240 V216" fill="none" stroke="#92a9b5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 5"/>
+<path d="M837 302 V323 H240 V302" fill="none" stroke="#92a9b5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 5"/>
+<text x="480" y="341" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">恢复受权限、网站限制和安全验证约束。</text>
+</svg>
