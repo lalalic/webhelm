@@ -1,6 +1,6 @@
 # WebHelm - Mission-first browser automation
 
-English | [简体中文](README.zh-CN.md)
+English | [简体中文](README.zh-CN.md) | [Website](https://lalalic.github.io/webhelm/)
 
 **You browse. Agents deliver.**
 
@@ -75,6 +75,6 @@ Setup installs the Runtime automatically; no manual repository checkout is neede
 
 Recovery depends on supported Actions, a configured provider and safe verification. Login and consent requirements still apply; Keep Alive cannot guarantee continued sign-in. Fix proposals require review before application or publication. Concurrency depends on available capacity and site limits. Design Mode requires compatible Chrome Split View and an active ChatGPT conversation.
 
-Browser sessions are local. Limited pseudonymous statistics are enabled by default on new installations and can be disabled. Official Actions can be installed without payment; some Actions and third-party services may have usage fees. Install only trusted Actions and providers.
+Browser sessions are local. Limited pseudonymous Action statistics are reported automatically; advertisement reporting has a separate consent setting. Official Actions can be installed without payment; some Actions and third-party services may have usage fees. Install only trusted Actions and providers.
 
 [Privacy Policy](PRIVACY.md) · [WebHelm Skill](skills/webhelm/SKILL.md) · [Releases](https://github.com/lalalic/webhelm/releases) · [Issues](https://github.com/lalalic/webhelm/issues) · [Developer reference](docs/nodejs-parity.md) · [Browser helpers](docs/browser-helpers.md) · [Action contracts](docs/action-contract.md)

@@ -1,0 +1,38 @@
+"""Check the built artifact, including canonical URLs and local assets."""
+import sys
+from html.parser import HTMLParser
+from pathlib import Path
+from xml.etree import ElementTree
+
+root = Path(sys.argv[1])
+base = "https://lalalic.github.io/webhelm/"
+
+class Document(HTMLParser):
+    def __init__(self, path):
+        super().__init__()
+        self.h1 = 0
+        self.canonical = []
+        self.feed(path.read_text())
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "h1":
+            self.h1 += 1
+        if tag == "link" and a.get("rel") == "canonical":
+            self.canonical.append(a["href"])
+        assert not (tag == "meta" and a.get("http-equiv") == "refresh")
+        for attr in ("href", "src"):
+            url = a.get(attr, "")
+            if url.startswith(base):
+                target = root / url[len(base):].split("#")[0]
+                assert target.exists(), url
+
+for route in ("", "zh/", "browser-automation/", "webhelm-privacy/"):
+    doc = Document(root / route / "index.html")
+    assert doc.h1 == 1, route
+    assert doc.canonical == [base + route], route
+assert "Browser Automation for AI Agents" in (root / "index.html").read_text()
+assert "HealAgent" in (root / "index.html").read_text()
+assert (root / "privacy/index.html").exists()
+assert len(ElementTree.parse(root / "sitemap.xml").getroot()) == 4
+print("Pages SEO artifact checks passed")

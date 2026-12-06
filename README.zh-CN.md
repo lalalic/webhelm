@@ -1,6 +1,6 @@
 # WebHelm — 使命必达的浏览器自动化
 
-[English](README.md) | 简体中文
+[English](README.md) | 简体中文 | [官网](https://lalalic.github.io/webhelm/zh/)
 
 **你浏览，Agent 完成任务。**
 
@@ -75,6 +75,6 @@ Setup 自动安装 Runtime，无需手动克隆仓库。首次安装后，在 We
 
 自愈依赖受支持的 Actions、已配置的 Provider 以及可靠的结果验证。登录和授权要求仍然适用；Keep Alive 无法保证网站始终处于登录状态。修复建议必须经过审核才能应用或发布。并发能力受可用容量及网站限制影响。Design Mode 需要兼容的 Chrome Split View 和正在使用的 ChatGPT 对话。
 
-浏览器 Session 在本地运行。新安装默认启用有限的假名化统计，可关闭。官方 Actions 可以免费安装，部分 Actions 和第三方服务可能产生费用。请仅安装可信的 Actions 和 Provider。
+浏览器 Session 在本地运行。有限的假名化 Action 统计自动上报，广告统计具有独立的同意设置。官方 Actions 可以免费安装，部分 Actions 和第三方服务可能产生费用。请仅安装可信的 Actions 和 Provider。
 
 [隐私政策](PRIVACY.md) · [WebHelm Skill](skills/webhelm/SKILL.md) · [版本发布](https://github.com/lalalic/webhelm/releases) · [问题反馈](https://github.com/lalalic/webhelm/issues) · [开发者参考](docs/nodejs-parity.md) · [Browser Helpers](docs/browser-helpers.md) · [Action 契约](docs/action-contract.md)

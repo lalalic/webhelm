@@ -5,6 +5,10 @@ on:
     branches: [main]
     paths:
       - "site/**"
+      - "README*.md"
+      - "PRIVACY.md"
+      - "docs/images/**"
+      - "runtime/extension/icons/webhelm-128.png"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -26,9 +30,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install markdown-it-py==3.0.0
+      - run: python site/build.py --out _site
+      - run: python site/test_build.py _site
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: _site
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
