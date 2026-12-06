@@ -11,6 +11,11 @@ Before merging or releasing Node.js changes, fetch origin and run
 Port shared changes unchanged; implement engine-specific adaptations in Core.
 Extension source parity does not establish behavioral parity.
 
+The main branch contains no native Rust implementation or build toolchain.
+Both branches use test/fixtures/policy-platforms; cross-engine CI checks
+out rust separately. Legacy installation detection and verified engine
+selection remain in JavaScript for existing users.
+
 The initial synchronization targeted the former Rust main at c7e6f42 (3.0.14).
 This branch is private for npm publication until a separate release channel
 and engine migration/upgrade strategy are verified.

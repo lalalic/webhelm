@@ -14,7 +14,7 @@ if(!has('--rust-repo')||!has('--node-repo')||!has('--rust-bin')){
 }
 const rustRepo=fs.realpathSync(arg('--rust-repo')),nodeRepo=fs.realpathSync(arg('--node-repo')),rustBin=fs.realpathSync(arg('--rust-bin'));
 const chrome=process.env.WEBHELM_TEST_CHROME||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const fixture=path.join(rustRepo,'crates/core/tests/fixtures/policy-platforms');
+const fixture=path.join(rustRepo,'test/fixtures/policy-platforms');
 assert.ok(fs.existsSync(fixture),'Missing shared fixture');
 const results={};
 for(const [engine,repo] of [['rust',rustRepo],['node',nodeRepo]]){

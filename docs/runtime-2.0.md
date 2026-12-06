@@ -2,12 +2,12 @@
 
 ## Status: isolated Node.js workers and Worker Protocol v1
 
-The verified Node.js 2.0 baseline is tagged `v2.0.0` and is live on
-Neo Master. Rust migration proceeds in a separate development branch. The refactor preserves existing CLI and daemon IPC contracts,
-browser ownership rules, Extension identity, Action API, and persistent queue
-behavior. Actions and persistent Session VM execution run in supervised
-Node.js child processes. The production Core is still Node.js; a standalone
-Rust interoperability probe exercises the same worker protocol.
+The Node.js worker architecture originated in the v2.0.0 refactor.
+The default Node.js Runtime is maintained on main; the alternative Rust
+implementation is maintained on the rust branch. Both preserve the public
+CLI, IPC, Extension identity, Action API and persistent queue contracts.
+Actions and persistent Session VM execution run in supervised Node.js child
+processes.
 
 ## Ownership
 
@@ -36,23 +36,14 @@ Rust interoperability probe exercises the same worker protocol.
 The daemon remains the sole CDP owner. Legacy paths and Action modules are
 retained; the source layout does not change the installation layout.
 
-## Next migration boundary
+## Shared worker boundary
 
-Rust migration starts with the reusable worker protocol and Session Worker
-implementation in `crates/protocol` and `crates/core`.
-These are compiled and exercised directly against the existing Node worker;
-they are not yet selected by the production daemon.
-See [Rust Core migration](rust-core-migration.md).
-Next, extract browser transport and composition contracts. Keep one CDP owner and one queue
-dispatcher. Queue policy callbacks are still JavaScript in Core; their
-transaction and ordering semantics require separate migration design.
-
-The worker boundary isolates Action/VM blocking code from Core. It is not a
-security sandbox for trusted Node modules, and local user-helper modules still
-run in Core. The Rust probe is not a production Rust Core.
-
-For protocol details and reproduction commands see
-[Worker Protocol v1](worker-protocol-v1.md).
+The worker isolates blocking Action/VM execution from Core. It is not a
+security sandbox for trusted Node modules. Both runtimes reuse the worker
+protocol and Action SDK. Native source and the Rust interoperability probe
+are maintained only on the [rust branch](https://github.com/lalalic/webhelm/tree/rust).
+See [Worker Protocol v1](worker-protocol-v1.md) and the
+[shared Runtime Contract Suite](runtime-contract-tests.md).
 
 ## Maintenance and acceptance
 

@@ -81,17 +81,16 @@ Node.js filesystem or subprocess APIs inside Actions.
 
 ## Reproduce
 
-On macOS/Linux with Node and Rust installed, from the repository root:
+On macOS/Linux with Node installed, from the repository root:
 
 ```sh
 npm test
-npm run test:interop:worker
 WEBHELM_WORKER_ONLY=1 npm run test:e2e:extension
 npm run test:e2e:extension
 npm pack --dry-run
 ```
 
-The Rust interop executable talks to the actual production worker without
+The optional Rust interop probe is maintained on the [rust branch](https://github.com/lalalic/webhelm/tree/rust), where `npm run test:interop:worker` requires Cargo. The executable talks to the actual production worker without
 a Node Core, exercising persistent VM state and an Action with sync and
 async helper calls, UTF-8, undefined, WebMCP dispatch and native imports.
 It uses synthetic helper responses, not a live Rust-owned browser.

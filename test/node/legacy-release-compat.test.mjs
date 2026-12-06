@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {sealRelease,verifyRelease,stageRelease} from '../../scripts/rust-release.mjs';
+import {sealRelease,verifyRelease,stageRelease} from '../../runtime/release-integrity.mjs';
 
 async function fixture(t){
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'wh-release-'));
