@@ -52,6 +52,8 @@ Official Actions are distributed as a signed compiled module. The Runtime, Actio
 
 ## Get started
 
+[Find WebHelm on skills.sh](https://skills.sh/lalalic/webhelm/webhelm) or install its Skill with `npx skills add lalalic/webhelm --skill webhelm`. Review the Skill and the directory's security findings before granting it access to signed-in browser sessions. The Skill installer is separate from Runtime setup below.
+
 Ask your agent:
 
 > Install the [WebHelm Skill](https://github.com/lalalic/webhelm/tree/main/skills/webhelm), then run its setup and verify that WebHelm is ready to use.
