@@ -1,9 +1,9 @@
 name: Cross-engine runtime contract
 on:
   push:
-    branches: [main, nodejs]
+    branches: [main, rust]
   pull_request:
-    branches: [main, nodejs]
+    branches: [main, rust]
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,11 +14,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ (github.base_ref == 'main' || github.ref_name == 'main') && github.sha || 'main' }}
+          ref: ${{ (github.base_ref == 'rust' || github.ref_name == 'rust') && github.sha || 'rust' }}
           path: rust
       - uses: actions/checkout@v4
         with:
-          ref: ${{ (github.base_ref == 'nodejs' || github.ref_name == 'nodejs') && github.sha || 'nodejs' }}
+          ref: ${{ (github.base_ref == 'main' || github.ref_name == 'main') && github.sha || 'main' }}
           path: nodejs
       - uses: actions/setup-node@v6
         with:

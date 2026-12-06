@@ -1,5 +1,7 @@
 # WebHelm - Mission-first browser automation
 
+English | [简体中文](README.zh-CN.md)
+
 **You browse. Agents deliver.**
 
 **Mission-first. Agent-first. Human-in-control.**
@@ -48,9 +50,11 @@ Install reusable Official, community or local Actions in **Advance → Actions**
 
 ## Get started
 
+This is the optional Rust implementation. The default [Node.js Runtime](https://github.com/lalalic/webhelm/tree/main) is maintained on `main`.
+
 Ask your agent:
 
-> Install WebHelm from https://github.com/lalalic/webhelm and verify that it is ready to use.
+> Install the Rust version of WebHelm from https://github.com/lalalic/webhelm/tree/rust and verify that it is ready to use.
 
 Then give it a mission:
 
@@ -61,7 +65,7 @@ Requires a compatible agent with local tools, Google Chrome, Node.js with SQLite
 Sign in to your websites in the WebHelm Chrome profile. For manual installation:
 
 ```sh
-git clone https://github.com/lalalic/webhelm.git
+git clone --branch rust https://github.com/lalalic/webhelm.git
 cd webhelm
 sh skills/webhelm/scripts/install.sh
 ```

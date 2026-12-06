@@ -28,7 +28,7 @@ Ask your agent to install WebHelm from this repository, or install its Skill
 For a direct installation from a Git checkout:
 
 ```sh
-git clone https://github.com/lalalic/webhelm.git
+git clone --branch rust https://github.com/lalalic/webhelm.git
 cd webhelm
 sh skills/webhelm/scripts/install.sh
 ```

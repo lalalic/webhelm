@@ -1,5 +1,7 @@
 # WebHelm repository engineering rules
 
+- Node.js `main` is the default Runtime and the source of truth for shared Extension and Action SDK files. This `rust` branch retains the native implementation and existing Rust release channel. Keep shared contracts synchronized.
+
 - The Skill lives in `lalalic/webhelm/skills/webhelm`. The distributed Skill contains user-facing guidance, operational scripts and the stable CLI launcher; maintainers keep developer guides, tests and repository policy outside it. Extension source belongs only in `runtime/extension/` and is deployed by the daemon to `~/.local/webhelm/extension`, never bundled in the Skill. It does **not** own the Runtime or platform Actions.
 - The npm Runtime is under the repository's `runtime/` and `bin/` and is published as unscoped `webhelm`.
 - Platform Actions belong in `lalalic/webhelm-actions` and install to `~/.local/webhelm/platforms`; update them there, not inside this repo. Use `webhelm platform sync` for fast-forward-only pulls and `webhelm platform publish` for authorized, reviewed changes.

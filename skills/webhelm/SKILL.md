@@ -13,8 +13,8 @@ Use WebHelm to work in the user's managed Chrome, including already signed-in si
 - Google Chrome installed, Git (for installing Actions), and tar. No Rust compiler, npm package install, or npx is needed on the user device.
 - macOS or Linux on arm64/x64 with a compatible Chrome and native release.
 
-When asked to install WebHelm from GitHub, install this Skill from
-`https://github.com/lalalic/webhelm/tree/main/skills/webhelm` using the agent's
+When asked to install the Rust implementation of WebHelm from GitHub, install this Skill from
+`https://github.com/lalalic/webhelm/tree/rust/skills/webhelm` using the agent's
 Skill installer (or copy the Skill directory). Then run the following from
 the discovered Skill directory. Also run this once on first use when Core
 is absent; a Skill installation alone does not install Core.
