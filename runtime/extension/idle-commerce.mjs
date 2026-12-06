@@ -57,19 +57,19 @@ if(params.get("role")==="idle"&&params.get("workspace")){
   stopRefresh();void refreshStats();
   if(!visible()){area.hidden=true;return}
   const request=generation;
-  if(renderedExpires<=Date.now())hideContent();
+  if(renderedExpires<=Date.now())hideContent();else area.hidden=false;
   try{
    const identity=await localAds('ads.identity').catch(()=>null);
    if(!identity?.installationId){identityRetries++;throw Error('Installation identity unavailable')}
    identityRetries=0;
    if(request!==generation||!visible())return;
    // Only Cloudflare chooses both paid and house images for this installation.
-   const assigned=await ads('assign',{installationId:identity.installationId});
+   const assigned=await ads('assign',{installationId:identity.installationId,locale:t("ui_language","en").startsWith("zh")?"zh":"en"});
    const sponsor=assigned.sponsor,expiry=Date.parse(assigned.expiresAt);
    if(request!==generation||!visible())return;
    if(!Number.isFinite(expiry)||expiry<=Date.now()){timer=setTimeout(load,60000);return}
    if(sponsor?.imageUrl){
-    const destination=httpsUrl(sponsor.destination),blob=await loadAdImage(sponsor.imageUrl);
+    const destination=httpsUrl(sponsor.destination),blob=await loadAdImage(sponsor.imageUrl,{officialHouse:sponsor.kind==="house"});
     if(request!==generation||!visible()||Date.now()>=expiry)return;
     const url=await decodeAdPreview(blob);
     if(request!==generation||!visible()||Date.now()>=expiry){URL.revokeObjectURL(url);return}

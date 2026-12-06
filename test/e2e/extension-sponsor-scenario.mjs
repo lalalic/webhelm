@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 export async function runSponsorScenario({attach, cdp, evaluate, first, request, waitFor, ws}) {
     const sid=await attach(first.target_id),base='https://webhelm-commerce-production.lalalic-48f.workers.dev';
     const statsUrl=base+'/api/v3/apps/webhelm/stats',slotUrl=base+'/api/v2/slot',imageUrl=base+'/fixture/banner.png',destination='https://example.com/';
+    const houseUrl=base+'/api/v2/house-image?locale=en',houseSvg=fs.readFileSync(new URL('../../runtime/extension/ad-placeholder.svg',import.meta.url)).toString('base64');
     const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1WcAAAAASUVORK5CYII=';
     let hits=0,interceptionError,fixture=false,checkoutCalls=0,workerSid,advanceSid;
     const checkoutUrl=base+"/api/v3/apps/webhelm/ads/checkout";
@@ -15,7 +16,7 @@ export async function runSponsorScenario({attach, cdp, evaluate, first, request,
       try{
         if(r.url.endsWith('/ads/assign')){
           hits++;const day=new Date().toISOString().slice(0,10);
-          const sponsor=fixture?{kind:'sponsor',imageUrl,destination,token:'fixture-test-token',day}:{kind:'house',imageUrl,destination:'https://webhelm.qili2.com/',day};
+          const sponsor=fixture?{kind:'sponsor',imageUrl,destination,token:'fixture-test-token',day}:{kind:'house',imageUrl:houseUrl,destination:'https://webhelm.qili2.com/',day};
           respond('application/json',Buffer.from(JSON.stringify({sponsor,expiresAt:new Date(Date.now()+3600000).toISOString()})).toString('base64')).catch(e=>{interceptionError=e});return}
         if(r.url===checkoutUrl){checkoutCalls++;respond("application/json",Buffer.from(JSON.stringify({error:"test_no_checkout"})).toString("base64")).catch(e=>{interceptionError=e});return}
         if(r.url===statsUrl){
@@ -28,12 +29,13 @@ export async function runSponsorScenario({attach, cdp, evaluate, first, request,
         if(r.url===slotUrl){hits++;assert.ok(!Object.keys(r.headers).some(k=>['cookie','authorization','referer'].includes(k.toLowerCase())),'anonymous sponsor request');
           respond('application/json',Buffer.from(JSON.stringify({endsAt:new Date(Date.now()+3600000).toISOString(),sponsor:fixture?{imageUrl,destination}:null})).toString('base64')).catch(e=>{interceptionError=e});return
         }
+        if(r.url===houseUrl){respond('image/svg+xml',houseSvg).catch(e=>{interceptionError=e});return}
         if(r.url===imageUrl){assert.ok(!Object.keys(r.headers).some(k=>['cookie','authorization','referer'].includes(k.toLowerCase())),'anonymous creative');respond('image/png',png).catch(e=>{interceptionError=e});return}
       }catch(e){interceptionError=e}
       cdp('Fetch.continueRequest',{requestId},msg.sessionId).catch(e=>{interceptionError=e});
     };
     ws.addEventListener('message',listener);
-    await cdp('Fetch.enable',{patterns:[{urlPattern:checkoutUrl},{urlPattern:slotUrl},{urlPattern:imageUrl},{urlPattern:statsUrl},{urlPattern:base+'/api/v3/apps/webhelm/ads/assign'},{urlPattern:slotUrl.replace('/api/v2/slot','/api/v3/apps/webhelm/ads/catalog')}]},sid);
+    await cdp('Fetch.enable',{patterns:[{urlPattern:checkoutUrl},{urlPattern:slotUrl},{urlPattern:imageUrl},{urlPattern:houseUrl},{urlPattern:statsUrl},{urlPattern:base+'/api/v3/apps/webhelm/ads/assign'},{urlPattern:slotUrl.replace('/api/v2/slot','/api/v3/apps/webhelm/ads/catalog')}]},sid);
     const worker=await waitFor(async()=>(await cdp('Target.getTargets')).targetInfos.find(t=>t.type==='service_worker'&&t.url.endsWith('/service-worker.mjs')),'Extension worker for Idle proxy');
     workerSid=await attach(worker.targetId);
     await cdp('Fetch.enable',{patterns:[{urlPattern:checkoutUrl},{urlPattern:slotUrl},{urlPattern:statsUrl},{urlPattern:slotUrl.replace('/api/v2/slot','/api/v3/apps/webhelm/ads/*')}]},workerSid);
@@ -44,7 +46,7 @@ export async function runSponsorScenario({attach, cdp, evaluate, first, request,
     const seeded=await cdp('Runtime.evaluate',{expression:'globalThis.browserWorkspaceManagerRpc({method:"ads.collect",args:{installationId:"00000000-0000-4000-8000-000000000001",ack:[],localUsage:{todayCalls:0,totalCalls:0}}})',awaitPromise:true,returnByValue:true},workerSid);
     assert.equal(seeded.result?.value?.ok,true,'isolated extension advertisement identity configured');
     await cdp('Target.activateTarget',{targetId:first.target_id});
-    await waitFor(()=>evaluate(sid,"document.title==='WebHelm · Idle' && !document.getElementById('sponsor-link')?.hidden && document.getElementById('sponsor-image').complete"),'visible placeholder image',150);
+    await waitFor(()=>evaluate(sid,"document.title==='WebHelm · Idle' && !document.getElementById('sponsor-link')?.hidden && document.getElementById('sponsor-image').complete && document.getElementById('sponsor-image').naturalWidth===840"),'visible placeholder image',150);
     await waitFor(()=>hits>0,'anonymous production assignment request (fixture)',100);
     assert.equal(await evaluate(sid,"document.getElementById('sponsor-link').dataset.empty"),'true');
     assert.equal(await evaluate(sid,"document.getElementById('sponsor-link').href"),'https://webhelm.qili2.com/');

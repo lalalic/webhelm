@@ -6,10 +6,12 @@ export function httpsUrl(value){
 }
 const MAX=5*1024*1024;
 const MIME=new Set(["image/png","image/jpeg","image/webp","image/gif","image/avif"]);
-export async function loadAdImage(url,{fetcher=fetch,signal=AbortSignal.timeout(12000)}={}){
- const response=await fetcher(httpsUrl(url),{credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",signal});
+export async function loadAdImage(url,{fetcher=fetch,signal=AbortSignal.timeout(12000),officialHouse=false}={}){
+ const safeUrl=httpsUrl(url);
+ const trustedSvg=officialHouse&&/^https:\/\/webhelm-commerce-production\.lalalic-48f\.workers\.dev\/api\/v2\/house-image\?locale=(en|zh)$/.test(safeUrl);
+ const response=await fetcher(safeUrl,{credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",signal});
  const type=response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
- if(!response.ok||!MIME.has(type)||!response.body||Number(response.headers.get("content-length"))>MAX)throw Error("Invalid advertisement image");
+ if(!response.ok||!(MIME.has(type)||(trustedSvg&&type==="image/svg+xml"))||!response.body||Number(response.headers.get("content-length"))>MAX)throw Error("Invalid advertisement image");
  const reader=response.body.getReader(),parts=[];let size=0;
  try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>MAX)throw Error("Advertisement image too large");parts.push(value)}}finally{await reader.cancel().catch(()=>{})}
  if(!size)throw Error("Empty advertisement image");
