@@ -42,7 +42,7 @@ Commands:
   webhelm design stop ID                  Unsplit; stop only Design-created Sessions
   webhelm platform list                   List installed website integrations
   webhelm platform profile NAME [ACTION]  Inspect machine-readable Action contracts
-  webhelm platform source NAME ACTION     Read the source of an installed Action
+  webhelm platform source NAME ACTION     Read Local source or compiled Official contract
   webhelm platform run NAME ACTION [...]  Execute an installed site Action
   webhelm platform sync                   Update installed site Actions
   webhelm platform publish --message MSG  Publish reviewed site Action changes
@@ -59,7 +59,7 @@ Options:
   -h, --help                       Show help without running the command
   -V, --version                    Print the installed Runtime version
 
-Output: operational commands emit JSON; platform source prints JavaScript source.
+Output: operational commands emit JSON; platform source prints Local JavaScript or Official contract JSON.
 ${common}`,
   help: `webhelm help — show command usage without side effects
 

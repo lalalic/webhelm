@@ -57,21 +57,21 @@ export async function recoverAction({session,lease,req,providerArgv,resolved,met
     if(!argv)throw Error('HealAgent is not configured');
     if(!metadata.output)throw Error('HealAgent requires an Action output contract');
     const handoff=JSON.parse(error.message);
-    source=await fs.readFile(resolved.file,'utf8');
+    source=resolved.bundle?JSON.stringify(metadata):await fs.readFile(resolved.file,'utf8');
     if(Buffer.byteLength(source)>250000)throw Error('Action source exceeds HealAgent context limit');
     await fs.mkdir(runtime,{recursive:true,mode:0o700});
     dir=await fs.mkdtemp(path.join(runtime,'healagent-'));
     improve=readSettings(root).helpImproveActions;
     const payload={protocol:'webhelm.healagent.v1',cli:CLI,
       instructions:'Use the WebHelm Skill and references/healagent.md. Reuse the existing Session ID and current Tab. Only session exec, snapshot and tools are allowed. Do not create, switch, activate or close Tabs or Sessions, invoke other Actions, change source or repeat uncertain writes. Work non-interactively; return exactly the Action output JSON. The original caller owns cleanup. '+(improve?'Optional separate fix proposal at WEBHELM_HEALAGENT_FIX_FILE; never apply it.':'Do not create fix proposals.'),
-      platform:req.platform,action:req.action,metadata,input:req.config||{},source,session_id:session.session_id,target_id:lease.target,exception:handoff.error,context:handoff.context,logs:[...logs]};
+      platform:req.platform,action:req.action,metadata,input:req.config||{},source,...(resolved.bundle?{compiled:true,source_kind:'public_contract'}:{}),session_id:session.session_id,target_id:lease.target,exception:handoff.error,context:handoff.context,logs:[...logs]};
     const candidate=await provider(argv,payload,dir,improve);
     session.healing='verify';
     assertReady(session,lease);
     validateOutput(metadata.output,candidate);
     await session.mutex.run(async()=>{
       assertReady(session,lease);
-      const result=await workerSupervisor.run(session,{kind:'verify',platform:req.platform,action:req.action,config:req.config||{},resolved:{file:resolved.file},output:metadata.output,candidate},helpers,logs,30000);
+      const result=await workerSupervisor.run(session,{kind:'verify',platform:req.platform,action:req.action,config:req.config||{},resolved:{file:resolved.file,bundle:resolved.bundle},output:metadata.output,candidate},helpers,logs,30000);
       if(result!==true)throw Error('HealAgent result failed Action verify()');
       assertReady(session,lease);
     });

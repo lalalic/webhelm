@@ -21,7 +21,7 @@ Action contract when ACTION is supplied. Read it before building input.
 
 Example:
   webhelm platform profile chatgpt`,
-  'platform source': `webhelm platform source — inspect an installed site Action
+  'platform source': `webhelm platform source — inspect Local Action source or Official Action contract
 
 Usage:
   webhelm platform source PLATFORM ACTION
@@ -111,7 +111,7 @@ Output: JSON publish status and revision.
 
 Example:
   webhelm platform publish --message "fix(z): update composer selector"`,
-  pack: `webhelm pack — manage Official GitHub and Public npm Action Packs
+  pack: `webhelm pack — manage signed Official GitHub releases and Public npm Action Packs
 
 Usage:
   webhelm pack install --all
@@ -129,16 +129,16 @@ Developer links are device-local and suspend automatic Official Pack replacement
 
 Usage:
   webhelm pack install --all
-  webhelm pack install webhelm-actions COMMIT_SHA
+  webhelm pack install webhelm-actions VERSION
 
---all resolves the current official GitHub main commit and installs every
+--all resolves the current signed Official release and installs every
 platform and shared helper. Repeating it updates the pack or returns already
-installed. The daemon automatically checks for new official commits every five
+installed. The daemon automatically checks for new signed releases every five
 minutes while idle after installation. Local custom Actions are untouched.
 No public npm packs are installed.
 
-Fetches the exact public GitHub commit anonymously, verifies Git object
-integrity, paths and manifests, then atomically selects the new version under ~/.local/webhelm/registry-packs. Downloads require no account.
+Downloads the single compiled module anonymously, verifies its Ed25519
+signed manifest and SHA-256 digest, then atomically selects the new version under ~/.local/webhelm/registry-packs. Downloads require no account.
 The Actions Git checkout is untouched. Action usage prices are local.
 Output: JSON install result.`,
   'pack install-public': `webhelm pack install-public — install a public npm Action Pack
@@ -153,8 +153,8 @@ Actions execute with local Runtime privileges; install only trusted packages.
   'pack rollback': `webhelm pack rollback — select an installed Pack version
 
 Usage:
-  webhelm pack rollback webhelm-actions COMMIT_SHA
+  webhelm pack rollback webhelm-actions VERSION
 
-Compares all installed files to the exact public GitHub commit, then changes only the Pack's current symlink. The Actions Git checkout
+Compares installed files to the exact signed versioned release, then changes only the Pack's current symlink. The Actions Git checkout
 and browser Runtime are untouched. Output: JSON rollback result.`,
 };

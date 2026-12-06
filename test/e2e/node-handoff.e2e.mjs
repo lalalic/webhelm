@@ -14,6 +14,7 @@ import {stageRuntimeForLoginGuard,activateRuntime,currentRuntimePath} from '../.
 import {chromeMajor,chromeLaunchArgs} from '../../runtime/chrome.mjs';
 import {transferEngineHandoff} from '../../runtime/core/session/engine-handoff.mjs';
 import {readHandoff} from '../../runtime/core/session/handoff.mjs';
+import {verifyBundleFiles} from '../../runtime/official-bundle.mjs';
 
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'wh-handoff-live-'));
 const repo=fileURLToPath(new URL('../../',import.meta.url));
@@ -84,6 +85,13 @@ const env={...process.env,HOME:home,WEBHELM_CONFIG_ROOT:cfg,WEBHELM_LOCAL_ROOT:p
  WEBHELM_SOCKET:socket,WEBHELM_LOCK:path.join(runtime,'session-node.lock'),WEBHELM_CDP_URL:endpoint,WEBHELM_EXTENSION_HOME:ext.path,
  WEBHELM_PLATFORM_DIR:platformDir,WEBHELM_PACKS_HOME:path.join(root,'packs'),WEBHELM_QUEUE_PAUSED:'1',
  WEBHELM_STATS_DISABLED:'1',WEBHELM_SITE_HEARTBEAT_POLL_MS:'600000',WEBHELM_SOURCE_MODE:'0'};
+if(process.env.WEBHELM_TEST_OFFICIAL_BUNDLE_DIR){
+ const source=process.env.WEBHELM_TEST_OFFICIAL_BUNDLE_DIR,metadata=verifyBundleFiles(source);
+ const base=path.join(env.WEBHELM_PACKS_HOME,'webhelm-actions'),dest=path.join(base,'versions',metadata.version);
+ fs.mkdirSync(dest,{recursive:true});
+ for(const name of ['official-actions.mjs','manifest.json','manifest.sig'])fs.copyFileSync(path.join(source,name),path.join(dest,name));
+ fs.symlinkSync(dest,path.join(base,'current'));
+}
 if(process.env.WEBHELM_TEST_HEALAGENT_CODEX==='1')env.CODEX_HOME=process.env.CODEX_HOME||path.join(os.homedir(),'.codex');
 let daemon,ws,server,serial=0;
 const pending=new Map();
@@ -143,13 +151,22 @@ try{
   })()`),true);
  }finally{await cdp('Target.closeTarget',{targetId:settings});}
 
- server=http.createServer((_req,res)=>{res.setHeader('content-type','text/html');res.end('<!doctype html><title>Node handoff fixture</title><input id="v" value="preserved">')});
+ server=http.createServer((_req,res)=>{res.setHeader('content-type','text/html');res.end('<!doctype html><title>Node handoff fixture</title><input id="v" value="preserved"><div>Media Captions Export</div>')});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const url='http://127.0.0.1:'+server.address().port;
  let ping=await startDaemon();
  await wait(()=>request('workspace-create',{name:'Resident',pool_size:1,block_runtime_restart:false}),'resident workspace');
  const s=await request('start',{workspace:'Resident',url});
  await wait(async()=>{const r=await request('exec',{session_id:s.session_id,code:'await title()'});return r.value==='Node handoff fixture'},'fixture title');
+ if(process.env.WEBHELM_TEST_OFFICIAL_BUNDLE_DIR){
+  await request('exec',{session_id:s.session_id,code:'await goto_url('+JSON.stringify(url+'/capcut.com')+')'});
+  const compiled=await request('platform-run',{platform:'capcut',action:'inspect-editor',session_id:s.session_id});
+  assert.equal(compiled.result.ok,true,JSON.stringify(compiled));
+  assert.deepEqual(compiled.result.value.markers,['Media','Captions','Export']);
+  await request('exec',{session_id:s.session_id,code:'await goto_url('+JSON.stringify(url)+')'});
+  console.log('PASS: signed single-file Official Action executes in real Chrome against fixture DOM');
+ }
+
  const idlePort=JSON.parse(fs.readFileSync(path.join(cfg,'settings.json'),'utf8')).idlePort;
  assert.ok(Number.isInteger(idlePort));
  const idleOrigin='http://127.0.0.1:'+idlePort;

@@ -115,7 +115,7 @@ Use the exact platform identifier returned by `platform list`, not a guessed nam
 | --- | --- |
 | CLI commands, flags, output, Session helpers | `webhelm --help`, `webhelm session --help`, `webhelm session exec --help`, `webhelm platform run --help` (and `<command> --help` for any subcommand) |
 | Site-specific Actions, accepted fields, expected behavior | `webhelm platform profile PLATFORM ACTION` or `webhelm platform run PLATFORM ACTION --help`; for legacy Actions without a declared contract, use `webhelm platform source PLATFORM ACTION` and the relevant `~/.local/webhelm/platforms/PLATFORM/{manifest.yaml,README.md}` |
-| **New site/platform or broken Action** | After setup, read `~/.local/webhelm/platforms/NEW_PLATFORM.md`; follow it to create or repair Actions in the separate Actions checkout, not inside this Skill |
+| **New site/platform or broken Action** | Read [public Action authoring guide](references/local-actions.md). Use Local Actions or propose a fix to an Official Action; compiled Official code is not writable. |
 
 Use `--session-id` for Actions requiring a caller-owned Session, `--auto-session` for supported one-shot Actions, or no Session argument when the Action explicitly supports that mode. Read the Action profile and `platform run --help` before choosing. For new platforms, start with read-only Actions, test in an owned Session, and publish reviewed changes using the Action guide.
 

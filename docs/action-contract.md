@@ -1,6 +1,6 @@
 # Action metadata and input contracts
 
-Platform developers own the Action definition in the separate Actions repository, under `platforms/<slug>/manifest.yaml`. See its [NEW_PLATFORM developer reference](https://github.com/lalalic/webhelm-actions/blob/main/platforms/NEW_PLATFORM.md).
+Platform developers own the Action definition in the separate Actions repository, under `platforms/<slug>/manifest.yaml`. See the public [Local Action developer reference](local-actions.md).
 
 ## Discovery
 

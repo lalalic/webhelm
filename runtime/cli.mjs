@@ -372,7 +372,11 @@ async function main(args = process.argv.slice(2)) {
     await ensureActions();
     if (command === 'list') return emit(listPlatforms());
     if (command === 'profile') return emit(platformProfile(args[2],args[3]));
-    if (command === 'source') return console.log(fs.readFileSync(actionPath(args[2],args[3]), 'utf8'));
+    if (command === 'source') {
+      const resolved=resolveAction(args[2],args[3]);
+      if(resolved.bundle)return emit({compiled:true,...actionProfile(args[2],args[3])});
+      return console.log(fs.readFileSync(resolved.file,'utf8'));
+    }
     if (command === 'run') {
       const result = await runPlatform(args);
       // Preserve the legacy caller contract even when a rolling-upgrade daemon

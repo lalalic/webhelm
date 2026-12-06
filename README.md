@@ -46,7 +46,9 @@ Install reusable Official, community or local Actions in **Advance → Actions**
 
 ![Actions Marketplace: install, run, recover, propose a fix, review and improve](docs/images/marketplace-loop.svg)
 
-[Explore Official Actions](https://github.com/lalalic/webhelm-actions) · [Build your own Actions](https://github.com/lalalic/webhelm-actions/blob/main/platforms/NEW_PLATFORM.md)
+[Install Official Actions](https://github.com/lalalic/webhelm/releases/tag/official-actions-current) · [Build your own Actions](docs/local-actions.md)
+
+Official Actions are distributed as a signed compiled module. The Runtime, Action SDK and Local Actions authoring interfaces remain open source.
 
 ## Get started
 

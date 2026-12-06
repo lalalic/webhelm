@@ -2,7 +2,7 @@ import {validateOutputSchema,validateOutput} from './action-output.mjs';
 import fs from 'node:fs';
 import {executeActionModule} from './action-worker/action-module.mjs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import {BUNDLE_FILE,bundleMetadata,loadRegisteredModule} from './official-bundle.mjs';
 import { parse as parseYaml } from 'yaml';
 import { ACTIONS_DIR } from './actions-repo.mjs';
 import { defaultRoot,officialPlatformSelection,OFFICIAL_SLUG } from './registry-packs.mjs';
@@ -49,7 +49,17 @@ export function platformSources(root=PLATFORMS,registry=(root===PLATFORMS&&(!pro
       map.get(platform).push(source);
     }
   }
-  if(registry)for(const pack of dirs(registry))add(path.join(registry,pack,'current','platforms'),'Official',pack,pack===OFFICIAL_SLUG?officialPlatformSelection(registry):null);
+  if(registry)for(const pack of dirs(registry)){
+    const dir=path.join(registry,pack,'current'),selection=pack===OFFICIAL_SLUG?officialPlatformSelection(registry):null;
+    const metadata=pack===OFFICIAL_SLUG?bundleMetadata(dir):null;
+    if(!metadata){add(path.join(dir,'platforms'),'Official',pack,selection);continue;}
+    for(const [platform,manifest] of Object.entries(metadata.manifests)){
+      if(selection!==null&&!selection.has(platform))continue;
+      const source={kind:'Official',pack,dir:fs.realpathSync(dir),bundle:true,manifest,queues:metadata.queues[platform]};
+      if(!map.has(platform))map.set(platform,[]);
+      map.get(platform).push(source);
+    }
+  }
   if(registry)for(const pack of publicPackSources(registry===defaultRoot()?defaultPublicRoot():registry+'-public'))add(path.join(pack.dir,'platforms'),'Public',pack.slug,new Set(pack.enabledPlatforms));
   add(root,'Local',null);
   return map;
@@ -64,7 +74,7 @@ export function platformDirectory(platform){
 }
 export function listPlatforms(){return [...platformSources().keys()].sort()}
 function readManifest(platform,source){
-  const m=parseYaml(fs.readFileSync(path.join(source.dir,'manifest.yaml'),'utf8'),{uniqueKeys:true});
+  const m=source.bundle?source.manifest:parseYaml(fs.readFileSync(path.join(source.dir,'manifest.yaml'),'utf8'),{uniqueKeys:true});
   if(!m||typeof m!=='object'||m.platform!==platform)throw Error(`invalid platform manifest: ${platform}`);
   return m;
 }
@@ -108,7 +118,7 @@ function resolveOverlayAction(platform,name,o){
   const selected=local??official[0];
   if(!selected)throw Error(`unknown action: ${platform}/${name}`);
   const {path:relative,credits}=actionDefinition(selected.manifest,name);
-  const file=path.resolve(selected.dir,relative);
+  const file=path.resolve(selected.dir,selected.bundle?BUNDLE_FILE:relative);
   if(!file.startsWith(selected.dir+path.sep)||!fs.existsSync(file))throw Error(`Node action missing or outside platform: ${platform}/${name}`);
   const real=fs.realpathSync(file);
   if(!real.startsWith(selected.dir+path.sep))throw Error(`Node action outside platform: ${platform}/${name}`);
@@ -121,6 +131,13 @@ export function platformQueueFiles(root=PLATFORMS){
     const groups=new Map();
     for(const source of sources){
       if(source.kind==='Public')continue;
+      if(source.bundle){
+        for(const queue of source.queues){
+          if(!groups.has(queue))groups.set(queue,[]);
+          groups.get(queue).push({...source,platform,queue,file:path.join(source.dir,BUNDLE_FILE)});
+        }
+        continue;
+      }
       const dir=path.join(source.dir,'queues');
       if(!fs.existsSync(dir))continue;
       for(const e of fs.readdirSync(dir,{withFileTypes:true})){
@@ -250,7 +267,7 @@ export async function invokePlatformAction(platform, action, { helpers, config, 
   validateConfig(platform,action,config,resolved.manifest);
   const {output}=contractFor(resolved.manifest,action);
   if(output!==undefined)validateOutputSchema(output);
-  const value=await executeActionModule({file:resolved.file,platform,action,helpers,config,log});
+  const value=await executeActionModule({file:resolved.file,bundle:resolved.bundle,platform,action,helpers,config,log});
   if(output!==undefined)validateOutput(output,value);
   return value;
 }
@@ -259,9 +276,9 @@ export async function invokePlatformAction(platform, action, { helpers, config, 
  *  a manifest key; the daemon watches the same queues/ directory. */
 export async function queueForAction(platform, action) {
   let match=null;
-  for(const {file,queue} of platformQueueFiles().filter(x=>x.platform===platform)){
+  for(const {file,queue,bundle} of platformQueueFiles().filter(x=>x.platform===platform)){
     const stat=fs.statSync(file);
-    const module=await import(pathToFileURL(file).href+`?version=${stat.mtimeMs}-${stat.size}`);
+    const module=await loadRegisteredModule(file,platform,queue,{bundle,queue:true,revision:`${stat.mtimeMs}-${stat.size}`});
     if (module.default?.action && canonical(module.default.action) === canonical(action)) {
       resolveAutomaticAction(platform,module.default.action);
       resolveAutomaticAction(platform,module.default.validate);

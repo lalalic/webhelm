@@ -1,11 +1,13 @@
-// Official Actions are a public GitHub repository, not a hosted registry.
-// Git authenticates the immutable commit and every object in its tree.
+// Official releases contain a signed compiled bundle, not a source checkout.
+// The legacy Git importer remains available only with explicit fixture injection.
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {parse as parseYaml} from 'yaml';
+import {bundleMetadata} from './official-bundle.mjs';
+import {downloadOfficialBundle,fetchOfficialManifest,releaseCatalog} from './official-release.mjs';
 import {linkedOfficialCheckout,linkedOfficialRevision,assertImmutablePack} from './official-dev-link.mjs';
 
 export const OFFICIAL_REPO='https://github.com/lalalic/webhelm-actions.git';
@@ -24,7 +26,7 @@ function gitEnv(){
 async function git(args,cwd){
  return (await run('git',['-c','credential.helper=','-c','core.hooksPath=/dev/null','-c','protocol.file.allow=never',...args],{cwd,env:gitEnv(),timeout:45000,maxBuffer:32_000_000,encoding:'buffer'})).stdout;
 }
-function validateId(slug,version){if(slug!==OFFICIAL_SLUG||!SHA.test(version||''))throw Error('Expected webhelm-actions and a full Git commit SHA')}
+function validateId(slug,version){if(slug!==OFFICIAL_SLUG||!SHA.test(version||''))throw Error('Expected webhelm-actions and a 40-character version (legacy full Git commit SHA)')}
 function installed(root){
  const linked=linkedOfficialRevision(root);if(linked)return linked;
  try{
@@ -38,7 +40,9 @@ export function installedOfficialVersion(root=defaultRoot()){return installed(pa
 function availablePlatforms(root,version=installed(root)){
  if(!version)return [];
  const linked=linkedOfficialCheckout(root);
- const dir=linked?path.join(linked.checkout,'platforms'):path.join(root,OFFICIAL_SLUG,'versions',version,'platforms');
+ const base=linked?linked.checkout:path.join(root,OFFICIAL_SLUG,'versions',version);
+ const bundled=bundleMetadata(base);if(bundled)return Object.keys(bundled.manifests).sort();
+ const dir=path.join(base,'platforms');
  return fs.readdirSync(dir,{withFileTypes:true}).filter(d=>d.isDirectory()&&SLUG.test(d.name)&&fs.existsSync(path.join(dir,d.name,'manifest.yaml'))).map(d=>d.name).sort();
 }
 // Missing selection is the legacy all-platforms installation. Explicit
@@ -103,7 +107,7 @@ export async function installOfficialPlatform(slug,version,platform,options={}){
 }
 export function installedRegistryCatalog(root=defaultRoot()){
  const version=installed(root);if(!version)return [];
- return [{slug:OFFICIAL_SLUG,version,installedVersion:version,update:false,development:!!linkedOfficialCheckout(root),platforms:availablePlatforms(root),enabledPlatforms:enabledOfficialPlatforms(root),title:'WebHelm Official Actions',description:'Official platform Actions from GitHub',tags:[]}];
+ return [{slug:OFFICIAL_SLUG,version,installedVersion:version,update:false,development:!!linkedOfficialCheckout(root),platforms:availablePlatforms(root),enabledPlatforms:enabledOfficialPlatforms(root),title:'WebHelm Official Actions',description:'Signed Official Action Pack',tags:[]}];
 }
 
 function current(root,version){
@@ -120,6 +124,11 @@ async function getJson(url,options){
  return JSON.parse(Buffer.concat(chunks,size).toString());
 }
 export async function listRegistryCatalog(options={}){
+ if(!options.fetchCommit){
+  const {metadata}=await fetchOfficialManifest(undefined,options);
+  const root=rootFor(options),installedVersion=installed(root),development=!!linkedOfficialCheckout(root);
+  return {packs:[{slug:OFFICIAL_SLUG,version:metadata.version,installedVersion,update:!development&&!!installedVersion&&metadata.version!==installedVersion,development,platforms:[...new Set([...Object.keys(metadata.manifests),...availablePlatforms(root)])].sort(),enabledPlatforms:enabledOfficialPlatforms(root),platformCatalog:releaseCatalog(metadata),title:'WebHelm Official Actions',description:'Signed Official Action Pack',tags:[]}],errors:[]};
+ }
  const base='https://api.github.com/repos/lalalic/webhelm-actions';
  const commit=await getJson(base+'/commits/main',options),version=commit.sha,tree=commit.commit?.tree?.sha;
  if(!SHA.test(version||'')||!SHA.test(tree||''))throw Error('Invalid GitHub commit');
@@ -148,7 +157,7 @@ export async function listRegistryCatalog(options={}){
   }
  }
  const installedVersion=installed(rootFor(options)),development=!!linkedOfficialCheckout(rootFor(options));
- return {packs:[{slug:OFFICIAL_SLUG,version,installedVersion,update:!development&&!!installedVersion&&version!==installedVersion,development,platforms:[...new Set([...platforms,...availablePlatforms(rootFor(options))])].sort(),enabledPlatforms:enabledOfficialPlatforms(rootFor(options)),platformCatalog,title:'WebHelm Official Actions',description:'Official platform Actions from GitHub',tags:[]}],errors:[]};
+ return {packs:[{slug:OFFICIAL_SLUG,version,installedVersion,update:!development&&!!installedVersion&&version!==installedVersion,development,platforms:[...new Set([...platforms,...availablePlatforms(rootFor(options))])].sort(),enabledPlatforms:enabledOfficialPlatforms(rootFor(options)),platformCatalog,title:'WebHelm Official Actions',description:'Signed Official Action Pack',tags:[]}],errors:[]};
 }
 // Download only the selected public commit, without checkout filters,
 // executing scripts, importing code, or writing into local custom Actions.
@@ -160,11 +169,18 @@ export async function installRegistryPack(slug,version,options={}){
  fs.mkdirSync(versions,{recursive:true,mode:0o700});
  const tmp=fs.mkdtempSync(path.join(versions,'.incoming-'));
  try{
+  if(!options.fetchCommit){
+   const output=path.join(tmp,'files');fs.mkdirSync(output);
+   const metadata=await downloadOfficialBundle(version,output,options),platforms=Object.keys(metadata.manifests).sort();
+   if(fs.existsSync(target))throw Error('Official version already exists; use pack rollback');
+   assertImmutablePack(root);options.beforeActivate?.(platforms);
+   fs.renameSync(output,target);current(root,version);
+   return {slug,version,path:target,platforms:platforms.length};
+  }
   const repo=path.join(tmp,'git'),output=path.join(tmp,'files');
   fs.mkdirSync(repo);fs.mkdirSync(output);
   await git(['init','--bare','--quiet'],repo);
-  if(options.fetchCommit)await options.fetchCommit(repo,version);
-  else await git(['fetch','--no-tags','--depth=1',OFFICIAL_REPO,version],repo);
+  await options.fetchCommit(repo,version);
   const head=(await git(['rev-parse','FETCH_HEAD'],repo)).toString().trim();
   if(head!==version)throw Error('Official commit mismatch');
   await git(['fsck','--strict','--no-reflogs'],repo);
@@ -225,7 +241,7 @@ export async function rollbackRegistryPack(slug,version,options={}){
  // Verify against an independent clean download, then compare the local tree.
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'wh-rollback-'));
  try{
-  const verified=await installRegistryPack(slug,version,{root:temp,fetchCommit:options.fetchCommit});
+  const verified=await installRegistryPack(slug,version,{...options,root:temp,beforeActivate:undefined});
   const target=path.join(root,slug,'versions',version);
   const walk=(base,rel='')=>fs.readdirSync(path.join(base,rel),{withFileTypes:true}).flatMap(d=>{
    const file=path.join(rel,d.name);
@@ -234,7 +250,7 @@ export async function rollbackRegistryPack(slug,version,options={}){
    return [file];
   }).sort();
   const files=walk(verified.path);
-  if(JSON.stringify(files)!==JSON.stringify(walk(target))||files.some(f=>!fs.readFileSync(path.join(verified.path,f)).equals(fs.readFileSync(path.join(target,f)))))throw Error('Official local version differs from GitHub');
+  if(JSON.stringify(files)!==JSON.stringify(walk(target))||files.some(f=>!fs.readFileSync(path.join(verified.path,f)).equals(fs.readFileSync(path.join(target,f)))))throw Error('Official local version differs from signed release');
   assertImmutablePack(root);
   options.beforeActivate?.(availablePlatforms(root,version));
   current(root,version);return {slug,version,path:target};

@@ -46,7 +46,9 @@ WebHelm 的核心目标不是让 AI 学会操作浏览器，而是让 AI Agent �
 
 ![Actions 市场闭环：安装、执行、恢复、提出修复建议、审核和改进](docs/images/marketplace-loop.zh-CN.svg)
 
-[浏览官方 Actions](https://github.com/lalalic/webhelm-actions) · [开发自己的 Actions](https://github.com/lalalic/webhelm-actions/blob/main/platforms/NEW_PLATFORM.md)
+[安装官方 Actions](https://github.com/lalalic/webhelm/releases/tag/official-actions-current) · [开发自己的 Actions](docs/local-actions.md)
+
+Official Actions 通过签名的单文件编译包分发；Runtime、Action SDK 和 Local Actions 开发接口仍保持开源。
 
 ## 快速开始
 

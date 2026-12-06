@@ -1,17 +1,17 @@
 import {watch, existsSync, readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {join, resolve} from 'node:path';
-import {pathToFileURL} from 'node:url';
+import {loadRegisteredModule} from './official-bundle.mjs';
 import {PLATFORMS,platformSources,platformQueueFiles,resolveAutomaticAction} from './platforms.mjs';
 import {PlatformDeliveryQueue} from './platform-delivery-queue.mjs';
 
 const validName=/^[a-z0-9][a-z0-9-]*$/;
 function definitions(root) {
   const files=new Map();
-  for(const {platform,dir:site,queue,file} of platformQueueFiles(root)){
+  for(const {platform,dir:site,queue,file,bundle} of platformQueueFiles(root)){
     if(!validName.test(platform)||!validName.test(queue))continue;
     const hash=createHash('sha256').update(file).update(readFileSync(file)).digest('hex');
-    files.set(`${platform}/${queue}`,{platform,site,queue,file,signature:hash});
+    files.set(`${platform}/${queue}`,{platform,site,queue,file,bundle,signature:hash});
   }
   return files;
 }
@@ -57,7 +57,7 @@ export class PlatformQueueRegistry {
     for (const [key,entry] of found) {
       const existing=this.records.get(key);
       try {
-        const module=await import(pathToFileURL(entry.file).href+`?version=${encodeURIComponent(entry.signature)}`);
+        const module=await loadRegisteredModule(entry.file,entry.platform,entry.queue,{bundle:entry.bundle,queue:true,revision:entry.signature});
         const definition=module.default;
         validPolicy(definition,entry.platform,this.platformsRoot);
         if(existing&&existing.signature===entry.signature){existing.instance.enabled=true;continue;}

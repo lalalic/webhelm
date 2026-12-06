@@ -92,9 +92,9 @@ test('Git commit official catalog, exact verified install, update, rollback, tam
 test('pack help documents public GitHub and npm installs',async()=>{
  const {cliHelp}=await import('../../runtime/cli-help.mjs');
  assert.match(cliHelp(['pack']),/Official GitHub/);
- assert.match(cliHelp(['pack','install']),/exact public GitHub commit/);
+ assert.match(cliHelp(['pack','install']),/Ed25519/);
  assert.match(cliHelp(['pack','install']),/pack install --all/);
- assert.match(cliHelp(['pack','rollback']),/exact public GitHub commit/);
+ assert.match(cliHelp(['pack','rollback']),/signed versioned release/);
 });
 
 test('CLI rejects --all with a specific commit, other options, or public installs',()=>{

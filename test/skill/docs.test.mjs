@@ -20,7 +20,7 @@ test('WebHelm Skill is a concise browser-use interface, not a maintenance guide'
   assert.match(text,/without `--url` opens `about:blank`/);
   assert.match(text,/Before using a Session, plan \*\*all three commands\*\*/);
   assert.match(text,/platform profile PLATFORM/);
-  assert.match(text,/platforms\/NEW_PLATFORM\.md/);
+  assert.match(text,/references\/local-actions\.md/);
   assert.match(text,/relevant to the task/);
   assert.doesNotMatch(text,/workspace|queue|migration|migrate|launchagent|runtime\/extension|developer/i);
   assert.ok(text.split(/\s+/).length<1500);
@@ -55,9 +55,11 @@ esac
   } finally { fs.rmSync(dir,{recursive:true,force:true}); }
 });
 
-test('new-platform guide is owned by Actions, not duplicated in the Runtime repo',()=>{
+test('Local Action guide and SDK are publicly owned by Core',()=>{
   const repo=path.resolve(skill,'../..');
   assert.equal(fs.existsSync(path.join(repo,'docs/NEW_PLATFORM.md')),false);
-  assert.match(fs.readFileSync(path.join(repo,'AGENTS.md'),'utf8'),/platforms\/NEW_PLATFORM\.md/);
-  assert.match(fs.readFileSync(path.join(repo,'README.md'),'utf8'),/webhelm-actions\/blob\/main\/platforms\/NEW_PLATFORM\.md/);
+  assert.match(fs.readFileSync(path.join(repo,'AGENTS.md'),'utf8'),/references\/local-actions\.md/);
+  assert.match(fs.readFileSync(path.join(repo,'README.md'),'utf8'),/docs\/local-actions\.md/);
+  assert.ok(fs.existsSync(path.join(skill,'references/local-actions.md')));
+  assert.ok(fs.existsSync(path.join(repo,'runtime/action-sdk/_action_helpers.mjs')));
 });
