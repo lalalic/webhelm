@@ -33,7 +33,7 @@ if(params.get("role")==="idle"&&params.get("workspace")){
  function clearImage(){if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null}}
  function stopRefresh(){generation++;clearTimeout(timer);clearTimeout(viewTimer)}
  function showPlaceholder(){
-  clearImage();link.dataset.empty="true";link.dataset.preview="false";link.href="https://webhelm.qili2.com/";link.target="_blank";image.src=new URL(t("placeholder_asset","ad-placeholder.svg"),import.meta.url).href;image.alt=t("promote_alt","WebHelm — You browse. Mission-first agents work. Use this Chrome profile for your everyday browsing.");area.hidden=link.hidden=false;
+  clearImage();link.dataset.empty="true";link.dataset.preview="false";link.href="https://webhelm.qili2.com/";link.target="_blank";image.src=new URL(t("placeholder_asset","ad-placeholder.svg"),import.meta.url).href;image.alt=t("promote_alt","WebHelm — You browse. Agents deliver. Use this Chrome profile for your everyday browsing.");area.hidden=link.hidden=false;
  }
  function showSponsor(url,destination){
   clearImage();objectUrl=url;link.dataset.empty="false";link.dataset.preview="false";link.href=destination;link.removeAttribute("target");image.src=url;image.alt=t("sponsor_alt","Sponsored advertisement");area.hidden=link.hidden=false;

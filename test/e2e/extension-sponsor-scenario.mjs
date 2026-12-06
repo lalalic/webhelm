@@ -41,7 +41,7 @@ export async function runSponsorScenario({attach, cdp, evaluate, first, request,
     assert.equal(await evaluate(sid,"document.getElementById('sponsor-link').dataset.empty"),'true');
     assert.equal(await evaluate(sid,"document.getElementById('sponsor-link').href"),'https://webhelm.qili2.com/');
     assert.equal(await evaluate(sid,"document.getElementById('sponsor-link').target"),'_blank');
-    assert.match(await evaluate(sid,"document.getElementById('sponsor-image').alt"),/Mission-first agents work/);
+    assert.match(await evaluate(sid,"document.getElementById('sponsor-image').alt"),/Agents deliver/);
     console.log('PROMOTION PASS: default Idle placement promotes everyday Chrome use; no welcome tab or forced navigation.');
 
     await waitFor(()=>evaluate(sid,"!document.getElementById('global-stats').hidden && Number(document.getElementById('total-calls').textContent.replace(/[^0-9]/g,''))===12345 && document.getElementById('total-users').textContent==='87'"),'app-scoped public statistics fixture in Idle',150);

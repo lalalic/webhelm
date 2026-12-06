@@ -30,6 +30,13 @@ export async function runLocaleScenario({attach, cdp, evaluate, first, locale, r
     await waitFor(()=>evaluate(idleSid,`document.title==='WebHelm · Idle' && document.getElementById('reserve-heading')?.textContent===${JSON.stringify(zh?'预订广告位':'Reserve ad space')}`),'localized ad page loaded');
     assert.equal(await evaluate(idleSid,"document.getElementById('reserve-heading').textContent"),zh?'预订广告位':'Reserve ad space');
     assert.equal(await evaluate(idleSid,"document.title"),'WebHelm · Idle');
+    const placement=await evaluate(idleSid,`({asset:chrome.i18n.getMessage('placeholder_asset'),alt:chrome.i18n.getMessage('promote_alt')})`);
+    assert.equal(placement.asset,zh?'ad-placeholder-zh.svg':'ad-placeholder.svg');
+    assert.match(placement.alt,zh?/你浏览，Agent 完成任务。/:/You browse\. Agents deliver\./);
+    const svg=await evaluate(idleSid,`fetch(chrome.runtime.getURL(chrome.i18n.getMessage('placeholder_asset'))).then(r=>r.text())`);
+    assert.ok(svg.includes(zh?'你浏览，Agent 完成任务。':'You browse. Agents deliver.'));
+    console.log('LOCALIZED PROMOTION PASS',placement.asset);
+
     await request({op:'stop',session_id:first.session_id});
     console.log('I18N E2E PASS',locale||'default');
   }

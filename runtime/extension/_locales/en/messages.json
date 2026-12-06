@@ -127,7 +127,7 @@
   "state_completed": {"message": "completed"},
   "state_failed": {"message": "failed"},
   "state_reserved": {"message": "reserved"},
-  "promote_alt": {"message": "WebHelm — You browse. Mission-first agents work. Use this Chrome profile for your everyday browsing."},
+  "promote_alt": {"message": "WebHelm — You browse. Agents deliver. Use this Chrome profile for your everyday browsing."},
   "sponsor_alt": {"message": "Sponsored advertisement"},
   "slot_price": {"message": "USD $ARG1$ / week · Sandbox", "placeholders": {"arg1": {"content": "$1"}}},
   "invalid_payment": {"message": "Invalid payment link"},

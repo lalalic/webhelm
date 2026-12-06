@@ -127,7 +127,7 @@
   "state_completed": {"message": "已完成"},
   "state_failed": {"message": "失败"},
   "state_reserved": {"message": "已预留"},
-  "promote_alt": {"message": "WebHelm — 你正常浏览，Agent 使命必达。将这个 Chrome Profile 用作日常浏览器。"},
+  "promote_alt": {"message": "WebHelm — 你浏览，Agent 完成任务。将这个 Chrome Profile 用作日常浏览器。"},
   "sponsor_alt": {"message": "赞助广告"},
   "slot_price": {"message": "$ARG1$ 美元 / 周 · 沙盒", "placeholders": {"arg1": {"content": "$1"}}},
   "invalid_payment": {"message": "支付链接无效"},
