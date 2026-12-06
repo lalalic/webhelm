@@ -2,7 +2,8 @@ import net from 'node:net';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {assertProfileConsistency,RUNTIME_DIR} from '../../config-paths.mjs';
+import {assertProfileConsistency,RUNTIME_DIR,PROFILE_NAME} from '../../config-paths.mjs';
+import {lockSharedMaintenance,DEFAULT_PROFILE} from '../../profile-selection.mjs';
 import {defaultSocket,ipcEndpoint} from './transport.mjs';
 import {selection,assertNoSwitch,assertNoUnresolvedOwner,matches,startSelected} from '../../engine-selection.mjs';
 export const RUNTIME=process.env.WEBHELM_RUNTIME_DIR||RUNTIME_DIR;
@@ -71,10 +72,16 @@ export async function ensureDaemon(){
     const choice=selection();
     let p;try{p=await request({op:'ping'},false)}catch{}
     if(p?.ok){
+      if(PROFILE_NAME!==DEFAULT_PROFILE&&p.profile!==PROFILE_NAME)throw Error('Running daemon Profile identity mismatch');
       if(!matches(choice,p))throw Error('Running daemon does not match persistent engine selection; refusing implicit switch');
       return p;
     }
     assertNoUnresolvedOwner();
     if(choice.engine==='rust')return startSelected(choice,request,fileURLToPath(new URL('../../node-daemon.mjs',import.meta.url)));
   }
-  try{const p=await request({op:'ping'},false);if(p.ok)return p}catch{}if(!process.env.WEBHELM_CDP_URL)assertProfileConsistency();fs.mkdirSync(RUNTIME,{recursive:true,mode:0o700});if(fs.existsSync(LOCK)){let owner=0;try{owner=Number(fs.readFileSync(LOCK,'utf8').trim())}catch{};let alive=false;if(owner>0)try{process.kill(owner,0);alive=true}catch{};if(alive)throw Error(`daemon owner lock exists but socket is unreachable; refusing duplicate startup (${LOCK})`);fs.unlinkSync(LOCK)}const child=await import('node:child_process');const log=fs.openSync(path.join(RUNTIME,'session-node.log'),'a');child.spawn(process.execPath,[fileURLToPath(new URL('../../node-daemon.mjs',import.meta.url)),'daemon'],{detached:true,stdio:['ignore',log,log],env:process.env}).unref();for(let i=0;i<100;i++){await delay(100);try{const p=await request({op:'ping'},false);if(p.ok)return p}catch{}}throw Error(`WebHelm Node daemon did not start; see ${path.join(RUNTIME,'session-node.log')}`)}
+  try{const p=await request({op:'ping'},false);if(p.ok)return p}catch{}
+  const unlock=PROFILE_NAME===DEFAULT_PROFILE?()=>{}:lockSharedMaintenance();
+  try{
+  // Another starter may have won before the shared lock.
+  try{const p=await request({op:'ping'},false);if(p.ok)return p}catch{}
+  if(!process.env.WEBHELM_CDP_URL)assertProfileConsistency();fs.mkdirSync(RUNTIME,{recursive:true,mode:0o700});if(fs.existsSync(LOCK)){let owner=0;try{owner=Number(fs.readFileSync(LOCK,'utf8').trim())}catch{};let alive=false;if(owner>0)try{process.kill(owner,0);alive=true}catch{};if(alive)throw Error(`daemon owner lock exists but socket is unreachable; refusing duplicate startup (${LOCK})`);fs.unlinkSync(LOCK)}const child=await import('node:child_process');const log=fs.openSync(path.join(RUNTIME,'session-node.log'),'a');try{child.spawn(process.execPath,[fileURLToPath(new URL('../../node-daemon.mjs',import.meta.url)),'daemon'],{detached:true,stdio:['ignore',log,log],env:process.env}).unref();}finally{fs.closeSync(log);}for(let i=0;i<100;i++){await delay(100);try{const p=await request({op:'ping'},false);if(p.ok)return p}catch{}}throw Error(`WebHelm Node daemon did not start; see ${path.join(RUNTIME,'session-node.log')}`)}finally{unlock()}}

@@ -16,6 +16,11 @@ Usage:
 
 Commands:
   webhelm setup                            Set up managed Chrome and local Actions
+  webhelm profile list                     List Chrome Profiles (default is current)
+  webhelm profile create NAME              Create an isolated Profile
+  webhelm profile start NAME               Optional: start a Profile before use
+  webhelm profile status NAME              Inspect Profile without starting it
+  webhelm profile stop NAME                Stop idle named Runtime; keep Chrome open
   webhelm engine status                    Show persistent engine selection (offline)
   webhelm engine stage RELEASE SHA256      Verify and stage a local Rust candidate
   webhelm engine switch node --confirm     Explicitly switch to Node
@@ -56,6 +61,7 @@ Commands:
   webhelm credits refresh                 Import verified payment receipts
   webhelm help [command [subcommand]]     Show command help
 Options:
+  --profile NAME                   Route a command to a named Profile (default: current Chrome)
   -h, --help                       Show help without running the command
   -V, --version                    Print the installed Runtime version
 
@@ -95,6 +101,22 @@ Switch requires the same Runtime version, a healthy incumbent, no active
 Sessions or pending Queue work, and explicit --confirm. Failed clean launch
 rolls back; uncertain ownership blocks takeover. Chrome is not restarted.
 The npm updater defers when Rust is selected; no remote Rust upgrade yet.
+`,
+  profile: `webhelm profile — manage isolated Chrome user-data directories
+
+Usage:
+  webhelm profile list
+  webhelm profile create NAME
+  webhelm profile start NAME
+  webhelm profile status NAME
+  webhelm profile stop NAME
+  webhelm --profile NAME session start --url URL
+  webhelm platform run PLATFORM ACTION --profile NAME --auto-session
+
+Default is the existing managed Chrome, unchanged. Named Profiles use independent
+Chrome, Sessions, Queues and Extension storage. Actions, settings, credits and
+statistics are shared. Stop named Runtimes before shared maintenance; Chrome and
+its login state remain open. Named Profiles start automatically on their first browser command. Ports are allocated and saved automatically.
 `,
   setup: `webhelm setup — prepare local Actions and managed Chrome
 

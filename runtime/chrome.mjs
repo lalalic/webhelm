@@ -3,12 +3,14 @@ import path from 'node:path';
 import net from 'node:net';
 import { spawn, execFileSync } from 'node:child_process';
 
-import { CONFIG_ROOT, PROFILE_DIR, OLD_PROFILE_DIR, assertProfileConsistency } from './config-paths.mjs';
+import { CONFIG_ROOT, SHARED_CONFIG_ROOT, PROFILE_DIR, PROFILE_NAME, OLD_PROFILE_DIR, assertProfileConsistency } from './config-paths.mjs';
+import {DEFAULT_PROFILE,reservedProfilePorts} from './profile-selection.mjs';
 import { stageExtension,EXTENSION_HOME } from './extension-manager.mjs';
 const ROOT = CONFIG_ROOT;
 const PROFILE = PROFILE_DIR;
 const STATE = path.join(ROOT, 'managed-chrome.json');
-const LOCK = path.join(ROOT, 'managed-chrome-node.lock');
+// All profile launches share port allocation; profile ownership receipts remain separate.
+const LOCK = path.join(SHARED_CONFIG_ROOT, 'managed-chrome-node.lock');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function endpointLive(port) {
@@ -27,15 +29,15 @@ function matchesManagedChromeProcess(pid,port) {
   if(process.platform==='win32')return alive(pid); // Windows command-line discovery needs a separate provider.
   try {
     const command=execFileSync('ps',['-p',String(pid),'-o','command='],{encoding:'utf8',timeout:2500});
-    return command.includes(`--user-data-dir=${PROFILE}`) &&
-      command.includes(`--remote-debugging-port=${port}`) &&
+    return command.includes(`--user-data-dir=${PROFILE} `) &&
+      command.includes(`--remote-debugging-port=${port} `) &&
       !command.includes('--type=');
   } catch{return false;}
 }
 async function fromState() {
   let state;
   try { state=JSON.parse(fs.readFileSync(STATE, 'utf8')); } catch { return null; }
-  if (state?.pid && Number.isInteger(state.port) && matchesManagedChromeProcess(state.pid,state.port) && await endpointLive(state.port)) return state;
+  if (state?.profile_dir===PROFILE && state?.pid && Number.isInteger(state.port) && matchesManagedChromeProcess(state.pid,state.port) && await endpointLive(state.port)) return state;
   return null;
 }
 async function discover() {
@@ -78,14 +80,23 @@ function portFree(port) {
   });
 }
 async function choosePort() {
+  const reserved=reservedProfilePorts(PROFILE_NAME);
+  if(PROFILE_NAME!==DEFAULT_PROFILE&&fs.existsSync(STATE)){
+    const previous=JSON.parse(fs.readFileSync(STATE,'utf8'));
+    const port=previous.port;
+    if(previous.profile_dir!==PROFILE||!Number.isInteger(port)||port<1024||port>65535)throw Error('Invalid saved Profile Chrome identity');
+    if(reserved.has(port)||!await portFree(port))throw Error('Saved Chrome port is occupied for Profile '+PROFILE_NAME+'; refusing to use another browser');
+    return port;
+  }
   const initial=Number(process.env.BROWSER_WORKSPACE_CDP_PORT||9222);
-  for(let port=initial;port<initial+20;port++) if(await portFree(port))return port;
+  for(let port=initial;port<Math.min(initial+100,65536);port++) if(!reserved.has(port)&&await portFree(port))return port;
   throw Error('No free managed Chrome CDP port');
 }
 async function lockOwnership(fn) {
   fs.mkdirSync(ROOT,{recursive:true,mode:0o700});
+  fs.mkdirSync(SHARED_CONFIG_ROOT,{recursive:true,mode:0o700});
   let fd;
-  for(let attempt=0;attempt<30;attempt++){
+  for(let attempt=0;attempt<120;attempt++){
     try {fd=fs.openSync(LOCK,'wx',0o600);break;}
     catch (error) {
       if(error.code!=='EEXIST')throw error;
@@ -159,7 +170,7 @@ export async function ensureManagedChrome({requireExisting=false}={}){
       child.unref();
     }finally{fs.closeSync(log);}
     for(let tries=0;tries<100;tries++){
-      if(await endpointLive(port)){
+      if(await endpointLive(port)&&matchesManagedChromeProcess(child.pid,port)){
         const state={chrome_path:chrome,pid:child.pid,port,profile_dir:PROFILE};
         const temp=`${STATE}.${process.pid}.tmp`;
         fs.writeFileSync(temp,JSON.stringify(state,null,2));fs.renameSync(temp,STATE);

@@ -2,7 +2,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {randomUUID} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import {CONFIG_ROOT} from './config-paths.mjs';
+import {SHARED_CONFIG_ROOT} from './config-paths.mjs';
 
 export const STATS_INTERVAL_MS=15*60*1000;
 const BASE='https://webhelm-commerce-v2-staging.lalalic-48f.workers.dev/api/v3/apps/webhelm/stats';
@@ -14,7 +14,7 @@ const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}
 function localDay(ms){const d=new Date(ms);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
 const COUNTABLE="lower(substr(action,instr(action,'.')+1)) <> 'heartbeat'";
 export class InstallationStats {
- constructor(file=path.join(CONFIG_ROOT,'installation-stats.sqlite3'),{fetcher=fetch,now=Date.now,disabled=false}={}){
+ constructor(file=path.join(SHARED_CONFIG_ROOT,'installation-stats.sqlite3'),{fetcher=fetch,now=Date.now,disabled=false}={}){
   this.fetcher=fetcher;this.now=now;this.disabled=disabled;this.running=false;this.controller=null;
   fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
   if(fs.existsSync(file)&&!fs.lstatSync(file).isFile())throw Error('Invalid installation stats database');

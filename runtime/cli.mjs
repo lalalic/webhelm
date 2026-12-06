@@ -18,6 +18,9 @@ import { cliHelp } from './cli-help.mjs';
 import { installRegistryPack, rollbackRegistryPack, installAllOfficialActions, defaultRoot } from './registry-packs.mjs';
 import { installPublicPack } from './public-packs.mjs';
 import {linkOfficialCheckout,unlinkOfficialCheckout} from './official-dev-link.mjs';
+import {PROFILE_NAME,PROFILE_DIR} from './config-paths.mjs';
+import {DEFAULT_PROFILE,createProfile,listProfiles,withSharedMaintenance} from './profile-selection.mjs';
+import {setTimeout as sleep} from 'node:timers/promises';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const CLI_WORKSPACE = 'WebHelm';
@@ -94,7 +97,7 @@ async function main(args = process.argv.slice(2)) {
   const borrowed=process.env.WEBHELM_HEALAGENT_SESSION_ID;
   if(borrowed&&(group!=='session'||!['exec','snapshot','tools'].includes(command)||args[2]!==borrowed))throw Error('HealAgent may only exec, snapshot or discover tools on the borrowed Session');
   if (!group || ['--help', '-h', 'help'].includes(group) || has(args, '--help') || has(args, '-h') ||
-      ((group === 'session' || group === 'platform' || group === 'pack' || group === 'design' || group === 'demo' || group === 'chatgpt' || group === 'engine') && (!command || command === 'help'))) {
+      ((group === 'profile' || group === 'session' || group === 'platform' || group === 'pack' || group === 'design' || group === 'demo' || group === 'chatgpt' || group === 'engine') && (!command || command === 'help'))) {
     const topics = group === 'help'
       ? args.slice(1).filter(item => !['--help', '-h'].includes(item))
       : ['--help', '-h'].includes(group) ? [] : args.filter(item => !['--help', '-h', 'help'].includes(item));
@@ -108,6 +111,33 @@ async function main(args = process.argv.slice(2)) {
   }
   rejectWorkspaceOverride(args);
   if (group === '--version' || group === '-V') return console.log(JSON.parse(fs.readFileSync(path.join(ROOT,'..','package.json'),'utf8')).version);
+  if(group==='profile'){
+    if(command==='list'&&args.length===2)return emit({default:DEFAULT_PROFILE,selected:PROFILE_NAME,profiles:listProfiles()});
+    if(command==='create'&&args.length===3&&PROFILE_NAME===DEFAULT_PROFILE)return emit({status:'created',...createProfile(args[2])});
+    if(command==='status'&&args.length===2){
+      let live;try{live=await request({op:'ping'},false)}catch{}
+      return emit({profile:PROFILE_NAME,profile_dir:PROFILE_DIR,running:!!live?.ok,...(live?.ok?{version:live.version,daemon_pid:live.pid,managed_chrome:live.managed_chrome}: {})});
+    }
+    if(command==='start'&&args.length===2){
+      await ensureActions();await ensureDaemon();const health=await request({op:'guard-check'},false);
+      const p=await request({op:'ping'},false);
+      return emit({profile:PROFILE_NAME,status:'ready',managed_chrome:p.managed_chrome,daemon_pid:p.pid,chrome_guard:health.chrome_guard});
+    }
+    if(command==='stop'&&args.length===2&&PROFILE_NAME!==DEFAULT_PROFILE){
+      let live;try{live=await request({op:'ping'},false)}catch{}
+      if(!live?.ok){if(listProfiles().find(p=>p.name===PROFILE_NAME)?.daemon_lock_live)throw Error('Profile daemon ownership is unresolved');return emit({profile:PROFILE_NAME,status:'not_running'});}
+      const stopped=await request({op:'profile-stop'},false);
+      if(!stopped.stopping)throw Error(stopped.reason||'Profile stop deferred');
+      for(let i=0;i<120;i++){
+        if(!listProfiles().find(p=>p.name===PROFILE_NAME)?.daemon_lock_live)return emit({profile:PROFILE_NAME,status:'stopped',chrome_preserved:true});
+        await sleep(100);
+      }
+      throw Error('Profile Runtime shutdown unconfirmed; inspect profile status');
+    }
+    throw Error('profile list | create NAME | start NAME | status NAME | stop NAME (named only)');
+  }
+  if(PROFILE_NAME!==DEFAULT_PROFILE&&['setup','upgrade','engine','pack'].includes(group))
+    throw Error('Shared setup, Runtime upgrades and Action Pack maintenance must use the default Profile');
   if(group==='engine'){
     if(command==='status'&&args.length===2)return emit(selection());
     if(command==='stage'&&args.length===4){
@@ -120,7 +150,7 @@ async function main(args = process.argv.slice(2)) {
         throw Error('engine switch node --confirm | engine switch rust RELEASE SHA256 --confirm');
       const next=engine==='rust'?await candidate(args[3],args[4]):{schema:1,engine:'node'};
       const nodeRoot=stageRuntimeForLoginGuard().path;
-      const result=await switchEngine(next,{request,nodeEntry:path.join(nodeRoot,'runtime/node-daemon.mjs')});
+      const result=await withSharedMaintenance(()=>switchEngine(next,{request,nodeEntry:path.join(nodeRoot,'runtime/node-daemon.mjs')}));
       if(result.changed&&next.engine==='node'){
         const device=deviceNode(),cliPath=path.join(currentRuntimePath(),'bin/webhelm.mjs');
         result.login_guard=installLoginGuard({cliPath,nodePath:device});
@@ -144,18 +174,18 @@ async function main(args = process.argv.slice(2)) {
     throw Error('credits status | topup CENTS | refresh | import RECEIPT.json');
   }
   if (group === 'pack') {
-    if(command==='link'&&args.length===3)return emit(linkOfficialCheckout(defaultRoot(),args[2]));
-    if(command==='unlink'&&args.length===2)return emit(unlinkOfficialCheckout(defaultRoot()));
+    if(command==='link'&&args.length===3)return emit(await withSharedMaintenance(()=>linkOfficialCheckout(defaultRoot(),args[2])));
+    if(command==='unlink'&&args.length===2)return emit(await withSharedMaintenance(()=>unlinkOfficialCheckout(defaultRoot())));
     if(has(args,'--all')){
       if(command!=='install'||args.length!==3||args[2]!=='--all')
         throw Error('--all is supported only by webhelm pack install --all');
-      return emit(await installAllOfficialActions());
+      return emit(await withSharedMaintenance(()=>installAllOfficialActions()));
     }
     const slug=args[2],version=args[3];
     if(!slug||!version)throw Error('pack install/rollback requires SLUG VERSION');
-    if(command==='install-public')return emit(await installPublicPack(slug,version));
-    if(command==='rollback')return emit(await rollbackRegistryPack(slug,version));
-    if(command==='install')return emit(await installRegistryPack(slug,version));
+    if(command==='install-public')return emit(await withSharedMaintenance(()=>installPublicPack(slug,version)));
+    if(command==='rollback')return emit(await withSharedMaintenance(()=>rollbackRegistryPack(slug,version)));
+    if(command==='install')return emit(await withSharedMaintenance(()=>installRegistryPack(slug,version)));
     throw Error('unsupported pack command');
   }
   if (group === 'setup') {
@@ -188,12 +218,12 @@ async function main(args = process.argv.slice(2)) {
   if (group === 'upgrade') {
     const options=args.slice(1),force=has(options,'--force');
     const remaining=options.filter(x=>x!=='--force');
-    if(remaining.length===0)return emit(await upgradeRuntime({force}));
+    if(remaining.length===0)return emit(await withSharedMaintenance(()=>upgradeRuntime({force})));
     if(remaining.length===2&&remaining[0]==='--from'){
       const source=path.resolve(remaining[1]);
       const pkg=JSON.parse(fs.readFileSync(path.join(source,'package.json'),'utf8'));
       if(pkg.webhelmEngine!=='node'||!fs.existsSync(path.join(source,'runtime/node-daemon.mjs')))throw Error('Expected a reviewed Node.js Runtime checkout');
-      return emit(await upgradeRuntime({force,source,latest:async()=>pkg.version,localCandidate:true}));
+      return emit(await withSharedMaintenance(()=>upgradeRuntime({force,source,latest:async()=>pkg.version,localCandidate:true})));
     }
     throw Error('upgrade [--force] [--from NODE_CHECKOUT]');
   }
@@ -221,7 +251,7 @@ async function main(args = process.argv.slice(2)) {
     let installed_version=null;
     try{installed_version=JSON.parse(fs.readFileSync(path.join(link,'package.json'),'utf8')).version;}catch{}
     const auto_update_installed=fs.existsSync(path.join(os.homedir(),'Library/LaunchAgents/com.lalalic.webhelm.runtime-update.plist'));
-    return emit({version:daemon.version, implementation:daemon.implementation||'node', release_root:daemon.release_root||null, supervisor_pid:daemon.supervisor_pid||null, installed_version, auto_update_installed,
+    return emit({profile:PROFILE_NAME,version:daemon.version, implementation:daemon.implementation||'node', release_root:daemon.release_root||null, supervisor_pid:daemon.supervisor_pid||null, installed_version, auto_update_installed,
       source_mode:process.env.WEBHELM_SOURCE_MODE==='1',platform_dir:PLATFORMS, root:ROOT,
       cli:fileURLToPath(import.meta.url),
       admin_helper:process.env.WEBHELM_ADMIN_HELPER || (fs.existsSync(path.join(os.homedir(),'.agents/skills/webhelm/scripts/admin.mjs')) ? path.join(os.homedir(),'.agents/skills/webhelm/scripts/admin.mjs') : path.join(ROOT,'admin.mjs')),
@@ -271,12 +301,13 @@ async function main(args = process.argv.slice(2)) {
   if (group === 'session') {
     if (command === 'start') {
       const destination=sessionDestination(args);
-      return emit(await request({op:destination.file?'start-local-file':'start',workspace:CLI_WORKSPACE,...destination}));
+      const result=await request({op:destination.file?'start-local-file':'start',workspace:CLI_WORKSPACE,...destination});
+      return emit(PROFILE_NAME===DEFAULT_PROFILE?result:{...result,profile:PROFILE_NAME});
     }
     if (command === 'list') {
       const result=await request({op:'list'});
       const sessions=onlyCliWorkspace(result.sessions);
-      return emit({session_count:sessions.length,sessions});
+      return emit({session_count:sessions.length,sessions,...(PROFILE_NAME===DEFAULT_PROFILE?{}:{profile:PROFILE_NAME})});
     }
     if (command === 'ask-user' || command === 'resume-user') {
       const id=args[2],options=args.slice(3);
@@ -367,8 +398,8 @@ async function main(args = process.argv.slice(2)) {
   }
   if (group === 'platform') {
     rejectWorkspaceOverride(args);
-    if (command === 'sync') return emit(await syncActions());
-    if (command === 'publish') return emit(await publishActions(arg(args, '--message')));
+    if (command === 'sync') return emit(await withSharedMaintenance(()=>syncActions()));
+    if (command === 'publish') return emit(await withSharedMaintenance(()=>publishActions(arg(args, '--message'))));
     await ensureActions();
     if (command === 'list') return emit(listPlatforms());
     if (command === 'profile') return emit(platformProfile(args[2],args[3]));

@@ -1,4 +1,4 @@
-import {CONFIG_ROOT} from '../../config-paths.mjs';
+import {SHARED_CONFIG_ROOT} from '../../config-paths.mjs';
 import {resolveHealagent} from '../../webhelm-settings.mjs';
 import {prepareHeal,recoverAction} from './healagent.mjs';
 import {normalizeActionReceipt} from '../../action-sdk/action-receipt.mjs';
@@ -38,7 +38,7 @@ async function runPlatform(req,automatic=false,onResult=null,keepAlive=false) {
         metadata=contractFor(resolved.manifest,resolved.name);
         if(metadata.output!==undefined)validateOutputSchema(metadata.output);
         credits=resolved.credits;heartbeat=keepAlive||resolved.name.toLowerCase()==='heartbeat';
-        providerArgv=heartbeat?null:resolveHealagent(CONFIG_ROOT,req.healagent);
+        providerArgv=heartbeat?null:resolveHealagent(SHARED_CONFIG_ROOT,req.healagent);
         if(heartbeat&&credits!==0)throw Error('Heartbeat Actions must be free');
         if(!heartbeat)reservation=localCredits().reserve(platform,resolved.name,credits);
         helpers=await makeExtendedHelpers(session);

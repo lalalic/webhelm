@@ -73,6 +73,18 @@ webhelm status
 
 Setup 自动安装 Runtime，无需手动克隆仓库。首次安装后，在 WebHelm Chrome Profile 中登录需要使用的网站。已有 Rust 安装时，必须通过经过验证的流程切换引擎。
 
+### 多个 Chrome Profile
+
+当前 Chrome 始终是默认 Profile。需要隔离其他账号时：
+
+```sh
+webhelm profile create work
+webhelm profile list
+webhelm session start --profile work
+```
+
+首次使用自动启动，端口自动管理，各自保留登录状态，共享 Actions 和钱包。后续操作同一 Session 时继续指定 `--profile work`。共享资源维护目前需要先用 `webhelm profile stop work` 停止空闲的非默认 Runtime，Chrome 窗口保持打开。
+
 ## 信任与使用边界
 
 自愈依赖受支持的 Actions、已配置的 Provider 以及可靠的结果验证。登录和授权要求仍然适用；Keep Alive 无法保证网站始终处于登录状态。修复建议必须经过审核才能应用或发布。并发能力受可用容量及网站限制影响。Design Mode 需要兼容的 Chrome Split View 和正在使用的 ChatGPT 对话。

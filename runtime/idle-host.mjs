@@ -2,7 +2,8 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {CONFIG_ROOT} from './config-paths.mjs';
+import {CONFIG_ROOT,PROFILE_NAME} from './config-paths.mjs';
+import {reservedProfilePorts} from './profile-selection.mjs';
 import {selectIdlePort,rememberIdlePort,idleOrigin,IDLE_STATUS_EXPRESSION,configureIdleExpression} from './idle-config.mjs';
 import {connect} from './extension-direct-update.mjs';
 const routes=new Set(['helm.html','workspace.html','workspace-page.mjs','i18n.mjs','idle-commerce.mjs','idle-bridge.mjs','commerce-config.mjs','ad-creative.mjs','ad-placeholder.svg','ad-placeholder-zh.svg','_locales/en/messages.json','_locales/zh_CN/messages.json']);
@@ -23,14 +24,36 @@ export async function startIdleHost(root=fileURLToPath(new URL('./extension/',im
   return server;
 }
 
+// Fresh MV3 workers may still be starting when Chrome reports the extension
+// installed. Retry only read-only readiness failures before binding the port.
+async function idleStatus(c){
+  let last;
+  for(let attempt=0;attempt<3;attempt++){
+    try{return await c.evaluate(IDLE_STATUS_EXPRESSION)}
+    catch(error){last=error;if(!/CDP timeout: Runtime.evaluate|Extension worker unavailable/.test(error.message))throw error}
+    await new Promise(r=>setTimeout(r,250));
+  }
+  throw last;
+}
 export async function configureIdleHost(endpoint,{config=CONFIG_ROOT,existing=null,open=connect,listen=startIdleHost}={}){
   const c=await open(endpoint);
   let server=existing;
   try{
-    const state=await c.evaluate(IDLE_STATUS_EXPRESSION);
+    const state=await idleStatus(c);
     const port=selectIdlePort(config,state);
     if(server&&server.address().port!==port)throw Error('Running Idle host differs from configuration');
-    if(!server)server=await listen(undefined,{port});
+    if(!server){
+      // An OS-assigned port must not reuse another stopped Profile's persisted
+      // origin. The remembered origin is never silently changed.
+      const reserved=reservedProfilePorts(PROFILE_NAME);
+      if(port&&reserved.has(port))throw Error('Saved Idle port belongs to another Profile');
+      for(let i=0;i<20;i++){
+        server=await listen(undefined,{port});
+        if(!reserved.has(server.address().port))break;
+        await new Promise(r=>server.close(r));server=null;
+      }
+      if(!server)throw Error('Unable to allocate an independent Idle port');
+    }
     const actual=server.address().port;
     rememberIdlePort(config,actual);
     if(state.dynamic&&state.origin===null){

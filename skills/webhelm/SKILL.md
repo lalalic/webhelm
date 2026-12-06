@@ -22,6 +22,8 @@ webhelm platform list
 
 Setup installs the Node.js Runtime independently on first use and starts or reuses managed Chrome. When no sponsor is available, the Idle page promotes everyday browsing in the same Chrome profile. No first-install welcome tab opens. Device Node with SQLite/VM support, Chrome, Git and npm are prerequisites. Never replace an existing Rust installation implicitly.
 
+The default Profile always uses the existing managed Chrome; never switch it implicitly. To use another account, create a named Profile with `webhelm profile create work`. It starts automatically on first use. Pass `--profile work` to every Session, Action or Design command for that Profile. Never guess another Profile for an existing Session. Cookies and tabs are isolated. See `webhelm profile --help`.
+
 Skip setup when already configured. Read [Upgrade contracts](references/runtime-upgrades.md) for maintenance. Never use force unless explicitly requested. If managed Chrome needs recovery, run `webhelm ensure` and inspect its result; do not start a second unmanaged Chrome.
 
 ## Sessions: always start and stop as a pair

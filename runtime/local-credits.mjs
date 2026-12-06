@@ -2,8 +2,8 @@ import {DatabaseSync} from 'node:sqlite';
 import {createPublicKey,verify,randomUUID} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import {CONFIG_ROOT} from './config-paths.mjs';
-export const CREDIT_DB=path.join(CONFIG_ROOT,'credits.sqlite3');
+import {SHARED_CONFIG_ROOT} from './config-paths.mjs';
+export const CREDIT_DB=path.join(SHARED_CONFIG_ROOT,'credits.sqlite3');
 const ID=/^[a-f0-9-]{36}$/;
 export const COMMERCE_BASE='https://webhelm-commerce-v2-staging.lalalic-48f.workers.dev';
 export const RECEIPT_PUBLIC_KEY='482IXrszLTcmgiBkLyt6bB4x68scL3dYZ7P1tFyQ4k4=';
@@ -18,9 +18,9 @@ export function actionSucceeded(value,predicate,credits){
 export class LocalCredits {
  constructor(file=CREDIT_DB,{publicKey=RECEIPT_PUBLIC_KEY}={}){
   this.publicKey=publicKey;
-  // The daemon is the sole wallet writer. In-memory holds protect concurrent
-  // Actions without a debit or persistent unfinished charge on a crash.
-  this.holds=new Map();
+  // All profile workers use the same wallet. Reservation rows are not usage
+  // or a debit; they coordinate independent processes transactionally.
+  this.owner=randomUUID();
   fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
   if(fs.existsSync(file)&&!fs.lstatSync(file).isFile())throw Error('Invalid credits database');
   this.db=new DatabaseSync(file);fs.chmodSync(file,0o600);
@@ -30,6 +30,7 @@ export class LocalCredits {
    CREATE TABLE IF NOT EXISTS wallet(id TEXT PRIMARY KEY,balance INTEGER NOT NULL CHECK(balance>=0));
    CREATE TABLE IF NOT EXISTS receipts(id TEXT PRIMARY KEY,credits INTEGER NOT NULL,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
    CREATE TABLE IF NOT EXISTS usage(id TEXT PRIMARY KEY,platform TEXT NOT NULL,action TEXT NOT NULL,credits INTEGER NOT NULL,state TEXT NOT NULL CHECK(state IN ('reserved','completed','released')),created_at TEXT DEFAULT CURRENT_TIMESTAMP,finished_at TEXT);
+   CREATE TABLE IF NOT EXISTS credit_holds(id TEXT PRIMARY KEY,owner TEXT NOT NULL,pid INTEGER NOT NULL,platform TEXT NOT NULL,action TEXT NOT NULL,credits INTEGER NOT NULL,created_at TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS pending_topups(id TEXT PRIMARY KEY,cents INTEGER NOT NULL,state TEXT NOT NULL DEFAULT 'pending');
   `);
   this.transaction(()=>{if(!this.db.prepare('SELECT id FROM wallet').get())this.db.prepare('INSERT INTO wallet VALUES(?,0)').run(randomUUID())});
@@ -40,16 +41,23 @@ export class LocalCredits {
   return {...w,usage,history:this.db.prepare('SELECT id,platform,action,credits,state,created_at,finished_at FROM usage ORDER BY created_at DESC,rowid DESC LIMIT 100').all(),pending:this.db.prepare("SELECT id,cents FROM pending_topups WHERE state='pending' ORDER BY rowid DESC").all()}}
  reserve(platform,action,credits,id=randomUUID()){
   if(!Number.isSafeInteger(credits)||credits<0||credits>100000||!ID.test(id))throw Error('Invalid credits reservation');
-  if(this.holds.has(id)||this.db.prepare('SELECT id FROM usage WHERE id=?').get(id))throw Error('Action reservation already exists');
-  const balance=this.db.prepare('SELECT balance FROM wallet').get().balance;
-  const held=[...this.holds.values()].reduce((sum,row)=>sum+row.credits,0);
-  if(balance-held<credits)throw Error('Insufficient local credits');
-  this.holds.set(id,{platform,action,credits,createdAt:new Date().toISOString().slice(0,19).replace("T"," ")});
-  return id;
+  return this.transaction(()=>{
+   // A dead worker cannot settle an action. Release only definitely dead
+   // owners; an uncertain or reused PID conservatively retains its hold.
+   for(const {pid} of this.db.prepare('SELECT DISTINCT pid FROM credit_holds').all()){
+    try{process.kill(pid,0)}catch(e){if(e.code==='ESRCH')this.db.prepare('DELETE FROM credit_holds WHERE pid=?').run(pid)}
+   }
+   if(this.db.prepare('SELECT id FROM credit_holds WHERE id=? UNION ALL SELECT id FROM usage WHERE id=?').get(id,id))throw Error('Action reservation already exists');
+   const balance=this.db.prepare('SELECT balance FROM wallet').get().balance;
+   const held=this.db.prepare('SELECT COALESCE(SUM(credits),0) AS n FROM credit_holds').get().n;
+   if(balance-held<credits)throw Error('Insufficient local credits');
+   this.db.prepare('INSERT INTO credit_holds VALUES(?,?,?,?,?,?,?)').run(id,this.owner,process.pid,platform,action,credits,new Date().toISOString().slice(0,19).replace('T',' '));
+   return id;
+  });
  }
  settle(id,success){
   if(!id)return null;
-  const hold=this.holds.get(id),next=success?'completed':'released';
+  const next=success?'completed':'released';
   const result=this.transaction(()=>{
    const row=this.db.prepare('SELECT credits,state FROM usage WHERE id=?').get(id);
    if(row){
@@ -58,12 +66,13 @@ export class LocalCredits {
     if(row.state!==next)throw Error('Local settlement conflict');
     return {charged:success?row.credits:0,balance:this.db.prepare('SELECT balance FROM wallet').get().balance};
    }
+   const hold=this.db.prepare('SELECT * FROM credit_holds WHERE id=? AND owner=?').get(id,this.owner);
    if(!hold)throw Error('Unknown local reservation');
    if(success&&!this.db.prepare('UPDATE wallet SET balance=balance-? WHERE balance>=? RETURNING balance').get(hold.credits,hold.credits))throw Error('Insufficient local credits at settlement');
-   this.db.prepare("INSERT INTO usage(id,platform,action,credits,state,created_at,finished_at) VALUES(?,?,?,?,?,?,CURRENT_TIMESTAMP)").run(id,hold.platform,hold.action,hold.credits,next,hold.createdAt);
+   this.db.prepare("INSERT INTO usage(id,platform,action,credits,state,created_at,finished_at) VALUES(?,?,?,?,?,?,CURRENT_TIMESTAMP)").run(id,hold.platform,hold.action,hold.credits,next,hold.created_at);
+   this.db.prepare('DELETE FROM credit_holds WHERE id=? AND owner=?').run(id,this.owner);
    return {charged:success?hold.credits:0,balance:this.db.prepare('SELECT balance FROM wallet').get().balance};
   });
-  this.holds.delete(id);
   return result;
  }
  importReceipt(receipt){
@@ -101,7 +110,7 @@ export class LocalCredits {
   }
   return this.status();
  }
- close(){this.db.close()}
+ close(){this.db.prepare('DELETE FROM credit_holds WHERE owner=?').run(this.owner);this.db.close()}
 }
 async function commerce(route,body){
  const r=await fetch(COMMERCE_BASE+'/api/v2/'+route,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(15000)});

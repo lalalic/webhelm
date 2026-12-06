@@ -75,6 +75,18 @@ webhelm status
 
 Setup installs the Runtime automatically; no manual repository checkout is needed. Sign in to your websites in the WebHelm Chrome profile. Existing Rust installations require a verified engine switch.
 
+### Multiple Chrome profiles
+
+Your existing Chrome remains the default. To isolate another account, create a named profile and select it:
+
+```sh
+webhelm profile create work
+webhelm profile list
+webhelm session start --profile work
+```
+
+Named profiles start automatically, retain their own sign-ins and ports, and share the installed Actions and wallet. Reuse `--profile work` for subsequent commands on that Session. Shared maintenance currently requires idle named Runtimes to be stopped with `webhelm profile stop work`; their Chrome windows remain open.
+
 ## Trust and boundaries
 
 Recovery depends on supported Actions, a configured provider and safe verification. Login and consent requirements still apply; Keep Alive cannot guarantee continued sign-in. Fix proposals require review before application or publication. Concurrency depends on available capacity and site limits. Design Mode requires compatible Chrome Split View and an active ChatGPT conversation.

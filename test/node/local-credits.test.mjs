@@ -82,3 +82,20 @@ test('unsettled in-memory holds vanish on restart without changing balance or le
  const full=store.reserve('fixture','confirmed',10);assert.equal(store.settle(full,true).balance,0);
  store.close();
 });
+
+test('shared wallet prevents oversubscription by independent Profile workers',t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'wh-credit-shared-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const file=path.join(root,'credits.sqlite3');
+ const a=new LocalCredits(file),b=new LocalCredits(file);
+ try{
+  a.db.prepare('UPDATE wallet SET balance=10').run();
+  assert.equal(a.status().id,b.status().id);
+  const first=a.reserve('fixture','one',7);
+  assert.throws(()=>b.reserve('fixture','two',4),/Insufficient/);
+  assert.throws(()=>b.settle(first,true),/Unknown local reservation/);
+  const second=b.reserve('fixture','three',3);
+  assert.equal(b.settle(second,true).balance,7);
+  assert.equal(a.settle(first,true).balance,0);
+  assert.equal(b.status().balance,0);
+ }finally{a.close();b.close()}
+});

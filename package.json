@@ -1,6 +1,6 @@
 {
   "name": "webhelm-nodejs",
-  "version": "3.0.20",
+  "version": "3.0.21",
   "description": "Agent browser automation in a visible managed Chrome with persistent JavaScript sessions",
   "type": "module",
   "bin": {
@@ -22,7 +22,8 @@
     "test:package": "npm pack --dry-run --json",
     "test:e2e:extension": "node test/e2e/extension-control.e2e.mjs",
     "test:e2e:chatgpt-mvps": "node scripts/chatgpt-three-mvps.mjs",
-    "test:e2e:node-handoff": "node test/e2e/node-handoff.e2e.mjs"
+    "test:e2e:node-handoff": "node test/e2e/node-handoff.e2e.mjs",
+    "test:e2e:multi-profile": "node test/e2e/multi-profile.e2e.mjs"
   },
   "license": "MIT",
   "repository": {

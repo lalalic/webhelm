@@ -1,4 +1,5 @@
-import {CONFIG_ROOT} from '../../config-paths.mjs';
+import {PROFILE_NAME,SHARED_CONFIG_ROOT} from '../../config-paths.mjs';
+import {DEFAULT_PROFILE,lockSharedMaintenance,assertSharedMaintenanceAllowed} from '../../profile-selection.mjs';
 import {readSettings,writeSettings,writeHealagent,setupView} from '../../webhelm-settings.mjs';
 import {endedDesignSessions} from '../../session-lifecycle.mjs';
 import {listActionCatalog,localPlatformCatalog,removeLocalPlatform} from '../../platforms.mjs';
@@ -40,8 +41,12 @@ async function pollExtensionControl() {
       extensionCall(null,'workspace.control.heartbeat',{sessions:visibleSessions(),queue:state.queueRegistry?.list().items||[]})
         .catch(error=>console.warn(`WebHelm control heartbeat: ${error.message}`));
     },3000);
-    let response;
+    let response,releaseShared;
     try {
+      if(['pack-install','pack-remove'].includes(action)){
+        if(PROFILE_NAME!==DEFAULT_PROFILE)throw Error('Manage shared Action Packs in the default Profile');
+        releaseShared=lockSharedMaintenance();assertSharedMaintenanceAllowed();
+      }
       if (action === 'stop-all') {
         response = await stopAllSessions();
       } else if (action === 'stop-workspace') {
@@ -95,11 +100,11 @@ async function pollExtensionControl() {
           response={ok:true,data};
         }finally{state.actionsActivating=false;if(!state.shuttingDown&&!state.upgradePending&&process.env.WEBHELM_QUEUE_PAUSED!=='1')state.queueRegistry?.setPaused(false)}
       } else if (action === 'setup-status') {
-        response={ok:true,data:setupView(readSettings(CONFIG_ROOT))};
+        response={ok:true,data:setupView(readSettings(SHARED_CONFIG_ROOT))};
       } else if (action === 'setup-improve-enable' || action === 'setup-improve-disable') {
-        response={ok:true,data:setupView(writeSettings(CONFIG_ROOT,action==='setup-improve-enable'))};
+        response={ok:true,data:setupView(writeSettings(SHARED_CONFIG_ROOT,action==='setup-improve-enable'))};
       } else if (action === 'setup-healagent') {
-        response={ok:true,data:setupView(writeHealagent(CONFIG_ROOT,pendingAction.healagent))};
+        response={ok:true,data:setupView(writeHealagent(SHARED_CONFIG_ROOT,pendingAction.healagent))};
       } else if (action === 'stats-status') {
         response={ok:true,data:{...installationStats().status(),localUsage:installationStats().localUsage()}};
       } else if (action === 'stats-ads-enable' || action === 'stats-ads-disable') {
@@ -119,6 +124,7 @@ async function pollExtensionControl() {
     } catch(error) {
       response = {ok:false,error:String(error?.message||error)};
     } finally {
+      releaseShared?.();
       clearInterval(controlHeartbeat);
     }
     await extensionCall(null,'workspace.control.complete',{id,response});

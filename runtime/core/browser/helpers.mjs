@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import {LOCAL_ROOT} from '../../config-paths.mjs';
+import {SHARED_LOCAL_ROOT} from '../../config-paths.mjs';
 import {validateExtensionCommand,loadUserHelpers} from '../../user-helpers.mjs';
 import {observeJsonResponse,responseOptions} from '../../network-response.mjs';
 import {createWebMCPNamespace,listWebMCPTools,webmcpListOptions,readWebMCPTool,webmcpReadOptions} from '../../webmcp.mjs';
@@ -205,7 +205,7 @@ function makeHelpers(s){
 
 async function makeExtendedHelpers(s){
   const h=makeHelpers(s);
-  const custom=await loadUserHelpers(path.join(LOCAL_ROOT,'helpers'),h,async(execute,args)=>{
+  const custom=await loadUserHelpers(path.join(SHARED_LOCAL_ROOT,'helpers'),h,async(execute,args)=>{
     if(s.poisoned||s.closing)throw Error('Session execution expired or closing');
     const target=s.targetId;
     let active=true;
