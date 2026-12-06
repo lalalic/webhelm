@@ -67,8 +67,8 @@ async function runAction(req,automatic=false,heartbeatSite=null){
     // Only trusted invocation policy or daemon environment supplies the
     // executable, never a published Action or its input/metadata.
     const healagent=heartbeatSite===null&&resolved.name.toLowerCase()!=='heartbeat'?resolveHealagent(settingsRoot,req.healagent):null;
-    management.record(resolved,platform);
     const credits=resolved.credits,heartbeat=heartbeatSite!==null||resolved.name.toLowerCase()==='heartbeat';
+    if(!heartbeat)try{management.record(resolved,platform)}catch{}
     if(heartbeat&&credits!==0)throw Error('Heartbeat Actions must be free');
     if(!heartbeat)reservation=wallet.reserve(platform,resolved.name,credits);
     const r=await core('action',{session_id:sid,platform,action,file:resolved.file,config,metadata,healagent,heal_socket:process.env.WEBHELM_SERVICE_SOCKET});

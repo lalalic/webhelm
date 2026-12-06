@@ -7,7 +7,7 @@ const $=id=>document.getElementById(id);
 let items=[],packs=[],selectedTag="",busy=false,billingEnabled=false,balanceLoaded=false,pendingTopups=false,lastReceiptCheck=0;
 let openedPlatform=null;
 const CACHE_KEY="advance.cache.v1";
-let setupLoaded=false,setupBusy=false,setupValue=false,setupAgent=null;
+let setupLoaded=false,setupBusy=false,setupAgent=null;
 let catalogLoaded=false,catalogFresh=false,cacheShown=false,operation="";
 async function readCache(){
  try{
@@ -249,8 +249,6 @@ async function refreshStats(){
  $("statistics-note").textContent=data.enabled&&data.adsEnabled?t("statistics_notice","Anonymous Action and ad statistics are uploaded every 15 minutes. Use webhelm stats disable to stop reporting."):t("statistics_notice_partial","Reporting follows existing preferences. Use webhelm stats enable or disable to manage both statistics.");
 }
 function renderSetup(){
- $("help-improve-actions").checked=setupValue;
- $("help-improve-actions").disabled=setupBusy||!setupLoaded;
  $("setup-refresh").disabled=setupBusy;
  $("global-healagent").disabled=setupBusy||!setupLoaded;
  $("save-healagent").disabled=setupBusy||!setupLoaded;
@@ -261,8 +259,9 @@ async function setupRequest(action,args={}){
  $("setup-status").textContent=t("loading","Loading…");
  try{
   const data=await request(action,args);
-  if(typeof data?.helpImproveActions!=="boolean")throw Error(t("settings_unavailable","Configuration unavailable. Refresh to verify."));
-  setupValue=data.helpImproveActions;setupAgent=data.healagent??null;setupLoaded=true;
+  if(!data||!Object.hasOwn(data,"healagent"))throw Error(t("settings_unavailable","Configuration unavailable. Refresh to verify."));
+  if(Array.isArray(data.healagentExample)&&data.healagentExample.length===2&&data.healagentExample.every(v=>typeof v==="string"))$("global-healagent").placeholder=JSON.stringify(data.healagentExample);
+  setupAgent=data.healagent??null;setupLoaded=true;
   if(action==="setup-status"||action==="setup-healagent")$("global-healagent").value=setupAgent?JSON.stringify(setupAgent):"";
   $("setup-status").textContent=action==="setup-status"?"":t("settings_saved","Settings saved.");
  }catch(e){
@@ -282,7 +281,6 @@ $("actions-tab").onclick=()=>selectTab("actions");
 $("usage-tab").onclick=()=>selectTab("usage");
 $("setup-tab").onclick=()=>selectTab("setup");
 $("setup-refresh").onclick=()=>setupRequest("setup-status");
-$("help-improve-actions").onchange=e=>setupRequest(e.target.checked?"setup-improve-enable":"setup-improve-disable");
 $("save-healagent").onclick=()=>{
  try{
   const raw=$("global-healagent").value.trim(),argv=raw?JSON.parse(raw):null;

@@ -7,7 +7,7 @@ const params=new URLSearchParams(location.search);
 if(params.get("role")==="idle"&&params.get("workspace")){
  const $=id=>document.getElementById(id),area=$("sponsor-area"),link=$("sponsor-link"),image=$("sponsor-image"),panel=$("reserve-panel");
  let generation=0,timer,objectUrl=null,pending=null,viewTimer=null;
- let statsCheckedAt=0,stats=null,statsPending=null,visibleEvents=new Set();
+ let statsCheckedAt=-Infinity,stats=null,statsPending=null,localStats=null,localStatsPending=null,visibleEvents=new Set();
  let draft=null,previewGeneration=0,previewing=false,submitting=false,pricing=null,priceGeneration=0;
  const visible=()=>document.visibilityState==="visible";
  function quote(){return campaignQuote($("days").valueAsNumber,$("persons").valueAsNumber,pricing||{},$("start-day").value)}
@@ -41,18 +41,34 @@ if(params.get("role")==="idle"&&params.get("workspace")){
  function showDraft(){
   clearImage();link.dataset.empty="false";link.dataset.preview="true";link.href="#preview";image.src=draft.url;image.alt=t("ad_preview","Advertisement preview");area.hidden=link.hidden=panel.hidden=false;
  }
- function renderStats(){const p=$("global-stats");p.hidden=!stats||!visible();if(stats){$("total-calls").textContent=stats.totalCalls.toLocaleString();$("total-users").textContent=stats.totalUsers.toLocaleString()}}
- async function refreshStats(request){
-  if(!statsPending&&Date.now()-statsCheckedAt>=900000){
+ function renderStats(){
+  $("global-stats").hidden=!visible();
+  for(const [id,value] of [["local-today",localStats?.todayCalls],["local-total",localStats?.totalCalls],["total-calls",stats?.totalCalls],["total-users",stats?.totalUsers]])
+   $(id).textContent=Number.isSafeInteger(value)&&value>=0?value.toLocaleString():"—";
+ }
+ async function refreshLocalStats(){
+  if(!visible()||localStatsPending)return;
+  localStatsPending=(async()=>{
+   try{
+    const r=await idleMessage("stats.local");
+    localStats=r?.ok?r.result:null;
+   }catch{localStats=null}
+   finally{localStatsPending=null;renderStats()}
+  })();
+  await localStatsPending;
+ }
+ async function refreshStats(){
+  renderStats();void refreshLocalStats();
+  if(!statsPending&&Date.now()-statsCheckedAt>=(stats?900000:15000)){
    statsCheckedAt=Date.now();
    statsPending=(async()=>{try{const d=await publicStats();if(!Number.isSafeInteger(d.totalCalls)||d.totalCalls<0||!Number.isSafeInteger(d.totalUsers)||d.totalUsers<0)throw Error("Invalid totals");stats=d}catch{}finally{statsPending=null}})();
   }
   if(statsPending)await statsPending;
-  if(request===generation)renderStats();
+  renderStats();
  }
  async function load(){
   stopRefresh();if(!visible()){area.hidden=panel.hidden=$("global-stats").hidden=true;return}
-  const request=generation;void refreshStats(request);
+  const request=generation;void refreshStats();
   if(draft){showDraft();void refreshPricing();return}
   if(previewing){area.hidden=link.hidden=false;return}
   panel.hidden=true;showPlaceholder();
@@ -139,6 +155,7 @@ if(params.get("role")==="idle"&&params.get("workspace")){
   }catch(e){$("slot-status").textContent=localizeError(e.message)}finally{submitting=false;updateBudget()}
  };
  document.addEventListener("visibilitychange",()=>{if(!visible())visibleEvents.clear();void load()});
- window.addEventListener("pagehide",()=>{stopRefresh();previewGeneration++;priceGeneration++;clearImage();if(draft)URL.revokeObjectURL(draft.url);draft=null});
+ const usageTimer=setInterval(()=>{if(visible())void refreshStats()},10000);
+ window.addEventListener("pagehide",()=>{clearInterval(usageTimer);stopRefresh();previewGeneration++;priceGeneration++;clearImage();if(draft)URL.revokeObjectURL(draft.url);draft=null});
  updateBudget();void load();
 }

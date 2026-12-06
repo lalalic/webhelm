@@ -1,5 +1,5 @@
 // Policy-only management. All browser ownership remains in Rust.
-import {readSettings,writeSettings,writeHealagent} from '../webhelm-settings.mjs';
+import {readSettings,writeHealagent,setupView} from '../webhelm-settings.mjs';
 import {syncActions} from '../actions-repo.mjs';
 import {createOfficialActionsUpdater} from '../official-auto-update.mjs';
 import {installationStats} from '../installation-stats.mjs';
@@ -64,7 +64,7 @@ export function createManagement({wallet,registry,core,managed,settingsRoot}){
   const result=stats.setAdsEnabled(enabled);
   if(!enabled){
    adViewAck=[];
-   if(managed)await core('ads-collect',{installationId:null,ack:[]}).catch(()=>{});
+   if(managed)await core('ads-collect',{installationId:null,ack:[],localUsage:stats.localUsage()}).catch(()=>{});
   }
   return result;
  }
@@ -80,13 +80,12 @@ export function createManagement({wallet,registry,core,managed,settingsRoot}){
    case 'management-control':{
     let data;
     switch(args.action){
-     case 'setup-status':data=readSettings(settingsRoot);break;
-     case 'setup-healagent':data=writeHealagent(settingsRoot,args.healagent);break;
-     case 'setup-improve-enable':case 'setup-improve-disable':data=writeSettings(settingsRoot,args.action==='setup-improve-enable');break;
+     case 'setup-status':data=setupView(readSettings(settingsRoot));break;
+     case 'setup-healagent':data=setupView(writeHealagent(settingsRoot,args.healagent));break;
      case 'actions-catalog':data=await catalog();break;
      case 'pack-install':case 'pack-remove':data=await packMutation(args.action,args);break;
      case 'stats-status':data=stats.status();break;
-     case 'stats-enable':case 'stats-disable':data=stats.setEnabled(args.action==='stats-enable');break;
+     case 'stats-enable':case 'stats-disable':data=stats.setEnabled(args.action==='stats-enable');if(managed)await core('ads-collect',{installationId:stats.adIdentity(),ack:adViewAck,localUsage:stats.localUsage()}).catch(()=>{});break;
      case 'stats-ads-enable':case 'stats-ads-disable':data=await settings(args.action==='stats-ads-enable',true);break;
      case 'credits-status':data=wallet.status();break;
      case 'credits-topup':data=await wallet.topup(args.cents);break;
@@ -97,7 +96,7 @@ export function createManagement({wallet,registry,core,managed,settingsRoot}){
    }
    case 'stats-tick':{
     if(!managed)return {status:'skipped'};
-    const views=await core('ads-collect',{installationId:stats.adIdentity(),ack:adViewAck}).catch(()=>[]);
+    const views=await core('ads-collect',{installationId:stats.adIdentity(),ack:adViewAck,localUsage:stats.localUsage()}).catch(()=>[]);
     adViewAck=stats.recordAdViews(Array.isArray(views)?views:[]);
     return stats.tick();
    }

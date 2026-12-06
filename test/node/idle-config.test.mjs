@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import {selectIdlePort,rememberIdlePort,readIdlePort,idleOrigin,LEGACY_IDLE_PORT} from '../../runtime/idle-config.mjs';
-import {writeSettings,writeHealagent,rawSettings} from '../../runtime/webhelm-settings.mjs';
+import {writeHealagent,rawSettings} from '../../runtime/webhelm-settings.mjs';
 
 function root(t){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'wh-config-'));
@@ -24,10 +24,10 @@ test('fresh profiles allocate different ports and retain them across restarts an
  try{
   const x=rememberIdlePort(a,first.address().port),y=rememberIdlePort(b,second.address().port);
   assert.notEqual(x,y);
-  writeHealagent(a,['/usr/bin/node','adapter.mjs']);writeSettings(a,true);
+  writeHealagent(a,['/usr/bin/node','adapter.mjs']);
   assert.equal(readIdlePort(a),x);
   assert.equal(selectIdlePort(a,{dynamic:true,origin:idleOrigin(x)}),x);
-  assert.equal(rawSettings(a).helpImproveActions,true);
+  assert.deepEqual(rawSettings(a).healagent,['/usr/bin/node','adapter.mjs']);
   assert.throws(()=>rememberIdlePort(a,y),/already configured/);
   assert.throws(()=>selectIdlePort(a,{dynamic:true,origin:idleOrigin(y)}),/disagrees/);
  }finally{await Promise.all([close(first),close(second)]);}
@@ -47,7 +47,7 @@ test('legacy profiles adopt existing origin without silent migration; malformed 
 test('concurrent configuration writer is fenced instead of losing a preference',t=>{
  const a=root(t);rememberIdlePort(a,20123);
  const lock=path.join(a,'settings.lock');fs.writeFileSync(lock,'other writer');
- assert.throws(()=>writeSettings(a,true),/EEXIST/);
+ assert.throws(()=>writeHealagent(a,null),/EEXIST/);
  assert.equal(fs.readFileSync(lock,'utf8'),'other writer');
  assert.equal(readIdlePort(a),20123);
 });

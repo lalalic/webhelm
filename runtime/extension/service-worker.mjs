@@ -18,12 +18,17 @@ manager.setOwnershipProvider(async () => {
 // The daemon owns the installation identity and consent. No independent
 // network statistics sender exists in the extension.
 const AD_EVENTS="ad.views.pending.v1";
-let adIdentity=null,adIdentityAt=0,adSerial=Promise.resolve();
+let adIdentity=null,adIdentityAt=0,adSerial=Promise.resolve(),localUsage=null,localUsageAt=0;
 const adUuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 function adTransaction(fn){const next=adSerial.catch(()=>{}).then(fn);adSerial=next;return next}
 async function adEvents(){const d=await chrome.storage.local.get(AD_EVENTS);return Array.isArray(d[AD_EVENTS])?d[AD_EVENTS].filter(e=>e.createdAt>Date.now()-172800000):[]}
 function configureAdStats(args){
  return adTransaction(async()=>{
+  if(Object.hasOwn(args,"localUsage")){
+   const v=args.localUsage;
+   localUsage=v&&Number.isSafeInteger(v.todayCalls)&&v.todayCalls>=0&&Number.isSafeInteger(v.totalCalls)&&v.totalCalls>=v.todayCalls?{todayCalls:v.todayCalls,totalCalls:v.totalCalls}:null;
+   localUsageAt=Date.now();
+  }
   adIdentity=typeof args.installationId==="string"&&adUuid.test(args.installationId)?args.installationId:null;adIdentityAt=Date.now();
   if(!adIdentity){await chrome.storage.local.remove(AD_EVENTS);return []}
   const ack=new Set(args.ack||[]),events=(await adEvents()).filter(e=>!ack.has(e.eventId));
@@ -126,6 +131,11 @@ const APPLICATION_ONLY_METHODS = new Set([
   "workspace.acquire", "workspace.acquireIdentity",
   "workspace.release", "workspace.releaseAll",
 ]);
+async function idleUsageRequest(sender){
+ const state=await control.status();
+ if(!state.connected||state.sessions?.some(s=>s.tabId===sender.tab?.id||s.tabIds?.includes(sender.tab?.id)))return null;
+ return Date.now()-localUsageAt<=90000?localUsage:null;
+}
 async function idleAdRequest(request,sender){
  return adTransaction(async()=>{
   const state=await control.status();
@@ -148,6 +158,7 @@ chrome.runtime.onMessageExternal.addListener((request,sender,sendResponse)=>{
   await authorizeIdleSender(chrome,manager,sender);
   if(["ads.identity","ads.displayed"].includes(request?.method))
    return idleAdRequest(request,sender);
+  if(request?.method==="stats.local")return idleUsageRequest(sender);
   if(request?.method==="idle.remote")return remoteIdleResource(request);
   throw Error("Unsupported Idle message");
  })().then(result=>sendResponse({ok:true,result}),
@@ -155,18 +166,18 @@ chrome.runtime.onMessageExternal.addListener((request,sender,sendResponse)=>{
  return true;
 });
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
- if(request?.method?.startsWith("ads.")){
+ if(request?.method?.startsWith("ads.")||request?.method==="stats.local"){
   const url=sender?.url||"",prefix=chrome.runtime.getURL("helm.html")+"?";
   let idle=false;
   try{
    const parsed=new URL(url);
    idle=url.startsWith(prefix)&&parsed.searchParams.get("role")==="idle"&&!!parsed.searchParams.get("workspace");
   }catch{}
-  if(!idle||!["ads.identity","ads.displayed"].includes(request.method)){
+  if(!idle||!["ads.identity","ads.displayed","stats.local"].includes(request.method)){
    sendResponse({ok:false,error:{message:"Advertisement statistics require an idle page"}});
    return false;
   }
-  idleAdRequest(request,sender).then(result=>sendResponse({ok:true,result}),
+  (request.method==="stats.local"?idleUsageRequest(sender):idleAdRequest(request,sender)).then(result=>sendResponse({ok:true,result}),
    error=>sendResponse({ok:false,error:{message:error.message}}));
   return true;
  }
@@ -187,7 +198,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         if(!state.connected||owned||manager.isOwnedTab(tab)||manager.inFlightTabIds.has(tab.id)||group&&Object.hasOwn(config.workspaces,group.title))
           throw Error("Setup requires a user-owned Advance tab");
       }
-      return request.method==="commerce.status"?control.status().then(s=>({connected:s.connected,lastResult:s.lastResult,request:(s.request?.action?.startsWith("credits-")||["actions-catalog","pack-install","pack-remove","stats-status","stats-enable","stats-disable","stats-ads-enable","stats-ads-disable","setup-status","setup-improve-enable","setup-improve-disable","setup-healagent"].includes(s.request?.action))?s.request:null})):
+      return request.method==="commerce.status"?control.status().then(s=>({connected:s.connected,lastResult:s.lastResult,request:(s.request?.action?.startsWith("credits-")||["actions-catalog","pack-install","pack-remove","stats-status","stats-enable","stats-disable","stats-ads-enable","stats-ads-disable","setup-status","setup-healagent"].includes(s.request?.action))?s.request:null})):
       request.method==="commerce.request"?control.requestCommerce(request.args?.action,request.args?.cents,request.args?.slug,request.args?.version,request.args?.registry,request.args?.platform,request.args?.healagent):Promise.reject(Error("Unknown commerce request"));
     })();
     task.then(result=>sendResponse({ok:true,result}),error=>sendResponse({ok:false,error:{message:error.message}}));return true;

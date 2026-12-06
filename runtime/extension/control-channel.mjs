@@ -111,7 +111,7 @@ export class ControlChannel {
 
   async requestCommerce(action,cents,slug,version,registry,platform,healagent) {
     return this.serialize(async()=>{
-      if(!['credits-status','credits-topup','credits-refresh','actions-catalog','pack-install','pack-remove','stats-status','stats-enable','stats-disable','stats-ads-enable','stats-ads-disable','setup-status','setup-improve-enable','setup-improve-disable','setup-healagent'].includes(action))throw Error('Invalid commerce request');
+      if(!['credits-status','credits-topup','credits-refresh','actions-catalog','pack-install','pack-remove','stats-status','stats-enable','stats-disable','stats-ads-enable','stats-ads-disable','setup-status','setup-healagent'].includes(action))throw Error('Invalid commerce request');
       if(['pack-install','pack-remove'].includes(action)&&(!['Official','Public','Local'].includes(registry)||typeof slug!=='string'||!(registry!=='Public'?/^[a-z0-9][a-z0-9-]*$/:/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/).test(slug)||(action==='pack-install'&&(typeof version!=='string'||!(registry==="Local"?/^local$/:registry==="Official"?/^[a-f0-9]{40}$/:/^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/).test(version)))))throw Error('Invalid pack identifier');
       if(platform!==undefined&&(!['Official','Public','Local'].includes(registry)||typeof platform!=='string'||!/^[a-z0-9][a-z0-9-]*$/.test(platform)))throw Error('Invalid platform');
       if(registry==='Local'&&(action!=='pack-remove'||!platform||slug!==platform))throw Error('Invalid local platform');
@@ -160,7 +160,7 @@ export class ControlChannel {
       const errors = response?.errors || [];
       const errorText = response?.error || errors.map(e => e.error || String(e)).join('; ');
       const lastResult = response?.ok
-        ? {id, ok: errors.length === 0, stoppedCount, errors, ...(state.request.action === "resume-user" ? {resumed:true} : {}), ...(response.queue_id ? {queue_id:response.queue_id,state:response.state} : {}), ...(errors.length ? {error: errorText} : {}), ...((state.request.action.startsWith("credits-")||["actions-catalog","pack-install","pack-remove","stats-status","stats-enable","stats-disable","stats-ads-enable","stats-ads-disable","setup-status","setup-improve-enable","setup-improve-disable","setup-healagent"].includes(state.request.action))?{data:response.data}:{})}
+        ? {id, ok: errors.length === 0, stoppedCount, errors, ...(state.request.action === "resume-user" ? {resumed:true} : {}), ...(response.queue_id ? {queue_id:response.queue_id,state:response.state} : {}), ...(errors.length ? {error: errorText} : {}), ...((state.request.action.startsWith("credits-")||["actions-catalog","pack-install","pack-remove","stats-status","stats-enable","stats-disable","stats-ads-enable","stats-ads-disable","setup-status","setup-healagent"].includes(state.request.action))?{data:response.data}:{})}
         : {id, ok: false, stoppedCount, errors, error: String(errorText || 'Unable to complete WebHelm action')};
       await this.save({...state, request: null, lastResult});
       return lastResult;

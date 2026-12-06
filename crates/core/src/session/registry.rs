@@ -282,6 +282,14 @@ impl SessionRegistry {
             .as_ref()
             .is_err_and(|e| e.name == "HealAgentRequested")
         {
+            if req["healagent"].is_null() {
+                let error = r.result.as_ref().err().ok_or("Missing handoff")?;
+                let handoff: Value = serde_json::from_str(&error.message)
+                    .map_err(|_| "Invalid HealAgent handoff")?;
+                return Ok(
+                    json!({"ok":false,"logs":r.stdout,"error":handoff["error"].as_str().unwrap_or("Action recovery requested")}),
+                );
+            }
             return self.heal_action(&entry, &req, &file, r).await;
         }
         Ok(match r.result {

@@ -2,6 +2,7 @@
 import {healagentCommand} from "./action-output.mjs";
 import {readFileSync,writeFileSync,renameSync,rmSync,mkdirSync,openSync,closeSync,lstatSync} from 'node:fs';
 import {join} from 'node:path';
+import {homedir} from 'node:os';
 import {randomUUID} from 'node:crypto';
 export function rawSettings(root){
   try{
@@ -13,11 +14,7 @@ export function rawSettings(root){
     return settings;
   }catch(e){if(e.code==='ENOENT')return {};throw e}
 }
-export function readSettings(root){const raw=rawSettings(root);return {helpImproveActions:raw.helpImproveActions===true,healagent:healagentCommand(raw.healagent)}}
-export function writeSettings(root,enabled){
-  if(typeof enabled!=='boolean')throw Error('Expected boolean Help improve Actions setting');
-  return patchSettings(root,{helpImproveActions:enabled});
-}
+export function readSettings(root){const raw=rawSettings(root);return {healagent:healagentCommand(raw.healagent)}}
 export function writeHealagent(root,argv){
   if(argv!==null&&!Array.isArray(argv))throw Error("Expected HealAgent JSON argv array or null");
   return patchSettings(root,{healagent:healagentCommand(argv)});
@@ -29,6 +26,7 @@ export function patchSettings(root,patch){
   try{
     const current=rawSettings(root);
     const settings={...current,...(typeof patch==='function'?patch(current):patch)};
+    delete settings.helpImproveActions;
     writeFileSync(temp,JSON.stringify(settings,null,2)+'\n',{mode:0o600,flag:'wx'});
     renameSync(temp,path);
   }finally{try{rmSync(temp,{force:true})}finally{closeSync(fd);rmSync(lock,{force:true})}}
@@ -36,3 +34,7 @@ export function patchSettings(root,patch){
 }
 
 export function resolveHealagent(root,override,environment=process.env.WEBHELM_HEALAGENT){return healagentCommand(override??environment??rawSettings(root).healagent)}
+
+export function setupView(settings){
+ return {...settings,healagentExample:[process.execPath,join(homedir(),'.agents','skills','webhelm','scripts','healagent-codex.mjs')]};
+}

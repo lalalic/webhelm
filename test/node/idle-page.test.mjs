@@ -92,3 +92,12 @@ test('legacy workspace.html still preserves existing lease identity',()=>{
   vm.runInNewContext(page,{document,location,URLSearchParams,t,localizePage:()=>{},initializeIdleLocale:()=>Promise.resolve()},{timeout:1000});
   assert.equal(document.title,'__BW_TAB_75__');
 });
+
+test('Idle usage displays both ratios, preserves zero and retries unavailable global data',()=>{
+ for(const id of ['local-today','local-total','total-calls','total-users'])assert.match(html,new RegExp('id="'+id+'">—'));
+ const sponsor=readFileSync(path.join(extensionDir,'idle-commerce.mjs'),'utf8');
+ assert.match(sponsor,/idleMessage\("stats.local"\)/);
+ assert.match(sponsor,/Number.isSafeInteger\(value\)&&value>=0/);
+ assert.match(sponsor,/stats\?900000:15000/);
+ assert.doesNotMatch(sponsor,/hidden=!stats/);
+});

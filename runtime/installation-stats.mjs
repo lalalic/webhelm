@@ -9,6 +9,9 @@ const BASE='https://webhelm-commerce-v2-staging.lalalic-48f.workers.dev/api/v3/a
 const KEY=/^[a-z0-9][a-z0-9-]{0,63}\.[a-z0-9][a-z0-9-]{0,79}$/;
 const MAX_KEYS=512,MAX_CALLS=1_000_000_000;
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+// Device calendar day, including DST.
+function localDay(ms){const d=new Date(ms);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
+const COUNTABLE="lower(substr(action,instr(action,'.')+1)) <> 'heartbeat'";
 export class InstallationStats {
  constructor(file=path.join(CONFIG_ROOT,'installation-stats.sqlite3'),{fetcher=fetch,now=Date.now,disabled=false}={}){
   this.fetcher=fetcher;this.now=now;this.disabled=disabled;this.running=false;this.controller=null;
@@ -18,6 +21,7 @@ export class InstallationStats {
   this.db.exec(`PRAGMA busy_timeout=5000;PRAGMA journal_mode=WAL;
    CREATE TABLE IF NOT EXISTS installation(id TEXT PRIMARY KEY,enabled INTEGER NOT NULL DEFAULT 1,last_sync INTEGER NOT NULL DEFAULT 0);
    CREATE TABLE IF NOT EXISTS counters(action TEXT PRIMARY KEY,calls INTEGER NOT NULL CHECK(calls>=0));
+   CREATE TABLE IF NOT EXISTS daily_calls(day TEXT PRIMARY KEY,calls INTEGER NOT NULL CHECK(calls>=0));
    CREATE TABLE IF NOT EXISTS ad_consent(enabled INTEGER NOT NULL DEFAULT 1);
    CREATE TABLE IF NOT EXISTS ad_views(event_id TEXT PRIMARY KEY,token TEXT NOT NULL,created_at INTEGER NOT NULL);
    INSERT INTO ad_consent(enabled) SELECT CASE WHEN EXISTS(SELECT 1 FROM installation) THEN 0 ELSE 1 END WHERE NOT EXISTS(SELECT 1 FROM ad_consent);`);
@@ -50,13 +54,25 @@ export class InstallationStats {
   // payment information. Count an attempted invocation, not a credit charge.
   if(!['Official','Public'].includes(resolved?.source)||resolved.name?.toLowerCase()==='heartbeat'||!this.status().enabled)return false;
   const key=platform+'.'+resolved.name;if(!KEY.test(key))return false;
-  const prior=this.db.prepare('SELECT calls FROM counters WHERE action=?').get(key);
-  if(!prior&&this.db.prepare('SELECT COUNT(*) AS n FROM counters').get().n>=MAX_KEYS)return false;
-  if((prior?.calls||0)>=MAX_CALLS)return false;
-  this.db.prepare('INSERT INTO counters(action,calls) VALUES(?,1) ON CONFLICT(action) DO UPDATE SET calls=calls+1').run(key);
+  this.db.exec('BEGIN IMMEDIATE');
+  try{
+   const prior=this.db.prepare('SELECT calls FROM counters WHERE action=?').get(key);
+   if((!prior&&this.db.prepare('SELECT COUNT(*) AS n FROM counters WHERE '+COUNTABLE).get().n>=MAX_KEYS)||(prior?.calls||0)>=MAX_CALLS){
+    this.db.exec('ROLLBACK');return false;
+   }
+   this.db.prepare('INSERT INTO counters(action,calls) VALUES(?,1) ON CONFLICT(action) DO UPDATE SET calls=calls+1').run(key);
+   this.db.prepare('INSERT INTO daily_calls(day,calls) VALUES(?,1) ON CONFLICT(day) DO UPDATE SET calls=calls+1').run(localDay(this.now()));
+   this.db.exec('COMMIT');
+  }catch(e){this.db.exec('ROLLBACK');throw e}
   return true;
  }
- snapshot(){return {installationId:this.db.prepare('SELECT id FROM installation').get().id,calls:Object.fromEntries(this.db.prepare('SELECT action,calls FROM counters ORDER BY action').all().map(r=>[r.action,r.calls]))}}
+ localUsage(){
+  if(!this.status().enabled)return null;
+  const todayCalls=this.db.prepare('SELECT calls FROM daily_calls WHERE day=?').get(localDay(this.now()))?.calls||0;
+  const totalCalls=this.db.prepare('SELECT COALESCE(SUM(calls),0) AS n FROM counters WHERE '+COUNTABLE).get().n;
+  return {todayCalls,totalCalls};
+ }
+ snapshot(){return {installationId:this.db.prepare('SELECT id FROM installation').get().id,calls:Object.fromEntries(this.db.prepare('SELECT action,calls FROM counters WHERE '+COUNTABLE+' ORDER BY action').all().map(r=>[r.action,r.calls]))}}
  async tick(){
   const state=this.status();if((!state.enabled&&!state.adsEnabled)||this.running||state.lastSync!==null&&this.now()-state.lastSync<STATS_INTERVAL_MS)return {status:'skipped'};
   this.running=true;this.controller=new AbortController();

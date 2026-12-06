@@ -50,13 +50,13 @@ async fn eval(c: &CdpClient, page: &str, expression: &str) -> Value {
     assert!(r.get("exceptionDetails").is_none(), "{r}");
     r["result"]["value"].clone()
 }
-async fn ready_switch(c: &CdpClient, page: &str, wanted: bool) {
+async fn ready_setup(c: &CdpClient, page: &str) {
     timeout(Duration::from_secs(45),async {
         loop{
-            if eval(c,page,&format!("(()=>{{const e=document.getElementById('help-improve-actions');return Boolean(e&&!e.disabled&&e.checked==={wanted});}})()")).await==true {break}
+            if eval(c,page,"(()=>{const e=document.getElementById('global-healagent');return Boolean(e&&!e.disabled&&!document.getElementById('help-improve-actions'));})()").await==true {break}
             sleep(Duration::from_millis(200)).await;
         }
-    }).await.expect("Setup switch did not confirm persisted state");
+    }).await.expect("Setup input did not become ready");
 }
 #[tokio::test]
 #[ignore = "requires local Chrome and Node; isolated profile, no external messages"]
@@ -139,19 +139,26 @@ async fn healagent_reuses_session_and_verifies_action() {
         disabled["result"]["error"]
             .as_str()
             .unwrap()
-            .contains("not configured")
+            .contains("Fixture recovery needed")
     );
-    // Without opt-in recovery succeeds, but even an unsolicited proposal is discarded.
+    // Recovery retains proposals by default, even with an old opt-out setting.
+    std::fs::write(
+        scratch.0.join("settings.json"),
+        r#"{"helpImproveActions":false}"#,
+    )
+    .unwrap();
     let off = call(
         &socket,
-        run(
-            json!({"message":"default-off","improvement_off":true}),
-            argv.clone(),
-        ),
+        run(json!({"message":"default-report"}), argv.clone()),
     )
     .await;
     assert_eq!(off["result"]["healed"], true, "{off}");
-    assert!(!scratch.0.join("healagent-fixes").exists());
+    assert_eq!(
+        std::fs::read_dir(scratch.0.join("healagent-fixes"))
+            .unwrap()
+            .count(),
+        1
+    );
     let port: u16 = std::fs::read_to_string(runtime.join("chrome/DevToolsActivePort"))
         .unwrap()
         .lines()
@@ -210,7 +217,7 @@ async fn healagent_reuses_session_and_verifies_action() {
         "document.getElementById('setup-tab').click();true",
     )
     .await;
-    ready_switch(&c, page, false).await;
+    ready_setup(&c, page).await;
     assert_eq!(
         eval(&c, page, "document.getElementById('setup-panel').hidden").await,
         false
@@ -221,20 +228,22 @@ async fn healagent_reuses_session_and_verifies_action() {
     );
     let config_file = scratch.0.join("settings.json");
     eval(&c,page,&format!("document.getElementById('global-healagent').value={};document.getElementById('save-healagent').click();true",json!(argv.to_string()))).await;
-    ready_switch(&c, page, false).await;
+    ready_setup(&c, page).await;
     let saved: Value = serde_json::from_slice(&std::fs::read(&config_file).unwrap()).unwrap();
     assert_eq!(saved["healagent"], argv);
     let fallback = call(
         &socket,
-        run(
-            json!({"message":"global-provider","improvement_off":true}),
-            Value::Null,
-        ),
+        run(json!({"message":"global-provider"}), Value::Null),
     )
     .await;
     assert_eq!(fallback["result"]["healed"], true, "{fallback}");
     assert_eq!(fallback["result"]["value"]["message"], "global-provider");
-    assert!(!scratch.0.join("healagent-fixes").exists());
+    assert_eq!(
+        std::fs::read_dir(scratch.0.join("healagent-fixes"))
+            .unwrap()
+            .count(),
+        2
+    );
     // Explicit override still wins over the saved provider.
     let override_failure = call(
         &socket,
@@ -249,7 +258,7 @@ async fn healagent_reuses_session_and_verifies_action() {
             .contains("launch")
     );
     eval(&c,page,"document.getElementById('global-healagent').value='';document.getElementById('save-healagent').click();true").await;
-    ready_switch(&c, page, false).await;
+    ready_setup(&c, page).await;
     let saved: Value = serde_json::from_slice(&std::fs::read(&config_file).unwrap()).unwrap();
     assert!(saved["healagent"].is_null());
     let cleared = call(&socket, run(json!({"message":"cleared"}), Value::Null)).await;
@@ -257,24 +266,21 @@ async fn healagent_reuses_session_and_verifies_action() {
         cleared["result"]["error"]
             .as_str()
             .unwrap()
-            .contains("not configured")
+            .contains("Fixture recovery needed")
     );
     println!(
         "GLOBAL HEALAGENT PASS: UI save/readback, actual recovery, explicit override and clear"
     );
-    eval(
-        &c,
-        page,
-        "document.getElementById('help-improve-actions').click();true",
-    )
-    .await;
-    ready_switch(&c, page, true).await;
-    let config_file = scratch.0.join("settings.json");
-    let config: Value = serde_json::from_slice(&std::fs::read(&config_file).unwrap()).unwrap();
-    assert_eq!(config["helpImproveActions"], true);
-    println!(
-        "SETUP UI PASS: third/last tab, default off, switch persisted on via actual Extension RPC"
+    assert_eq!(
+        eval(
+            &c,
+            page,
+            "document.getElementById('help-improve-actions')===null"
+        )
+        .await,
+        true
     );
+    println!("SETUP UI PASS: proposal reporting is unconditional; no switch");
     // Exercise actual native invocation flag, not just private service IPC.
     let cfg = scratch.0.join("input.json");
     std::fs::write(&cfg, json!({"message":"recovered via CLI"}).to_string()).unwrap();
@@ -388,13 +394,13 @@ async fn healagent_reuses_session_and_verifies_action() {
             serde_json::from_slice(&std::fs::read(entry.unwrap().path()).unwrap()).unwrap()
         })
         .collect();
-    assert_eq!(fixes.len(), 5);
+    assert_eq!(fixes.len(), 7);
     assert_eq!(
         fixes
             .iter()
             .filter(|f| f["recovery_verified"] == true)
             .count(),
-        2
+        4
     );
     for fix in fixes {
         assert_eq!(fix["schema"], "webhelm.healagent.fix.v1");
@@ -409,23 +415,6 @@ async fn healagent_reuses_session_and_verifies_action() {
                 && fix.get("session_id").is_none()
         );
     }
-    eval(
-        &c,
-        page,
-        "document.getElementById('help-improve-actions').click();true",
-    )
-    .await;
-    ready_switch(&c, page, false).await;
-    let config: Value = serde_json::from_slice(&std::fs::read(&config_file).unwrap()).unwrap();
-    assert_eq!(config["helpImproveActions"], false);
-    let off=call(&socket,json!({"op":"platform-run","platform":"proof","action":"heal","auto_session":true,"url":"data:text/html,<body>off</body>","config":{"message":"opted-out","improvement_off":true},"healagent":argv})).await;
-    assert_eq!(off["result"]["healed"], true, "{off}");
-    assert_eq!(
-        std::fs::read_dir(scratch.0.join("healagent-fixes"))
-            .unwrap()
-            .count(),
-        5
-    );
     c.send(
         "Target.closeTarget",
         json!({"targetId":advance_target}),
@@ -433,7 +422,6 @@ async fn healagent_reuses_session_and_verifies_action() {
     )
     .await
     .unwrap();
-    println!("SETUP OPT-OUT PASS: no new proposals, earlier records preserved");
     println!(
         "HEALAGENT CHROME PASS: native CLI, original Session/Tab, forbidden operations, independent verifier/schema rejection, caller and auto cleanup"
     );
