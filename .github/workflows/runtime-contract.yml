@@ -1,9 +1,5 @@
 name: Cross-engine runtime contract
 on:
-  push:
-    branches: [main, rust]
-  pull_request:
-    branches: [main, rust]
   workflow_dispatch:
 permissions:
   contents: read

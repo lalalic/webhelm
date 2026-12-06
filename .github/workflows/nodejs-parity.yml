@@ -1,4 +1,4 @@
-name: Node.js shared parity
+name: Node.js Runtime CI
 on:
   push:
     branches: [main]
@@ -7,15 +7,6 @@ on:
 permissions:
   contents: read
 jobs:
-  parity:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24'
-      - run: git fetch --no-tags origin rust:refs/remotes/origin/rust
-      - run: node scripts/check-shared-parity.mjs origin/rust
   test:
     strategy:
       fail-fast: false
@@ -48,7 +39,7 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: node --test test/node/ipc-transport.test.mjs
   package:
-    needs: [parity, test, chrome, windows-ipc]
+    needs: [test, chrome, windows-ipc]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

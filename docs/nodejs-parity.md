@@ -57,3 +57,10 @@ Do not deploy this branch as a drop-in 3.0.14 replacement before equivalent prod
   authenticated browser Actions, native Design Mode, and full production no-focus
   cross-version hot-swap/Extension reload are not yet certified. Do not deploy without
   completing these checks.
+
+## Independent development
+
+Node.js main is developed and verified independently. Rust alignment is a
+separate maintenance task. Run the shared source check and dispatch the
+cross-engine contract workflow explicitly when aligning Rust; differences
+are not a gate on routine Node.js development.
