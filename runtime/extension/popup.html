@@ -71,6 +71,7 @@
     .queue-info .queue-title { margin:0; }
 
     .product-menu {display:flex;gap:6px;margin:10px 0;padding-bottom:10px;border-bottom:1px solid light-dark(var(--border),#334155)}
+    .product-menu button {flex:1;width:auto;padding:7px;color:light-dark(var(--warning),#ff9ca8)}
     .product-menu a {flex:1;padding:7px;text-align:center;border-radius:6px;color:inherit;text-decoration:none;border:1px solid light-dark(var(--border),#40516a);font-weight:650}
     .product-menu a:hover {background:light-dark(#edf2ff,#304465)}
     #message { margin-top:8px; font-size:11px; overflow-wrap:anywhere; }
@@ -84,7 +85,7 @@
     <span id="extension-version" class="extension-version" aria-label="WebHelm version" data-i18n-aria-label="version_label"></span>
     <span id="daemon-status" class="daemon-state" role="status" data-i18n="connecting">Connecting…</span>
   </header>
-  <nav class="product-menu" aria-label="WebHelm menu" data-i18n-aria-label="menu_label"><a href="actions.html" target="_blank" data-i18n="advance">Advance</a></nav>
+  <nav class="product-menu" aria-label="WebHelm menu" data-i18n-aria-label="menu_label"><a href="actions.html" target="_blank" data-i18n="advance">Advance</a><button id="delete-profile" data-i18n="delete_profile" hidden>Delete Profile</button></nav>
   <div class="keepalive-heading"><strong data-i18n="keep_alive">Keep Alive Sites</strong><button id="keepalive-add" aria-label="Add active tab to Keep Alive" data-i18n-aria-label="add_active" title="Add active tab to Keep Alive" data-i18n-title="add_active" hidden>+</button></div>
   <div id="keepalive-list" aria-label="Keep Alive Sites" data-i18n-aria-label="keep_alive" data-i18n="loading">Loading…</div>
   <div id="workspace-list" class="session-list" aria-label="Workspaces" data-i18n-aria-label="workspaces" aria-live="polite" data-i18n="connecting">Connecting…</div>

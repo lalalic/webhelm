@@ -83,7 +83,7 @@ webhelm profile list
 webhelm session start --profile work
 ```
 
-首次使用自动启动，端口自动管理，各自保留登录状态，共享 Actions 和钱包。Group 名称为 `WebHelm - NAME`，默认仍为 `WebHelm`。本地用量按 Profile 区分，上传按 Installation ID 汇总。后续操作同一 Session 时继续指定 `--profile work`。共享资源维护目前需要先用 `webhelm profile stop work` 停止空闲的非默认 Runtime，Chrome 窗口保持打开。
+首次使用自动启动，端口自动管理，各自保留登录状态，共享 Actions 和钱包。Group 名称为 `WebHelm - NAME`，默认仍为 `WebHelm`。本地用量按 Profile 区分，上传按 Installation ID 汇总。后续操作同一 Session 时继续指定 `--profile work`。共享资源维护目前需要先用 `webhelm profile stop work` 停止空闲的非默认 Runtime，Chrome 窗口保持打开。需要永久删除非默认 Profile 时，在该 Profile 的 WebHelm 扩展菜单中选择 **删除 Profile**，仅在 Session 和 Queue 均空闲时允许操作。默认 Profile 不提供删除入口。
 
 ## 信任与使用边界
 

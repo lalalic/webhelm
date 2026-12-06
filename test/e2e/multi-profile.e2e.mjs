@@ -7,6 +7,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
+import {connect} from '../../runtime/extension-direct-update.mjs';
 
 const run=promisify(execFile);
 const cli=fileURLToPath(new URL('../../bin/webhelm.mjs',import.meta.url));
@@ -120,6 +121,45 @@ try{
  assert.equal((await call('profile','list')).profiles.find(p=>p.name==='work').idle_port,before.idle_port);
  console.log('PASS: browser process exit automatically restores Extension and named Group with persistent ports');
  await call('session','stop',a.session_id);
+ // Both real extension documents must show the correct menu. A normal
+ // extension tab cannot issue a destructive toolbar-only request.
+ async function popup(port,visible){
+  const meta=await(await fetch('http://127.0.0.1:'+port+'/json/version')).json();
+  const ws=new WebSocket(meta.webSocketDebuggerUrl);await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j});let id=0;
+  const send=(method,params={},sessionId)=>new Promise((r,j)=>{
+   const serial=++id,t=setTimeout(()=>j(Error('CDP '+method+' timeout')),7000);
+   const on=e=>{const d=JSON.parse(e.data);if(d.id!==serial)return;ws.removeEventListener('message',on);clearTimeout(t);d.error?j(Error(d.error.message)):r(d.result)};
+   ws.addEventListener('message',on);ws.send(JSON.stringify({id:serial,method,params,...(sessionId?{sessionId}:{})}));
+  });
+  const {targetId}=await send('Target.createTarget',{url:'chrome-extension://kkkpgmhpoeceojalkpfdidffdfnlgdog/popup.html',background:true});
+  try{
+   const {sessionId}=await send('Target.attachToTarget',{targetId,flatten:true});
+   const ev=async expression=>(await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true},sessionId)).result?.value;
+   await wait(()=>ev("document.querySelector('#daemon-status')?.classList.contains('online') && document.querySelector('#delete-profile')?.hidden === "+!visible));
+   if(visible){
+    assert.equal(await ev("document.querySelector('#delete-profile').disabled"),false);
+    await ev("document.querySelector('#delete-profile').click()");
+    assert.match(await ev("document.querySelector('#confirm-text').textContent"),/work/);
+    await ev("document.querySelector('#cancel').click()");
+    assert.equal(await ev("document.querySelector('#confirmation').hidden"),true);
+    const blocked=await ev("chrome.runtime.sendMessage({method:'workspace.control.profileDelete',args:{}})");
+    assert.equal(blocked.ok,false);assert.match(blocked.error.message,/toolbar popup/);
+   }
+  }finally{await send('Target.closeTarget',{targetId}).catch(()=>{});ws.close()}
+ }
+ await popup(da.managed_chrome.port,false);
+ await popup(before.cdp_port,true);
+ const base=await connect('http://127.0.0.1:'+da.managed_chrome.port);
+ try{const result=await base.evaluate("globalThis.browserWorkspaceManagerRpc({method:'workspace.control.profileDelete',args:{}})");assert.equal(result.ok,false);assert.match(result.error.message,/Default Profile/)}finally{base.close()}
+ // Exercise the same worker mailbox as a confirmed toolbar request,
+ // without automating the operating-system toolbar UI.
+ const worker=await connect('http://127.0.0.1:'+before.cdp_port);
+ try{const result=await worker.evaluate("globalThis.browserWorkspaceManagerRpc({method:'workspace.control.profileDelete',args:{}})");assert.equal(result.ok,true);assert.ok(result.result.id)}finally{worker.close()}
+ await wait(()=>!fs.existsSync(config('work'))&&!fs.existsSync(path.join(local,'profiles/work')),160);
+ assert.equal((await call('profile','list')).profiles.length,1);
+ assert.equal((await call('profile','status')).managed_chrome.pid,da.managed_chrome.pid);
+ await sleep(2000);assert.equal(fs.existsSync(config('work')),false);
+ console.log('PASS: default menu hidden, named menu and confirmation visible, tab-origin deletion denied, real mailbox deletes only named Chrome and Runtime; no restart');
  console.log('PASS: automatic Profile startup, independent browser cookies, Sessions and durable Queues, shared Actions and wallet, persistent ports and Chrome reuse; default unchanged');
 }catch(error){
  for(const name of ['default','work']){

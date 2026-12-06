@@ -6,6 +6,7 @@ localizePage();
 const el = id => document.getElementById(id);
 el('extension-version').textContent = `v${chrome.runtime.getManifest().version}`;
 let confirming = false;
+let selectedProfile='default';
 let chosen = null;
 let lastSignature = '';
 let lastQueueSignature = '';
@@ -34,7 +35,11 @@ function showConfirmation(action, params = {}) {
   chosen = {action, ...params};
   confirming = true;
   el('confirmation').hidden = false;
-  if (action === 'stop-workspace') {
+  el('confirm').textContent=t('confirm_stop','Confirm stop');
+  if(action==='profile-delete'){
+    el('confirm-text').textContent=t('delete_profile_confirm','Permanently delete Profile "$1"? Chrome will close and its tabs, logins and local settings will be removed.',params.profile);
+    el('confirm').textContent=t('delete_profile','Delete Profile');
+  } else if (action === 'stop-workspace') {
     el('confirm-text').textContent = t("stop_workspace","Stop all sessions in \"$1\"? Other workspaces are unaffected.",params.workspace);
   } else if (action === 'stop') {
     el('confirm-text').textContent = t("stop_session_confirm","Stop session $1…? Active work may be interrupted.",params.sessionId.slice(0,12));
@@ -367,6 +372,9 @@ async function refresh() {
     el('daemon-status').textContent = state.connected ? t("online","Online") : t("offline","Offline");
     el('daemon-status').className = `daemon-state ${state.connected ? 'online' : 'offline'}`;
     const busy = Boolean(state.request);
+    selectedProfile=state.profile||'default';
+    el('delete-profile').hidden=selectedProfile==='default';
+    el('delete-profile').disabled=!state.connected||busy||!!state.sessionCount||!!state.queue?.length;
     canControlSites=Array.isArray(state.keptSites);
     canEnableDesign=Boolean(state.canEnableDesign);
     currentSites=await keptSitesWithTitles(chrome,await readKeptSites(chrome,state.keptSites));
@@ -376,16 +384,17 @@ async function refresh() {
     currentQueue=state.queue||[];
     queueBusy=busy;queueConnected=state.connected;
     renderQueue(currentQueue,busy,state.connected);
-    el('confirm').disabled = !state.connected || busy;
+    el('confirm').disabled = !state.connected || busy || (chosen?.action==='profile-delete'&&(selectedProfile!==chosen.profile||!!state.sessionCount||!!state.queue?.length));
     if (busy) {
       el('message').textContent = t("applying_action","Applying WebHelm action…");
     } else if (state.lastResult) {
       el('message').textContent = state.lastResult.ok
-        ? (state.lastResult.resumed ? t('agent_resumed','User action acknowledged') : state.lastResult.queue_id ? '' : t("last_stopped","Last action: stopped $1 session(s).",state.lastResult.stoppedCount))
+        ? (state.lastResult.deleting ? t('deleting_profile','Deleting Profile…') : state.lastResult.resumed ? t('agent_resumed','User action acknowledged') : state.lastResult.queue_id ? '' : t("last_stopped","Last action: stopped $1 session(s).",state.lastResult.stoppedCount))
         : t("last_failed","Last action failed: $1",localizeError(state.lastResult.error));
     }
   } catch (error) {
     renderAddCandidate(null);
+    el('delete-profile').disabled=true;
     el('confirm').disabled = true;
     el('daemon-status').textContent = t("offline","Offline");
     el('daemon-status').className = 'daemon-state offline';
@@ -395,6 +404,7 @@ async function refresh() {
   }
 }
 
+el('delete-profile').addEventListener('click',()=>showConfirmation('profile-delete',{profile:selectedProfile}));
 el('cancel').addEventListener('click', () => {
   confirming = false;
   el('confirmation').hidden = true;
@@ -404,7 +414,7 @@ el('confirm').addEventListener('click', async () => {
   if (!confirming) return;
   el('confirm').disabled = true;
   try {
-    const result = await rpc('workspace.control.requestStop', chosen);
+    const result = chosen.action==='profile-delete'?await rpc('workspace.control.profileDelete'):await rpc('workspace.control.requestStop', chosen);
     if (!result.id) throw new Error(t("missing_stop_id","Missing WebHelm stop request ID"));
     el('message').textContent = t("waiting_daemon","Waiting for WebHelm daemon…");
   } catch (error) {

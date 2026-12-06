@@ -158,14 +158,16 @@ export function createControlRpc({control, manager, design=null, summarizeWorksp
       }
       case "workspace.control.resumeUser":
         return control.requestResume(args.sessionId, args.requestId);
+      case "workspace.control.profileDelete":
+        return control.requestProfileDelete();
       case "workspace.control.requestStop":
         return control.requestStop(args.action, args.sessionId, args.workspace);
       case "workspace.control.queueCancel":
         return control.requestQueueCancel(args.queueId);
       case "workspace.control.heartbeat":
-        return control.heartbeat(args.sessions, args.queue);
+        return control.heartbeat(args.sessions, args.queue,args.profile);
       case "workspace.control.poll": {
-        const result = await control.poll(args.sessions, args.queue);
+        const result = await control.poll(args.sessions, args.queue,args.profile);
         scheduleBadge();
         return result;
       }

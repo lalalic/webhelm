@@ -7,7 +7,7 @@ import {listRegistryCatalog,installMarketplacePack,installOfficialPlatform,remov
 import {listPublicCatalog,installPublicPack,removePublicPack,installedPublicCatalog} from '../../public-packs.mjs';
 import {installationStats} from '../../installation-stats.mjs';
 import {localCredits} from '../../local-credits.mjs';
-export function createExtensionControl({state,sessions,pendingLeaseTabIds,extensionCall,heartbeatSession,stopSession,visibleSessions,getQueueRegistry,stopAllSessions,stopWorkspaceSessions,syncInstallationStats,resumeUser}) {
+export function createExtensionControl({state,sessions,pendingLeaseTabIds,extensionCall,heartbeatSession,stopSession,visibleSessions,getQueueRegistry,stopAllSessions,stopWorkspaceSessions,syncInstallationStats,resumeUser,prepareDelete}) {
 async function pollExtensionControl() {
   if (state.controlPollActive || state.shuttingDown || state.upgradePending || state.extensionUpdating || state.actionsActivating || process.env.WEBHELM_NO_PROFILE_EXTENSION_PROBE === '1') return;
   state.controlPollActive = true;
@@ -41,13 +41,16 @@ async function pollExtensionControl() {
       extensionCall(null,'workspace.control.heartbeat',{sessions:visibleSessions(),queue:state.queueRegistry?.list().items||[]})
         .catch(error=>console.warn(`WebHelm control heartbeat: ${error.message}`));
     },3000);
-    let response,releaseShared;
+    let response,releaseShared,finishDelete;
     try {
       if(['pack-install','pack-remove'].includes(action)){
         if(PROFILE_NAME!==DEFAULT_PROFILE)throw Error('Manage shared Action Packs in the default Profile');
         releaseShared=lockSharedMaintenance();assertSharedMaintenanceAllowed();
       }
-      if (action === 'stop-all') {
+      if(action==='profile-delete'){
+        if(PROFILE_NAME===DEFAULT_PROFILE||!prepareDelete)throw Error('Default Profile cannot be deleted');
+        finishDelete=await prepareDelete();response={ok:true,deleting:true};
+      } else if (action === 'stop-all') {
         response = await stopAllSessions();
       } else if (action === 'stop-workspace') {
         response = await stopWorkspaceSessions(pendingAction.workspace);
@@ -126,6 +129,13 @@ async function pollExtensionControl() {
     } finally {
       releaseShared?.();
       clearInterval(controlHeartbeat);
+    }
+    if(finishDelete){
+      // On success the popup and daemon disappear. On failure the mailbox
+      // remains available, so report the actual error instead of success.
+      try{await finishDelete();}
+      catch(error){await extensionCall(null,'workspace.control.complete',{id,response:{ok:false,error:error.message}});}
+      return;
     }
     await extensionCall(null,'workspace.control.complete',{id,response});
     await extensionCall(null,'workspace.control.poll',{sessions:visibleSessions(),queue:state.queueRegistry?.list().items||[]});

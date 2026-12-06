@@ -296,3 +296,22 @@ test('Global HealAgent configuration preserves argv across the control mailbox',
   assert.deepEqual((await channel.status()).lastResult.data,{healagent:argv});
  }
 });
+
+test('Profile deletion is available only for an online idle named Profile',async()=>{
+ const {channel,advance}=build();
+ await assert.rejects(channel.requestProfileDelete(),/not responding/);
+ await channel.poll([],[],'default');
+ assert.equal((await channel.status()).profile,'default');
+ await assert.rejects(channel.requestProfileDelete(),/Default Profile/);
+ await channel.poll(sessions,[],'work');
+ await assert.rejects(channel.requestProfileDelete(),/Finish active/);
+ await channel.poll([],[{id:'queued'}],'work');
+ await assert.rejects(channel.requestProfileDelete(),/Finish active/);
+ await channel.poll([],[],'work');
+ assert.equal((await channel.status()).profile,'work');
+ const req=await channel.requestProfileDelete();
+ assert.deepEqual(await channel.poll([],[],'work'),{id:req.id,action:'profile-delete'});
+ await channel.complete(req.id,{ok:false,error:'Chrome did not exit'});
+ assert.equal((await channel.status()).lastResult.error,'Chrome did not exit');
+ advance(8000);await assert.rejects(channel.requestProfileDelete(),/not responding/);
+});

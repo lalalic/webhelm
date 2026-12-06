@@ -230,5 +230,8 @@
   "global_healagent": {"message": "全局 HealAgent"},
   "agent_description": {"message": "默认受信任的非交互 Provider，使用 JSON 参数数组。单次调用和环境变量优先。留空且没有单次调用或环境变量配置时，跳过自愈，直接返回原始错误。"},
   "save_healagent": {"message": "保存"},
-  "invalid_healagent": {"message": "请输入包含可执行文件及参数的 JSON 数组，或留空。"}
+  "invalid_healagent": {"message": "请输入包含可执行文件及参数的 JSON 数组，或留空。"},
+  "delete_profile": {"message": "删除 Profile"},
+  "delete_profile_confirm": {"message": "永久删除 Profile \"$PROFILE$\"？Chrome 将关闭，其标签页、登录状态和本地配置将被删除。", "placeholders": {"profile": {"content": "$1"}}},
+  "deleting_profile": {"message": "正在删除 Profile…"}
 }

@@ -49,6 +49,7 @@ export class ControlChannel {
       this.now() - state.daemon.seenAt < FRESH_MS;
     return {
       connected,
+      profile: connected ? state.daemon.profile || 'default' : 'default',
       sessionCount: connected ? state.daemon.sessions?.length ?? 0 : null,
       sessions: connected ? state.daemon.sessions || [] : [],
       request: state.request || null,
@@ -75,6 +76,19 @@ export class ControlChannel {
         state: 'pending', createdAt: this.now()};
       await this.save({...state, request, lastResult: null});
       return {id: request.id, state: 'pending'};
+    });
+  }
+
+  async requestProfileDelete() {
+    return this.serialize(async()=>{
+      const state=this.normalize(await this.read());
+      if(state.request)throw Error('Another WebHelm operation is already running');
+      if(!Number.isFinite(state.daemon?.seenAt)||this.now()-state.daemon.seenAt>=FRESH_MS)throw Error('WebHelm daemon is not responding');
+      if(!/^[a-z][a-z0-9-]{0,19}$/.test(state.daemon.profile||'')||state.daemon.profile==='default')throw Error('Default Profile cannot be deleted');
+      if(state.daemon.sessions?.length||state.queue?.length)throw Error('Finish active Sessions and Queue work before deleting this Profile');
+      const request={id:this.makeId(),action:'profile-delete',state:'pending',createdAt:this.now()};
+      await this.save({...state,request,lastResult:null});
+      return {id:request.id,state:'pending'};
     });
   }
 
@@ -126,16 +140,16 @@ export class ControlChannel {
     });
   }
 
-  async heartbeat(sessions, queue = []) {
+  async heartbeat(sessions, queue = [], profile = "default") {
     return this.serialize(async()=>{
       if (!Array.isArray(sessions)) throw new Error('Invalid sessions');
       const state=this.normalize(await this.read());
-      await this.save({...state,daemon:{seenAt:this.now(),sessions},queue});
+      await this.save({...state,daemon:{seenAt:this.now(),sessions,profile},queue});
       return {updated:true};
     });
   }
 
-  async poll(sessions, queue = []) {
+  async poll(sessions, queue = [], profile = "default") {
     return this.serialize(async () => {
       if (!Array.isArray(sessions) || sessions.some(s =>
         typeof s?.session_id !== 'string' || typeof s?.workspace !== 'string'))
@@ -144,7 +158,7 @@ export class ControlChannel {
       const request = state.request?.state === 'pending'
         ? {...state.request, state: 'processing'}
         : state.request || null;
-      await this.save({...state, request, daemon: {seenAt: this.now(), sessions}, queue});
+      await this.save({...state, request, daemon: {seenAt: this.now(), sessions,profile}, queue});
       return request?.state === 'processing' && state.request?.state === 'pending'
         ? {id: request.id, action: request.action, ...(request.sessionId ? {sessionId:request.sessionId} : {}),
           ...(request.requestId ? {requestId:request.requestId} : {}), ...(request.workspace ? {workspace:request.workspace} : {}), ...(request.queueId ? {queueId:request.queueId} : {}), ...(request.action==="setup-healagent"?{healagent:request.healagent}:{}),...(request.action==="credits-topup"?{cents:request.cents}:{}),...(["pack-install","pack-remove"].includes(request.action)?{slug:request.slug,version:request.version,registry:request.registry,...(request.platform?{platform:request.platform}:{})}:{})}
@@ -160,7 +174,7 @@ export class ControlChannel {
       const errors = response?.errors || [];
       const errorText = response?.error || errors.map(e => e.error || String(e)).join('; ');
       const lastResult = response?.ok
-        ? {id, ok: errors.length === 0, stoppedCount, errors, ...(state.request.action === "resume-user" ? {resumed:true} : {}), ...(response.queue_id ? {queue_id:response.queue_id,state:response.state} : {}), ...(errors.length ? {error: errorText} : {}), ...((state.request.action.startsWith("credits-")||["actions-catalog","pack-install","pack-remove","stats-status","stats-ads-enable","stats-ads-disable","setup-status","setup-improve-enable","setup-improve-disable","setup-healagent"].includes(state.request.action))?{data:response.data}:{})}
+        ? {id, ok: errors.length === 0, stoppedCount, errors, ...(response.deleting ? {deleting:true} : {}), ...(state.request.action === "resume-user" ? {resumed:true} : {}), ...(response.queue_id ? {queue_id:response.queue_id,state:response.state} : {}), ...(errors.length ? {error: errorText} : {}), ...((state.request.action.startsWith("credits-")||["actions-catalog","pack-install","pack-remove","stats-status","stats-ads-enable","stats-ads-disable","setup-status","setup-improve-enable","setup-improve-disable","setup-healagent"].includes(state.request.action))?{data:response.data}:{})}
         : {id, ok: false, stoppedCount, errors, error: String(errorText || 'Unable to complete WebHelm action')};
       await this.save({...state, request: null, lastResult});
       return lastResult;

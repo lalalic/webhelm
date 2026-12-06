@@ -205,13 +205,18 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     })();
     task.then(result=>sendResponse({ok:true,result}),error=>sendResponse({ok:false,error:{message:error.message}}));return true;
   }
+  if(request?.method==="workspace.control.profileDelete" &&
+     (sender?.url!==chrome.runtime.getURL("popup.html")||sender.tab)){
+    sendResponse({ok:false,error:{message:"Profile deletion requires the toolbar popup"}});
+    return false;
+  }
   if (APPLICATION_ONLY_METHODS.has(request?.method)) {
     sendResponse({ok:false,error:{message:"Workspace management requires an application daemon API"}});
     return false;
   }
   if (request?.method?.startsWith("workspace.control.") &&
       (sender?.url !== chrome.runtime.getURL("popup.html") ||
-        !["workspace.control.requestStop", "workspace.control.resumeUser", "workspace.control.queueCancel", "workspace.control.status",
+        !["workspace.control.profileDelete","workspace.control.requestStop", "workspace.control.resumeUser", "workspace.control.queueCancel", "workspace.control.status",
          "workspace.control.activateTab", "workspace.control.openQueue",
          "workspace.control.site.toggle", "workspace.control.site.addActive", "workspace.control.site.open",
          "workspace.control.site.remove", "workspace.control.site.resume", "workspace.control.design.toggle"].includes(request.method))) {

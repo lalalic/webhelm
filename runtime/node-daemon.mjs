@@ -9,6 +9,7 @@ import {verifyPreparedChrome} from './core/control/prepared-chrome.mjs';
 import {connectInstalledExtension,updateInstalledExtension} from './core/control/extension-release.mjs';
 import {acquireMaintenanceLock} from './maintenance-lock.mjs';
 import {initializeProfileIdle} from './core/control/profile-startup.mjs';
+import {prepareProfileDeletion,closeProfileChrome,removeProfileDirectories} from './core/control/profile-delete.mjs';
 import {workspaceOperation} from './core/control/workspace-operation.mjs';
 import {createSessionManager} from './core/session/manager.mjs';
 import {createUserActions,userActionView} from './core/session/user-action.mjs';
@@ -49,7 +50,7 @@ function ownedLeaseTabIds() {
 const pending = new Map();
 let shutdownDaemon, socket, nextId = 1, browserWs, reconnecting = false, shuttingDown = false;
 let queueRegistry, queueRegistryInit, managedChrome;
-let startupPrepared=process.env.WEBHELM_MANAGED_PREPARED==='1';
+let profileDeleting=false,startupPrepared=process.env.WEBHELM_MANAGED_PREPARED==='1';
 let upgradePending=startupPrepared, upgradeTimeout=null, activeRequests=0, pendingSessionStarts=0;
 let actionsActivating=false,upgradeCommitted=false,startupHandoff=null,idleHost,extensionUpdating=false;
 function releaseUpgrade() {
@@ -369,8 +370,7 @@ async function workspaceCapacity(req={}) {
   }
 }
 
-// The popup never runs commands. The daemon is the only actor that consumes
-// Extension control requests, over the already-authenticated CDP channel.
+// The daemon alone consumes Extension control requests via CDP.
 let controlPollActive = false;
 let adViewAck=[];
 function visibleSessions() {
@@ -413,6 +413,8 @@ export {actionOutput};
 const {pollExtensionControl}=createExtensionControl({
   state,sessions,pendingLeaseTabIds,extensionCall,heartbeatSession,stopSession,visibleSessions,getQueueRegistry,
   stopAllSessions,stopWorkspaceSessions,syncInstallationStats,resumeUser,
+  prepareDelete:()=>prepareProfileDeletion({name:PROFILE_NAME,busy:()=>!shutdownDaemon||shuttingDown||activeRequests||sessions.size||pendingSessionStarts||pendingLeaseTabIds.size||managedChromeGuard.busy()||actionsActivating||extensionUpdating||queueRegistry?.activeCount()||queueRegistry?.list().items.length,
+    pause:()=>{profileDeleting=true;upgradePending=true},release:()=>{profileDeleting=false;releaseUpgrade()},queue:queueRegistry,restartState,chrome:async()=>{await connectBrowser();return managedChrome},closeChrome:receipt=>closeProfileChrome(receipt,managedChrome,browserWs),shutdown:options=>shutdownDaemon(options)}),
 });
 const siteKeepalive = createSiteKeepaliveScheduler({
   listSites:() => extensionCall(null,'workspace.control.site.list'),
@@ -441,7 +443,7 @@ const siteKeepalive = createSiteKeepaliveScheduler({
     return {...outcome.result.value,title};
   },
 });
-export async function handle(req){
+export async function handle(req){if(profileDeleting&&req.op!=='ping')throw Error('Profile deletion in progress');
   if(sessions.get(req.session_id)?.healing&&!['exec','heartbeat'].includes(req.op))throw Error('Session is borrowed by HealAgent');
   if(extensionUpdating&&['start','start-local-file','design-start','design-start-local-file','design-attach','workspace-create','workspace-configure','workspace-resize','workspace-delete'].includes(req.op))throw Error('Extension update in progress; retry request');
   if(actionsActivating && !['ping','list','queue-list'].includes(req.op))throw Error('Official Actions are updating; retry request');
@@ -485,8 +487,7 @@ async function main(){fs.mkdirSync(RUNTIME,{recursive:true,mode:0o700});let lock
     endActivation:async()=>{try{await queueRegistry?.refresh()}finally{releaseShared?.();releaseShared=null;actionsActivating=false;if(!shuttingDown&&!upgradePending&&process.env.WEBHELM_QUEUE_PAUSED!=='1')queueRegistry?.setPaused(false)}},
     log:event=>console.log(JSON.stringify({component:'official-actions-update',...event})),
   });
-  // Check immediately on daemon startup, then check availability every minute.
-  // Successful remote checks are throttled to five minutes by the updater.
+  // Check on startup and every minute; successful checks are throttled.
   statsReporter=PROFILE_NAME===DEFAULT_PROFILE?startStatsReporting():{kick:async()=>{},stop:async()=>{}};
   const actionsTimer=setInterval(()=>officialUpdater.tick().catch(()=>{}),60000);
   officialUpdater.tick().catch(()=>{});
@@ -494,6 +495,6 @@ async function main(){fs.mkdirSync(RUNTIME,{recursive:true,mode:0o700});let lock
   const siteTimer=setInterval(()=>siteKeepalive.tick().catch(e=>console.warn(`WebHelm site keep-alive: ${e.message}`)),Math.max(1000,Number(process.env.WEBHELM_SITE_HEARTBEAT_POLL_MS)||30000));
   pollExtensionControl().catch(()=>{});
   siteKeepalive.tick().catch(()=>{});
-  const cleanup=shutdownDaemon=async()=>{if(shuttingDown)return;shuttingDown=true;clearInterval(controlTimer);clearInterval(siteTimer);clearInterval(actionsTimer);await statsReporter.stop();managedChromeGuard.stop();if(queueRegistry)await queueRegistry.shutdown().catch(()=>{});if(!upgradeCommitted)await stopAllSessions().catch(()=>{});await workerSupervisor.disposeAll();idleHost?.close();socket?.close();try{if(isFileSocket()&&fs.existsSync(SOCKET))fs.unlinkSync(SOCKET)}catch{}try{fs.closeSync(lockfd);fs.unlinkSync(LOCK)}catch{}process.exit(0)};process.on('SIGTERM',cleanup);process.on('SIGINT',cleanup);process.once('exit',()=>workerSupervisor.killAll())}
+  const cleanup=shutdownDaemon=async({deleteLayout,unlock}={})=>{if(shuttingDown)return;shuttingDown=true;clearInterval(controlTimer);clearInterval(siteTimer);clearInterval(actionsTimer);await statsReporter.stop();managedChromeGuard.stop();if(queueRegistry)await queueRegistry.shutdown().catch(()=>{});if(!upgradeCommitted)await stopAllSessions().catch(()=>{});await workerSupervisor.disposeAll();idleHost?.close();socket?.close();try{if(isFileSocket()&&fs.existsSync(SOCKET))fs.unlinkSync(SOCKET)}catch{}try{fs.closeSync(lockfd);fs.unlinkSync(LOCK)}catch{}if(deleteLayout){try{removeProfileDirectories(deleteLayout)}catch(e){console.error('Profile deletion failed: '+e.message);unlock?.();process.exit(1)}}unlock?.();process.exit(0)};process.on('SIGTERM',cleanup);process.on('SIGINT',cleanup);process.once('exit',()=>workerSupervisor.killAll())}
 if(process.argv[2]==='daemon')main().catch(e=>{console.error(e);process.exit(1)});
 export {request,SOCKET,RUNTIME};
