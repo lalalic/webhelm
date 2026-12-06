@@ -10,6 +10,7 @@ import {CONFIG_ROOT,RUNTIME_DIR} from './config-paths.mjs';
 import {verifyRelease} from './release-integrity.mjs';
 import {defaultSocket} from './core/ipc/transport.mjs';
 import {activateRuntime,currentRuntimePath} from './login-guard.mjs';
+import {sessionsPermitRestart,residentCount,engineReceiptPath,readEngineHandoff,transferEngineHandoff} from './core/session/engine-handoff.mjs';
 
 const selectionPath=path.join(CONFIG_ROOT,'engine-selection.json');
 const switchPath=path.join(CONFIG_ROOT,'engine-switch.lock');
@@ -63,12 +64,13 @@ async function writeChoice(v){
  try{await fd.writeFile(JSON.stringify(v)+'\n');await fd.sync();}finally{await fd.close();}
  try{await fsp.rename(file,selectionPath);}finally{await fsp.rm(file,{force:true});}
 }
-function assertVacant(){
- assertNoUnresolvedOwner();
- if(present(lock)||present(socket)||present(nodeHandoff))throw Error('Previous daemon IPC or Session handoff ownership unresolved');
+function assertVacant(allowedReceipt=null){
+ if(present(running)||present(abandoned)||present(path.join(RUNTIME_DIR,'crash-recovery.json'))||
+    [rustHandoff,nodeHandoff].some(file=>file!==allowedReceipt&&present(file)))throw Error('Unresolved previous engine owner receipt');
+ if(present(lock)||present(socket))throw Error('Previous daemon IPC or Session handoff ownership unresolved');
 }
-async function launch(choice,nodeEntry,{prepared=false}={}){
- assertDefaultLayout();assertVacant();
+async function launch(choice,nodeEntry,{prepared=false,allowedReceipt=null}={}){
+ assertDefaultLayout();assertVacant(allowedReceipt);
  if(choice.engine==='rust')await verifyRelease(choice.release,choice.sha256);
  const exe=choice.engine==='rust'?path.join(choice.release,'bin/webhelm-rust-dev'):process.execPath;
  const args=choice.engine==='rust'?['--supervise','--managed',choice.release]:[nodeEntry,'daemon'];
@@ -101,15 +103,12 @@ async function awaitHealthy(choice,request,chromePid,attempt){
  throw Error('Selected daemon failed health verification: '+last);
 }
 function alive(pid){if(!pid)return false;try{process.kill(pid,0);return true;}catch(e){if(e.code==="ESRCH")return false;throw e;}}
-async function waitVacant(pid,supervisorPid){
+async function waitVacant(pid,supervisorPid,allowedReceipt=null){
  for(let i=0;i<240;i++){
-  if(!present(lock)&&!present(socket)&&!present(running)&&!present(abandoned)&&!present(rustHandoff)&&!present(nodeHandoff)&&!alive(pid)&&!alive(supervisorPid)&&!present(path.join(RUNTIME_DIR,'crash-recovery.json')))return;
+  if(!present(lock)&&!present(socket)&&!present(running)&&!present(abandoned)&&[rustHandoff,nodeHandoff].every(file=>file===allowedReceipt||!present(file))&&!alive(pid)&&!alive(supervisorPid)&&!present(path.join(RUNTIME_DIR,'crash-recovery.json')))return;
   await sleep(250);
  }
  throw Error('Previous daemon did not relinquish IPC/receipt; refusing takeover');
-}
-export function assertEmptyEngineHandoff(prepared){
- if((prepared.resident_sessions||0)!==0||(prepared.handoff_sessions||0)!==0)throw Error('Cross-engine switch requires all Sessions to finish; same-engine handoff receipts are not interchangeable');
 }
 async function prepare(request){
  for(let i=0;i<80;i++){
@@ -137,7 +136,7 @@ export async function startSelected(choice,request,nodeEntry){
   throw e;
  }finally{await fd.close();if(clear)await fsp.unlink(switchPath);}
 }
-// Switch only a healthy idle incumbent. Keep a durable exclusive journal
+// Switch only a healthy quiescent incumbent. Keep a durable exclusive journal
 // throughout stop/start. Failed activation can roll back only after the
 // attempted child exits and all ownership markers are absent.
 export async function switchEngine(next,{request,nodeEntry}){
@@ -155,8 +154,9 @@ export async function switchEngine(next,{request,nodeEntry}){
  }catch(error){await updater.close();await fsp.unlink(updaterLock);throw error;}
  let clear=false,prepared=false,committed=false,attempt=null,oldNodeEntry=nodeEntry;
  const current=currentRuntimePath();
- const previousControl=fs.existsSync(current)?fs.realpathSync(current):null;
+ let previousControl;
  try{
+  previousControl=fs.existsSync(current)?fs.realpathSync(current):null;
   if(fs.existsSync(current)&&!fs.lstatSync(current).isSymbolicLink())throw Error('Unmanaged Runtime control directory');
   if(JSON.stringify(old)!==JSON.stringify(selection()))throw Error('Engine selection changed during preparation');
   await fd.writeFile(JSON.stringify({schema:1,pid:process.pid,old,next})+'\n');await fd.sync();
@@ -171,7 +171,7 @@ export async function switchEngine(next,{request,nodeEntry}){
   if(nodeVersion!==incumbent.version||(next.engine==='rust'&&next.version!==incumbent.version))throw Error('Only same-version engine switch is supported; Extension upgrade is a separate gate');
   if(JSON.stringify(old)===JSON.stringify(next)){clear=true;return {changed:false,engine:old.engine,pid:incumbent.pid};}
   const sessions=await request({op:'list'},false);
-  if(sessions.session_count!==0)throw Error('Active Sessions; refusing engine switch');
+  if(!await sessionsPermitRestart(request,sessions.session_count))throw Error('Blocking Sessions; refusing engine switch');
   const queue=await request({op:'queue-list'},false);
   // First production selector intentionally refuses active or pending
   // delivery work. Upgrade protocol separately supports durable pending.
@@ -179,22 +179,36 @@ export async function switchEngine(next,{request,nodeEntry}){
   if(!Number.isSafeInteger(incumbent.pid)||incumbent.pid<=1||Number(fs.readFileSync(lock,'utf8').trim())!==incumbent.pid)throw Error('Incumbent IPC lock identity mismatch');
   const p=await prepare(request);prepared=true;
   if(p.pid!==incumbent.pid)throw Error('Incumbent changed during prepare');
-  assertEmptyEngineHandoff(p);
-  const stopped=await request({op:'upgrade-commit'},false);
-  if(!stopped.stopping||stopped.pid!==incumbent.pid)throw Error('Invalid commit receipt');
+  const count=residentCount(p,old.engine);
+  // main supports preserving resident Sessions when migrating to Node.
+  // The reverse path with residents needs independent native acceptance.
+  if(count&&next.engine!=='node')throw Error('Resident migration to Rust has not been validated');
+  const handoffOptions={runtime:RUNTIME_DIR,configRoot:CONFIG_ROOT,chrome:incumbent.managed_chrome,count};
+  const preparedReceipt=count?readEngineHandoff({...handoffOptions,engine:old.engine}):null;
+  // Once commit is sent its outcome can be ambiguous. Keep the journal
+  // instead of reopening admission or starting a second owner on timeout.
   committed=true;prepared=false;
-  await waitVacant(incumbent.pid,incumbent.implementation==='rust-production'?incumbent.supervisor_pid:undefined);
+  const stopped=await request({op:'upgrade-commit'},false);
+  if(!stopped.stopping||stopped.pid!==incumbent.pid)throw Error('Invalid commit receipt; engine switch journal retained');
+  await waitVacant(incumbent.pid,incumbent.implementation==='rust-production'?incumbent.supervisor_pid:undefined,preparedReceipt?.file);
+  const allowedReceipt=count?engineReceiptPath(RUNTIME_DIR,next.engine):null;
+  if(count)transferEngineHandoff({...handoffOptions,from:old.engine,to:next.engine,expectedRaw:preparedReceipt.raw});
   try{
    await writeChoice(next);
-   attempt=await launch(next,nodeEntry,{prepared:true});
+   attempt=await launch(next,nodeEntry,{prepared:true,allowedReceipt});
    const ready=await awaitHealthy(next,request,incumbent.managed_chrome.pid,attempt);
-   if(!ready.upgrade_pending)throw Error('Target activation gate was not held');
+   if(!ready.upgrade_pending||ready.session_count!==count)throw Error('Target activation or resident handoff not verified');
+   if(next.engine==='node'&&ready.release_root!==path.dirname(path.dirname(nodeEntry)))throw Error('Node release identity mismatch');
+   if(count&&present(allowedReceipt))throw Error('Target has not consumed the resident receipt');
    const root=next.engine==='rust'?next.release:path.dirname(path.dirname(nodeEntry));
    activateRuntime(root);
    const r=await request({op:'upgrade-release'},false);
    if(!r.released)throw Error('Target activation release failed');
-   clear=true;return {changed:true,engine:next.engine,pid:ready.pid,chrome_pid:ready.managed_chrome.pid,control_root:root};
+   clear=true;return {changed:true,engine:next.engine,pid:ready.pid,chrome_pid:ready.managed_chrome.pid,control_root:root,resident_sessions:count};
   }catch(error){
+   // A candidate may already have adopted live resident Tabs. Never stop
+   // it or replay a receipt after an ambiguous activation.
+   if(count)throw Error('Resident migration requires recovery; switch journal retained: '+error.message);
    if(attempt){
     // Signal only the child launched by this transaction; never a PID
     // read from an untrusted IPC or stale file.

@@ -12,6 +12,8 @@ import {stageExtension,EXTENSION_ID} from '../../runtime/extension-manager.mjs';
 import {upgradeRuntime} from '../../runtime/auto-update.mjs';
 import {stageRuntimeForLoginGuard,activateRuntime,currentRuntimePath} from '../../runtime/login-guard.mjs';
 import {chromeMajor,chromeLaunchArgs} from '../../runtime/chrome.mjs';
+import {transferEngineHandoff} from '../../runtime/core/session/engine-handoff.mjs';
+import {readHandoff} from '../../runtime/core/session/handoff.mjs';
 
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'wh-handoff-live-'));
 const repo=fileURLToPath(new URL('../../',import.meta.url));
@@ -160,7 +162,25 @@ try{
   const exited=once(daemon,'exit');
   let next;
   const upgrade=await upgradeRuntime({home,source:releases[i+1],latest:async()=>nextVersion,localCandidate:true,apply:false,
-    ipc:({op,...args})=>request(op,args),verify:async()=>{await exited;next=await startDaemon();return {version:next.version,implementation:next.implementation,daemon:{pid:next.pid},managed_chrome:next.managed_chrome};}});
+    ipc:({op,...args})=>request(op,args),verify:async()=>{
+     await exited;
+     if(i===0){
+       const receipt=readHandoff(runtime,cfg);
+       assert.equal(receipt.sessions.length,1);
+       const nodeFile=path.join(runtime,'node-session-handoff.json'),rustFile=path.join(runtime,'session-handoff.json');
+       fs.writeFileSync(rustFile,JSON.stringify({schema:1,chrome_pid:chrome.pid,sessions:receipt.sessions}),{flag:'wx',mode:0o600});
+       fs.unlinkSync(nodeFile);
+       transferEngineHandoff({runtime,configRoot:cfg,from:'rust',to:'node',chrome:{pid:chrome.pid,endpoint},count:1});
+       assert.deepEqual(readHandoff(runtime,cfg).sessions,receipt.sessions);
+       // The disposable CDP-override path intentionally has no managed PID.
+       // Keep the real Chrome PID check in production, not the fixture.
+       const converted=readHandoff(runtime,cfg);converted.chrome.pid=null;
+       fs.writeFileSync(nodeFile,JSON.stringify(converted));
+       console.log('PASS: Rust-shaped committed receipt converted without changing any Session or Tab identity');
+     }
+     next=await startDaemon();
+     return {version:next.version,implementation:next.implementation,daemon:{pid:next.pid},managed_chrome:next.managed_chrome};
+    }});
   assert.equal(upgrade.status,'upgraded',JSON.stringify(upgrade));assert.equal(upgrade.to,nextVersion);
   assert.equal(next.release_root,fs.realpathSync(currentRuntimePath(home)));
   assert.notEqual(next.pid,ping.pid);ping=next;

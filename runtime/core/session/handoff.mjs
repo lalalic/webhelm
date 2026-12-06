@@ -45,9 +45,14 @@ export function readHandoff(runtime,configRoot){
   const st=fs.lstatSync(file);
   if(!st.isFile()||st.size>65536||(process.platform!=='win32'&&((st.mode&0o077||st.uid!==process.getuid()))))throw Error('Invalid Node Session handoff receipt');
   const v=JSON.parse(fs.readFileSync(file,'utf8'));
-  if(v.schema!==1||typeof v.chrome?.endpoint!=='string'||!Array.isArray(v.sessions)||v.sessions.length>24||!v.sessions.length)throw Error('Invalid Node Session handoff');
+  if(v.schema!==1||typeof v.chrome?.endpoint!=='string')throw Error('Invalid Node Session handoff');
+  validateHandoffRecords(v.sessions,configRoot);
+  return v;
+}
+export function validateHandoffRecords(records,configRoot){
+  if(!Array.isArray(records)||records.length>24||!records.length)throw Error('Invalid Session handoff records');
   const ids=new Set(),tabs=new Set(),targets=new Set();
-  for(const r of v.sessions){
+  for(const r of records){
     if(!/^[a-zA-Z0-9_-]+$/.test(r.session_id)||typeof r.workspace!=='string'||!r.workspace||
       typeof r.target_id!=='string'||!r.target_id||!Number.isInteger(r.tab_id)||r.tab_id<=0||
       typeof r.idle_url!=='string'||ids.has(r.session_id)||tabs.has(r.tab_id)||targets.has(r.target_id))throw Error('Invalid or repeated handoff ownership');
@@ -56,7 +61,7 @@ export function readHandoff(runtime,configRoot){
     if(u.pathname!=='/helm.html'||u.searchParams.get('role')!=='idle'||u.searchParams.get('workspace')!==r.workspace)throw Error('Invalid handoff Idle identity');
     ids.add(r.session_id);tabs.add(r.tab_id);targets.add(r.target_id);
   }
-  return v;
+  return records;
 }
 export async function restoreHandoff({receipt,sessions,browser,extensionCall,makeSession,attach,makeExtendedHelpers}){
   const {workspaces}=await extensionCall(null,'workspace.list');

@@ -59,7 +59,7 @@ if(params.get("role")==="idle"&&params.get("workspace")){
  }
  async function refreshStats(){
   renderStats();void refreshLocalStats();
-  if(!statsPending&&Date.now()-statsCheckedAt>=(stats?900000:15000)){
+  if(!statsPending&&Date.now()-statsCheckedAt>=(stats?60000:15000)){
    statsCheckedAt=Date.now();
    statsPending=(async()=>{try{const d=await publicStats();if(!Number.isSafeInteger(d.totalCalls)||d.totalCalls<0||!Number.isSafeInteger(d.totalUsers)||d.totalUsers<0)throw Error("Invalid totals");stats=d}catch{}finally{statsPending=null}})();
   }

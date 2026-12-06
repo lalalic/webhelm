@@ -98,6 +98,6 @@ test('Idle usage displays both ratios, preserves zero and retries unavailable gl
  const sponsor=readFileSync(path.join(extensionDir,'idle-commerce.mjs'),'utf8');
  assert.match(sponsor,/idleMessage\("stats.local"\)/);
  assert.match(sponsor,/Number.isSafeInteger\(value\)&&value>=0/);
- assert.match(sponsor,/stats\?900000:15000/);
+ assert.match(sponsor,/stats\?60000:15000/);
  assert.doesNotMatch(sponsor,/hidden=!stats/);
 });
