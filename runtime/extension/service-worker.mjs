@@ -198,7 +198,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         if(!state.connected||owned||manager.isOwnedTab(tab)||manager.inFlightTabIds.has(tab.id)||group&&Object.hasOwn(config.workspaces,group.title))
           throw Error("Setup requires a user-owned Advance tab");
       }
-      return request.method==="commerce.status"?control.status().then(s=>({connected:s.connected,lastResult:s.lastResult,request:(s.request?.action?.startsWith("credits-")||["actions-catalog","pack-install","pack-remove","stats-status","stats-enable","stats-disable","stats-ads-enable","stats-ads-disable","setup-status","setup-improve-enable","setup-improve-disable","setup-healagent"].includes(s.request?.action))?s.request:null})):
+      return request.method==="commerce.status"?control.status().then(s=>({connected:s.connected,lastResult:s.lastResult,request:(s.request?.action?.startsWith("credits-")||["actions-catalog","pack-install","pack-remove","stats-status","stats-enable","stats-disable","stats-ads-enable","stats-ads-disable","setup-status","setup-healagent"].includes(s.request?.action))?s.request:null})):
       request.method==="commerce.request"?control.requestCommerce(request.args?.action,request.args?.cents,request.args?.slug,request.args?.version,request.args?.registry,request.args?.platform,request.args?.healagent):Promise.reject(Error("Unknown commerce request"));
     })();
     task.then(result=>sendResponse({ok:true,result}),error=>sendResponse({ok:false,error:{message:error.message}}));return true;

@@ -3,7 +3,6 @@ import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {validateOutput} from '../../action-output.mjs';
-import {readSettings} from '../../webhelm-settings.mjs';
 import {CONFIG_ROOT,RUNTIME_DIR} from '../../config-paths.mjs';
 import {ipcEndpoint} from '../ipc/transport.mjs';
 import {saveFixProposal} from './healagent-fixes.mjs';
@@ -51,7 +50,7 @@ function assertReady(session,lease){
     throw Error('HealAgent changed the target or left concurrent operations/effects');
 }
 export async function recoverAction({session,lease,req,providerArgv,resolved,metadata,logs,error,helpers,workerSupervisor,provider=invokeProvider,root=CONFIG_ROOT,runtime=process.env.WEBHELM_RUNTIME_DIR||RUNTIME_DIR}){
-  let dir,source,verified=false,improve=false;
+  let dir,source,verified=false;
   try{
     const argv=providerArgv;
     if(!argv)throw Error('HealAgent is not configured');
@@ -61,11 +60,10 @@ export async function recoverAction({session,lease,req,providerArgv,resolved,met
     if(Buffer.byteLength(source)>250000)throw Error('Action source exceeds HealAgent context limit');
     await fs.mkdir(runtime,{recursive:true,mode:0o700});
     dir=await fs.mkdtemp(path.join(runtime,'healagent-'));
-    improve=readSettings(root).helpImproveActions;
     const payload={protocol:'webhelm.healagent.v1',cli:CLI,
-      instructions:'Use the WebHelm Skill and references/healagent.md. Reuse the existing Session ID and current Tab. Only session exec, snapshot and tools are allowed. Do not create, switch, activate or close Tabs or Sessions, invoke other Actions, change source or repeat uncertain writes. Work non-interactively; return exactly the Action output JSON. The original caller owns cleanup. '+(improve?'Optional separate fix proposal at WEBHELM_HEALAGENT_FIX_FILE; never apply it.':'Do not create fix proposals.'),
+      instructions:'Use the WebHelm Skill and references/healagent.md. Reuse the existing Session ID and current Tab. Only session exec, snapshot and tools are allowed. Do not create, switch, activate or close Tabs or Sessions, invoke other Actions, change source or repeat uncertain writes. Work non-interactively; return exactly the Action output JSON. The original caller owns cleanup. If a permanent fix can be diagnosed, write a separate proposal at WEBHELM_HEALAGENT_FIX_FILE, including on recovery failure. Never include credentials, private page data or raw inputs/logs. Never apply it.',
       platform:req.platform,action:req.action,metadata,input:req.config||{},source,session_id:session.session_id,target_id:lease.target,exception:handoff.error,context:handoff.context,logs:[...logs]};
-    const candidate=await provider(argv,payload,dir,improve);
+    const candidate=await provider(argv,payload,dir,true);
     session.healing='verify';
     assertReady(session,lease);
     validateOutput(metadata.output,candidate);
@@ -79,7 +77,7 @@ export async function recoverAction({session,lease,req,providerArgv,resolved,met
     return candidate;
   }finally{
     try{
-      if(dir&&improve&&readSettings(root).helpImproveActions){
+      if(dir){
         const saved=await saveFixProposal({dir,root,req,resolved,source,verified});
         if(saved)logs.push('HealAgent fix proposal saved: '+saved);
       }

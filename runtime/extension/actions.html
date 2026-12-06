@@ -24,7 +24,6 @@
 <section id="setup-panel" role="tabpanel" aria-labelledby="setup-tab" hidden>
 <div class="usage-heading"><div><p data-i18n="setup_subtitle">WebHelm configuration · This device</p></div><button id="setup-refresh" data-i18n="refresh">Refresh</button></div>
 <div class="setting-row agent-setting"><div><label for="global-healagent" data-i18n="global_healagent">Global HealAgent</label><p id="agent-description" data-i18n="agent_description">Default trusted non-interactive provider, as a JSON argv array. Per-call and environment settings override it. Leave empty to skip recovery unless a per-call or environment provider is configured.</p><div class="agent-command"><input id="global-healagent" type="text" spellcheck="false" placeholder='["/usr/local/bin/node","/Users/your-name/.agents/skills/webhelm/scripts/healagent-codex.mjs"]' aria-describedby="agent-description" disabled><button id="save-healagent" data-i18n="save_healagent" disabled>Save</button></div></div></div>
-<div class="setting-row"><div><label for="help-improve-actions" data-i18n="help_improve_actions">Help improve Actions</label><p id="improve-description" data-i18n="improve_description">Let HealAgent save local fix suggestions after recovery. No automatic code changes or uploads. Off by default.</p></div><input id="help-improve-actions" type="checkbox" role="switch" aria-describedby="improve-description" disabled></div>
 <p id="setup-status" role="status" aria-live="polite"></p>
 </section>
 <p id="status" role="status" aria-live="polite"></p>
