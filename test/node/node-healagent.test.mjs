@@ -15,6 +15,7 @@ const {createActionRunner}=await import('../../runtime/core/session/action-runne
 const {createSessionExecution}=await import('../../runtime/core/session/execution.mjs');
 const {createSessionSupervisor}=await import('../../runtime/core/worker/session-supervisor.mjs');
 const {createIpcServer}=await import('../../runtime/protocol/server.mjs');
+const {writeSettings}=await import('../../runtime/webhelm-settings.mjs');
 const {localCredits}=await import('../../runtime/local-credits.mjs');
 const {prepareHeal,invokeProvider}=await import('../../runtime/core/session/healagent.mjs');
 const dir=path.join(process.env.WEBHELM_PLATFORM_DIR,'fixture');
@@ -68,8 +69,7 @@ test('original Action hands off to a real provider and existing CLI, verifies on
  t.after(async()=>{await supervisor.disposeAll();await new Promise(r=>server.close(r));fs.rmSync(root,{recursive:true,force:true});});
  let stopped=0;
  const {runPlatform}=createActionRunner({sessions,createSession:()=>{throw Error('must reuse Session')},stopSession:()=>{stopped++},makeExtendedHelpers:async()=>helpers,workerSupervisor:supervisor});
- // A legacy opt-out no longer suppresses proposals.
- fs.writeFileSync(path.join(process.env.WEBHELM_CONFIG_ROOT,'settings.json'),JSON.stringify({helpImproveActions:false}));
+ writeSettings(process.env.WEBHELM_CONFIG_ROOT,true);
  const req={platform:'fixture',action:'read',session_id:'original',healagent:[process.execPath,provider]};
  const previous=process.env.WEBHELM_HEALAGENT;
  delete process.env.WEBHELM_HEALAGENT;
