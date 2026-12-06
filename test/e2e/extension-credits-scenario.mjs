@@ -8,22 +8,22 @@ export async function runCreditsScenario({attach, cdp, env, evaluate, first, moc
     const {LocalCredits}=await import('../../runtime/local-credits.mjs');
     const local=new LocalCredits(path.join(env.WEBHELM_CONFIG_ROOT,'credits.sqlite3'));
     const paidFixture=process.env.WEBHELM_TEST_PAID_ORDER_FILE;
-    const initial=paidFixture?500:20;
+    const initial=paidFixture?1500:20;
     if(paidFixture){
       const fixture=JSON.parse(fs.readFileSync(paidFixture,'utf8'));
-      assert.equal(local.status().balance,0);
+      assert.equal(local.status().balance,1000);
       // Transfer only an isolated pending payment identity, not a balance.
       local.db.prepare('UPDATE wallet SET id=?').run(fixture.walletId);
       local.db.prepare('INSERT INTO pending_topups(id,cents) VALUES(?,500)').run(fixture.id);
       local.close();
       const target=await cdp('Target.createTarget',{url:`chrome-extension://${EXTENSION_ID}/actions.html`});
       const sid=await attach(target.targetId);
-      await waitFor(()=>evaluate(sid,"document.getElementById('balance')?.textContent==='500' && !document.getElementById('reload').disabled"),'actual signed receipt automatically imported via Advance',250);
+      await waitFor(()=>evaluate(sid,"document.getElementById('balance')?.textContent==='1500' && !document.getElementById('reload').disabled"),'actual signed receipt automatically imported via Advance',250);
       const dir=process.env.WEBHELM_USER_EVIDENCE_DIR;
       if(dir){fs.mkdirSync(dir,{recursive:true});const image=await cdp('Page.captureScreenshot',{format:'png'},sid);fs.writeFileSync(path.join(dir,'stripe-topup-neo-master.png'),Buffer.from(image.data,'base64'));}
       await evaluate(sid,"document.getElementById('usage-tab').click()");
       await waitFor(()=>evaluate(sid,"!document.getElementById('usage-panel').hidden && !document.getElementById('usage-refresh').disabled"),'receipt recheck via Usage',200);
-      assert.equal((await request({op:'credits-status'})).balance,500);
+      assert.equal((await request({op:'credits-status'})).balance,1500);
       await cdp('Target.closeTarget',{targetId:target.targetId});
     }else{
       // Isolated local regression fixture only, no real user balance or payment.
@@ -55,7 +55,7 @@ actions:
     credits: 4
   expensive:
     path: actions/paid.mjs
-    credits: 1000
+    credits: 2000
 `);
     fs.writeFileSync(path.join(mockPlatform,'actions','free.mjs'),"export async function run({helpers}){return helpers.page_info()}");
     fs.writeFileSync(path.join(mockPlatform,'actions','paid.mjs'),"export async function run({helpers}){await new Promise(r=>setTimeout(r,1500));return {...await helpers.page_info(),ok:true}}");

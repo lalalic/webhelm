@@ -1,5 +1,5 @@
 import {t,localizeError} from "./i18n.mjs";
-import {ads} from "./commerce-config.mjs";
+import {ads,productionBilling} from "./commerce-config.mjs";
 import {httpsUrl,loadAdImage,validateAdUpload,encodeAdUpload,decodeAdPreview,campaignQuote} from "./ad-creative.mjs";
 
 // Campaign editing is an Advance-only operation. No preview, upload or
@@ -20,7 +20,7 @@ export function createSponsorEditor(){
   let valid=false;
   try{const q=quote();$("budget").textContent="$"+(q.budgetCents/100).toFixed(2);valid=q.valid}catch{$("budget").textContent="—"}
   let destinationValid=false;try{httpsUrl($("destination").value);destinationValid=true}catch{}
-  $("pay").disabled=!draft||previewing||submitting||pricing?.billingEnabled!==true||!valid||!destinationValid;
+  $("pay").disabled=!draft||previewing||submitting||!productionBilling(pricing)||!valid||!destinationValid;
   for(const id of ["days","persons","start-day","destination","upload-ad","use-url","image-file","preview-url","image-url","cancel-url","close-reserve"])$(id).disabled=submitting;
  }
  for(const id of ["days","persons","start-day","destination"])$(id).oninput=updateBudget;
@@ -33,9 +33,9 @@ export function createSponsorEditor(){
    pricing=d;$("start-day").min=d.today;$("start-day").max=new Date(Date.parse(d.today+"T00:00:00Z")+90*86400000).toISOString().slice(0,10);
    if(!$("start-day").value)$("start-day").value=d.today;
    $("persons").max=Math.floor(d.maxBudgetCents/d.unitCents);
-   $("slot-price").textContent=t("ad_unit_price","USD $1 / person / day · Sandbox",(d.unitCents/100).toFixed(2));
+   $("slot-price").textContent=t("ad_unit_price","USD $1 / installation / day",(d.unitCents/100).toFixed(2));
    $("budget-hint").textContent=t("ad_budget_range","Budget range: USD $1–$2",(d.minBudgetCents/100).toFixed(2),(d.maxBudgetCents/100).toFixed(2));
-   $("slot-status").textContent="";
+   $("slot-status").textContent=productionBilling(d)?"":t("payments_unavailable","Payments are not available yet.");
   }catch(e){if(id===priceGeneration)$("slot-status").textContent=localizeError(e.message)}
   finally{if(id===priceGeneration)updateBudget()}
  }
@@ -77,7 +77,7 @@ export function createSponsorEditor(){
    const d=await ads("checkout",{...payload,id:pending.id}),u=new URL(d.checkoutUrl);
    if(u.protocol!=="https:"||u.hostname!=="checkout.stripe.com"||u.username||u.password||u.port)throw Error(t("invalid_payment","Invalid payment link"));
    await chrome.tabs.create({url:u.href});
-   $("slot-status").textContent=t("stripe_return","Stripe Sandbox · Return to Advance after checkout.");
+   $("slot-status").textContent=t("stripe_return","Return to Advance after checkout.");
   }catch(e){$("slot-status").textContent=localizeError(e.message)}finally{submitting=false;updateBudget()}
  };
 

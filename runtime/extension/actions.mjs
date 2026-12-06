@@ -2,7 +2,7 @@ import {createSponsorEditor} from "./sponsor.mjs";
 import {platformSummary} from "./platform-summary.mjs";
 import {platformInstallState,platformLogo} from "./platform-install-state.mjs";
 import {t, localizePage, localizeError} from "./i18n.mjs";
-import {api} from "./commerce-config.mjs";
+import {api,productionBilling} from "./commerce-config.mjs";
 import {usageSeries,localActivityTime,usageRatio} from "./usage.mjs";
 localizePage();
 const sponsorEditor=createSponsorEditor();
@@ -302,9 +302,9 @@ $("save-healagent").onclick=()=>{
 $("search").addEventListener("input",render);$("reload").onclick=()=>work(async()=>{await refresh();await refreshWallet(true)});
 $("usage-refresh").onclick=()=>work(async()=>{await refreshWallet(true);await refreshStats()});
 $("topup").onclick=()=>work(async()=>{
- const d=await request("credits-topup",{cents:500});
+ const d=await request("credits-topup",{cents:100});
  const url=new URL(d.checkoutUrl);if(url.protocol!=="https:"||url.hostname!=="checkout.stripe.com"||url.username||url.password||url.port)throw Error(t("invalid_checkout","Invalid Stripe checkout link"));
- pendingTopups=true;await chrome.tabs.create({url:url.href});$("status").textContent=t("stripe_return","Stripe Sandbox · Return to Advance after checkout.");
+ pendingTopups=true;await chrome.tabs.create({url:url.href});$("status").textContent=t("stripe_return","Return to Advance after checkout.");
 });
 function checkReturned(){if(document.visibilityState==="visible"&&!busy&&(Date.now()-lastReceiptCheck>=30000)){lastReceiptCheck=Date.now();work(()=>refreshWallet(true))}}
 document.addEventListener("visibilitychange",checkReturned);window.addEventListener("focus",checkReturned);
@@ -312,7 +312,7 @@ setInterval(()=>{if(pendingTopups&&document.visibilityState==="visible"&&!busy&&
 work(async()=>{
  await readCache();render();syncLoading();
  const errors=[];
- const health=api("health").then(h=>{billingEnabled=h.billingEnabled===true}).catch(()=>{});
+ const health=api("health").then(h=>{billingEnabled=productionBilling(h);$("payment-availability").hidden=billingEnabled}).catch(()=>{});
  try{await refresh()}catch(e){errors.push(t("actions_error","Actions: $1",localizeError(e.message)))}
  try{await refreshWallet(true)}catch(e){errors.push(t("credits_error","Credits: $1",localizeError(e.message)))}
  try{await refreshStats()}catch(e){errors.push(t("stats_error","Statistics: $1",localizeError(e.message)))}

@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {generateKeyPairSync,sign,randomUUID} from 'node:crypto';
-import {LocalCredits,actionSucceeded} from '../../runtime/local-credits.mjs';
+import {DatabaseSync} from 'node:sqlite';
+import {LocalCredits,INITIAL_CREDITS,TOPUP_CENTS,actionSucceeded} from '../../runtime/local-credits.mjs';
 import {actionDefinition} from '../../runtime/platforms.mjs';
 test('legacy and new action pricing, defaults zero, invalid prices rejected',()=>{
  const manifest={platform:'fixture',actions:{free:'actions/a.mjs',default:{path:'actions/b.mjs'},paid:{path:'actions/c.mjs',credits:3},zero:{path:'actions/d.mjs',credits:0},bad:{path:'actions/e.mjs',credits:-1},float:{path:'actions/f.mjs',credits:1.2}}};
@@ -24,7 +25,8 @@ test('offline local SQLite receipt and per-action counter: duplicate, failed, re
  let store=new LocalCredits(file,opts);
  const orig={id:randomUUID(),walletId:store.status().id,credits:500,mode:'test'};
  const signed={...orig,signature:sign(null,Buffer.from(JSON.stringify(orig)),privateKey).toString('hex')};
- assert.equal(store.status().balance,0);
+ assert.equal(store.status().balance,1000);
+ store.db.prepare('UPDATE wallet SET balance=0').run();
  assert.throws(()=>store.reserve('fixture','paid',3),/Insufficient/);
  const free=store.reserve('fixture','free',0);
  assert.deepEqual(store.settle(free,true),{charged:0,balance:0});
@@ -113,4 +115,42 @@ test('shared wallet has Profile-specific history and usage',t=>{
   assert.equal(a.status().usage.reduce((n,r)=>n+r.credits,0),2);
   assert.equal(b.status().usage.reduce((n,r)=>n+r.credits,0),3);
  }finally{a.close();b.close()}
+});
+
+
+test('welcome grant is exactly once per installation, including legacy wallets and multiple Profiles',t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'wh-welcome-credit-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const file=path.join(root,'credits.sqlite3');
+ const legacy=new DatabaseSync(file);
+ legacy.exec('CREATE TABLE wallet(id TEXT PRIMARY KEY,balance INTEGER NOT NULL CHECK(balance>=0))');
+ const wallet=randomUUID();legacy.prepare('INSERT INTO wallet VALUES(?,?)').run(wallet,237);legacy.close();
+ let a=new LocalCredits(file,{profile:'default'});const b=new LocalCredits(file,{profile:'work'});
+ assert.equal(INITIAL_CREDITS,1000);assert.equal(a.status().balance,1237);assert.equal(b.status().balance,1237);assert.equal(a.status().id,wallet);
+ a.settle(a.reserve('fixture','action',10),true);a.close();b.close();
+ a=new LocalCredits(file);assert.equal(a.status().balance,1227);assert.equal(a.db.prepare('SELECT count(*) AS n FROM wallet_grants').get().n,1);a.close();
+});
+test('one-dollar topup is recognized but production checkout stays disabled without a trusted signer',async t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'wh-topup-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const store=new LocalCredits(path.join(root,'credits.sqlite3'));t.after(()=>store.close());
+ assert.ok(TOPUP_CENTS.includes(100));
+ await assert.rejects(store.topup(100),/Payments are not available/);
+ assert.equal(store.status().pending.length,0);assert.equal(store.status().balance,1000);
+});
+
+test('legacy pending test-mode Checkout stays claimable after production cutover',t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'wh-legacy-checkout-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const file=path.join(root,'credits.sqlite3');
+ const before=new LocalCredits(file);
+ const id=randomUUID();
+ before.db.prepare('INSERT INTO pending_topups(id,cents) VALUES(?,500)').run(id);
+ before.db.exec('ALTER TABLE pending_topups RENAME TO pending_old');
+ before.db.exec("CREATE TABLE pending_topups(id TEXT PRIMARY KEY,cents INTEGER NOT NULL,state TEXT NOT NULL DEFAULT 'pending')");
+ before.db.exec('INSERT INTO pending_topups(id,cents,state) SELECT id,cents,state FROM pending_old');
+ before.db.exec('DROP TABLE pending_old');
+ before.close();
+ const after=new LocalCredits(file);
+ try{
+  assert.deepEqual(after.status().pending.map(x=>({...x})),[{id,cents:500,mode:'test'}]);
+  assert.equal(after.status().balance,1000);
+ }finally{after.close()}
 });

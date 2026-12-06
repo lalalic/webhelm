@@ -73,6 +73,8 @@ webhelm status
 
 Setup 自动安装 Runtime，无需手动克隆仓库。首次安装后，在 WebHelm Chrome Profile 中登录需要使用的网站。
 
+每个安装赠送 1000 点数，付费 Action 仅在成功时扣费。充值比例为 1 美元兑 100 点数，正式支付服务验证完成后开放充值。
+
 通过 **Advance → Sponsor（赞助）** 配置广告图片及投放计划。Idle 页面仅展示广告或默认宣传图与使用统计。
 
 ### 多个 Chrome Profile
