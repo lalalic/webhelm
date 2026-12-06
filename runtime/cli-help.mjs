@@ -130,7 +130,7 @@ Output: JSON with status, Actions checkout path, daemon and browser details.
 
 Example:
   webhelm setup`,
-  upgrade: `webhelm upgrade — update the npm Runtime when safely idle\n\nUsage:\n  webhelm upgrade [--force]\n\nChecks npm once. Stages newer Runtime without executing install scripts.\nCutover waits until all Sessions and in-flight queue workers are idle;\notherwise reports deferred and retries on the next hourly LaunchAgent run.\nOld daemons without the upgrade protocol defer safely.\n--force bypasses idle checks and sends SIGTERM to the verified WebHelm\ndaemon (including legacy versions), which is then restarted.\nActive Sessions and in-flight queue work may be interrupted.\nThe hourly updater never uses --force.\nNever updates a source-mode checkout or deliberately restarts Chrome.\n\nOutput: JSON current, upgraded, deferred, or source_checkout.`,
+  upgrade: `webhelm upgrade — update the npm Runtime when safely idle\n\nUsage:\n  webhelm upgrade [--force]\n\nChecks npm once. Stages newer Runtime without executing install scripts.\nCutover waits until all Sessions and in-flight queue workers are idle;\notherwise reports deferred and retries on the next hourly LaunchAgent run.\nOld daemons without the upgrade protocol defer safely.\n--force bypasses ordinary Session blockers while preserving restart-tolerant\nSessions through handoff. Ordinary Sessions may be stopped. If protected\nownership cannot be handed off safely, the upgrade is deferred.\nThe hourly updater never uses --force.\nNever updates a source-mode checkout or deliberately restarts Chrome.\n\nOutput: JSON current, upgraded, deferred, or source_checkout.`,
   status: `webhelm status — inspect managed browser and daemon
 
 Usage:

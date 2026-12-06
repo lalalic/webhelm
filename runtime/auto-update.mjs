@@ -146,11 +146,11 @@ export async function upgradeRuntime({home=os.homedir(),source=SOURCE,nodePath=p
       throw error;
     }
     if(localCandidate&&!force&&upToDate&&currentTarget===staged.path)return {status:'current',upgraded:false,version:target};
-    if(!force && daemon){
+    if(daemon && (!force || daemon.force_handoff===true || (daemon.session_count??1)>0)){
       let gate;
-      try{gate=await ipc({op:'upgrade-prepare'});}
+      try{gate=await ipc({op:'upgrade-prepare',...(force&&daemon.force_handoff===true?{force:true}:{})});}
       catch(error){return {status:'deferred',upgraded:false,reason:'daemon_upgrade_protocol_unavailable',detail:error.message,latest:target};}
-      if(!gate?.ready)return {status:'deferred',upgraded:false,reason:gate?.reason||'daemon_busy',latest:target,session_count:gate?.session_count};
+      if(!gate?.ready)return {status:'deferred',upgraded:false,reason:force&&!daemon.force_handoff?'legacy_force_handoff_unavailable':gate?.reason||'daemon_busy',latest:target,session_count:gate?.session_count,detail:gate?.detail};
       prepared=true;
     }
     prior=currentTarget;
@@ -161,7 +161,7 @@ export async function upgradeRuntime({home=os.homedir(),source=SOURCE,nodePath=p
     const poller=installPoller({home,cliPath,nodePath,apply});
     if(['staged_not_loaded','skipped'].includes(guard.status)||
        ['staged_not_loaded','skipped'].includes(poller.status))throw Error('Runtime LaunchAgent activation failed');
-    if(force && daemon){
+    if(force && daemon && !prepared){
       const stopped=await restart(daemon,{home,ipc});
       if(!stopped?.stopping)throw Error('Forced daemon restart was not accepted');
       committed=true;

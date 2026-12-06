@@ -154,34 +154,33 @@ test('legacy global CLI migrates pinned runtime link, preserving all foreign lin
   }finally{fs.rmSync(home,{recursive:true,force:true});}
 });
 
-test('explicit force upgrades an unsupported legacy daemon despite active Sessions',async()=>{
-  const home=tempHome();
-  try{
-    const calls=[];
-    const {options}=deps(home);
-    options.ipc=async({op})=>{
-      calls.push(op);
-      if(op==='ping')return {ok:true,pid:12345,version:local,session_count:3};
-      throw Error('unknown op: '+op);
-    };
-    options.restart=async(daemon,{ipc})=>{
-      assert.equal(daemon.session_count,3);
-      assert.equal((await ipc({op:'ping'})).pid,12345);
-      calls.push('SIGTERM');
-      return {stopping:true,stopped:true,pid:daemon.pid};
-    };
-    const result=await upgradeRuntime({...options,force:true});
-    assert.equal(result.status,'upgraded');
-    assert.equal(result.forced,true);
-    assert.equal(result.sessions_before_restart,3);
-    assert.equal(result.to,newer);
-    assert.ok(calls.includes('SIGTERM'));
-    assert.ok(!calls.includes('upgrade-prepare'));
-    assert.ok(!calls.includes('upgrade-commit'));
-    assert.equal(JSON.parse(fs.readFileSync(path.join(currentRuntimePath(home),'package.json'))).version,newer);
-  }finally{fs.rmSync(home,{recursive:true,force:true});}
+test('force never signals an unsupported legacy daemon with resident Sessions',async()=>{
+ const home=tempHome();
+ try{
+  const {options}=deps(home);
+  const calls=[];
+  options.ipc=async({op})=>{calls.push(op);if(op==='ping')return {ok:true,pid:12345,version:local,session_count:3};throw Error('unknown op: '+op)};
+  options.restart=async()=>{throw Error('must not signal')};
+  const result=await upgradeRuntime({...options,force:true});
+  assert.equal(result.status,'deferred');
+  assert.ok(calls.includes('upgrade-prepare'));
+ }finally{fs.rmSync(home,{recursive:true,force:true})}
 });
-
+test('force-capable daemon uses protected handoff, not SIGTERM',async()=>{
+ const home=tempHome();
+ try{
+  const {options}=deps(home);let committed=false;
+  options.ipc=async req=>{
+   if(req.op==='ping')return {ok:true,pid:committed?98765:12345,version:committed?newer:local,session_count:2,force_handoff:true};
+   if(req.op==='upgrade-prepare'){assert.equal(req.force,true);return {ready:true,resident_sessions:1}}
+   if(req.op==='upgrade-commit'){committed=true;return {stopping:true}}
+   throw Error('unexpected op: '+req.op);
+  };
+  options.restart=async()=>{throw Error('must not signal')};
+  const result=await upgradeRuntime({...options,force:true});
+  assert.equal(result.status,'upgraded');assert.equal(result.forced,true);assert.equal(committed,true);
+ }finally{fs.rmSync(home,{recursive:true,force:true})}
+});
 test('force restarts an already current daemon; normal upgrade does not',async()=>{
   const home=tempHome();
   try{
@@ -209,6 +208,7 @@ test('forced SIGTERM timeout does not roll the Runtime pointer back',async()=>{
     const old=stageRuntimeForLoginGuard({home,source});
     activateRuntime(old.path,{home});
     const {options}=deps(home);
+    options.ipc=async()=>({ok:true,pid:12345,version:local,session_count:0});
     options.restart=async()=>({stopping:true,stopped:false});
     const result=await upgradeRuntime({...options,force:true});
     assert.equal(result.reason,'daemon_shutdown_timeout');

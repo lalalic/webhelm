@@ -177,10 +177,16 @@ try{
  const target=before.find(t=>t.url===url+'/');
  assert.ok(target,'resident tab exists');
  for(let i=0;i<2;i++){
+  let ordinary;
+  if(i===1){
+   await request('workspace-create',{name:'Ordinary',pool_size:1,block_runtime_restart:true});
+   ordinary=await request('start',{workspace:'Ordinary',url:url+'/ordinary'});
+   assert.equal((await request('restart-state')).restart_allowed,false);
+  }
   const nextVersion=JSON.parse(fs.readFileSync(path.join(releases[i+1],'package.json'))).version;
   const exited=once(daemon,'exit');
   let next;
-  const upgrade=await upgradeRuntime({home,source:releases[i+1],latest:async()=>nextVersion,localCandidate:true,apply:false,
+  const upgrade=await upgradeRuntime({home,source:releases[i+1],latest:async()=>nextVersion,localCandidate:true,apply:false,force:i===1,
     ipc:({op,...args})=>request(op,args),verify:async()=>{
      await exited;
      if(i===0){
@@ -209,7 +215,15 @@ try{
   const list=await request('list');assert.equal(list.session_count,1);assert.equal(list.sessions[0].session_id,s.session_id);assert.equal(list.sessions[0].target_id,s.target_id);
   assert.equal((await request('exec',{session_id:s.session_id,code:'await js("document.querySelector(\'#v\').value")'})).value,'preserved');
   const after=await evaluate(sid,'chrome.tabs.query({}).then(t=>t.map(x=>({id:x.id,url:x.url,groupId:x.groupId,active:x.active})).sort((a,b)=>a.id-b.id))');
-  assert.deepEqual(after,before,'Tab, group and active state unchanged');
+  if(i===1){
+   assert.deepEqual(after.find(t=>t.id===target.id),target,'Resident Tab, URL, group and active state unchanged');
+   assert.ok(!list.sessions.some(x=>x.session_id===ordinary.session_id));
+   // Remove the disposable ordinary group before comparing later Extension reloads.
+   await request('workspace-delete',{name:'Ordinary'});
+   const current=await evaluate(sid,'chrome.tabs.query({}).then(t=>t.map(x=>({id:x.id,url:x.url,groupId:x.groupId,active:x.active})).sort((a,b)=>a.id-b.id))');
+   assert.deepEqual(current,before);
+   console.log('PASS: forced upgrade preserves resident Session while ordinary Session is stopped');
+  }else assert.deepEqual(after,before,'Tab, group and active state unchanged');
   console.log(JSON.stringify({handoff:i+1,session_id:s.session_id,target_id:s.target_id,tab_id:target.id,daemon_pid:ping.pid,chrome_pid:chrome.pid,tab_state_preserved:true}));
  }
  // The only managed Tab is leased. No legacy Idle-page migration is needed

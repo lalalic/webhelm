@@ -27,6 +27,17 @@ export function restartPlan(sessions,workspaces,designIds=[]){
   return {session_count:sessions.size,blocking_session_count,blocking_lease_count,
     restart_allowed:!blocking_session_count&&!blocking_lease_count&&records.length<=24,records};
 }
+// Force may discard ordinary Sessions, never a restart-tolerant workspace's
+// owned tab. If its Session cannot be handed off safely, defer rather than
+// navigating the resident page or claiming it was preserved.
+export function forcedRestartPlan(sessions,workspaces,designIds=[]){
+ const plan=restartPlan(sessions,workspaces,designIds);
+ const protectedNames=new Set(workspaces.filter(w=>w.blockRuntimeRestart===false).map(w=>w.name));
+ const residentIds=new Set(plan.records.map(r=>r.session_id));
+ const unsafe=[...sessions.values()].filter(s=>protectedNames.has(s.workspace)&&!residentIds.has(s.session_id));
+ if(unsafe.length||plan.records.length>24)throw Error('Restart-tolerant Session cannot be safely handed off');
+ return {...plan,restart_allowed:true};
+}
 export function handoffPath(runtime){return path.join(runtime,'node-session-handoff.json');}
 export function writeHandoff(runtime,records,chrome){
   if(!records.length)return;

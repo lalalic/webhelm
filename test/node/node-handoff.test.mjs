@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {restartPlan,writeHandoff,readHandoff,restoreHandoff,handoffPath} from '../../runtime/core/session/handoff.mjs';
+import {restartPlan,forcedRestartPlan,writeHandoff,readHandoff,restoreHandoff,handoffPath} from '../../runtime/core/session/handoff.mjs';
 import {workspaceOperation} from '../../runtime/core/control/workspace-operation.mjs';
 const session=()=>({session_id:'session',workspace:'WeChat',targetId:'target',rootTargetId:'target',targets:new Set(['target']),leasedTabs:new Map([['target',7]]),idleUrls:new Map([['target','http://127.0.0.1:19481/helm.html?workspace=WeChat&role=idle']]),initScripts:new Map()});
 const workspace=()=>({name:'WeChat',initialized:true,blockRuntimeRestart:false,groupId:2,leasedTabIds:[7],tabs:[{tabId:7,groupId:2,url:'https://example.com'}]});
@@ -44,4 +44,15 @@ test('Workspace management forwards explicit restart tolerance',async()=>{
  await workspaceOperation({op:'workspace-configure',name:'WeChat',block_runtime_restart:false},async(_s,method,value)=>{args={method,value};});
  assert.equal(args.method,'workspace.configure');assert.equal(args.value.blockRuntimeRestart,false);
  await assert.rejects(workspaceOperation({op:'workspace-configure',name:'WeChat',block_runtime_restart:'false'},()=>{}),/boolean/);
+});
+
+
+test('forced handoff ignores ordinary blockers but protects all resident Sessions',()=>{
+ const s=session(),w=workspace();
+ const other={...s,session_id:'ordinary',workspace:'WebHelm',targetId:'other',rootTargetId:'other',targets:new Set(['other']),leasedTabs:new Map([['other',8]])};
+ const sessions=new Map([[s.session_id,s],[other.session_id,other]]);
+ const groups=[w,{name:'WebHelm',initialized:true,blockRuntimeRestart:true,groupId:3,leasedTabIds:[8],tabs:[{tabId:8,groupId:3,url:'https://example.com'}]}];
+ assert.equal(restartPlan(sessions,groups).restart_allowed,false);
+ const plan=forcedRestartPlan(sessions,groups);assert.equal(plan.restart_allowed,true);assert.deepEqual(plan.records.map(r=>r.session_id),['session']);
+ s.inFlight=1;assert.throws(()=>forcedRestartPlan(sessions,groups),/cannot be safely handed off/);
 });

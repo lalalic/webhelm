@@ -4,7 +4,7 @@ import net from 'node:net';
 import {createIpcServer} from './protocol/server.mjs';
 import {createBrowserHelpers} from './core/browser/helpers.mjs';
 import {createSessionDemo} from './core/demo/session-demo.mjs';
-import {restartPlan,writeHandoff,readHandoff,restoreStartupHandoff} from './core/session/handoff.mjs';
+import {restartPlan,forcedRestartPlan,writeHandoff,readHandoff,restoreStartupHandoff} from './core/session/handoff.mjs';
 import {verifyPreparedChrome} from './core/control/prepared-chrome.mjs';
 import {connectInstalledExtension,updateInstalledExtension} from './core/control/extension-release.mjs';
 import {acquireMaintenanceLock} from './maintenance-lock.mjs';
@@ -51,29 +51,29 @@ const pending = new Map();
 let shutdownDaemon, socket, nextId = 1, browserWs, reconnecting = false, shuttingDown = false;
 let queueRegistry, queueRegistryInit, managedChrome;
 let profileDeleting=false,startupPrepared=process.env.WEBHELM_MANAGED_PREPARED==='1';
-let upgradePending=startupPrepared, upgradeTimeout=null, activeRequests=0, pendingSessionStarts=0;
+let forceUpgrade=false,residentUpgradeIds=new Set(),upgradePending=startupPrepared, upgradeTimeout=null, activeRequests=0, pendingSessionStarts=0;
 let actionsActivating=false,upgradeCommitted=false,startupHandoff=null,idleHost,extensionUpdating=false;
 function releaseUpgrade() {
   clearTimeout(upgradeTimeout); upgradeTimeout=null;
   if(!upgradePending||upgradeCommitted)return;
-  upgradePending=false;startupPrepared=false;
+  upgradePending=false;startupPrepared=false;forceUpgrade=false;
   if(queueRegistry && process.env.WEBHELM_QUEUE_PAUSED!=='1')queueRegistry.setPaused(false);
 }
-async function restartState(){
+async function restartState(force=false){
   const mock=process.env.WEBHELM_CDP_URL&&process.env.WEBHELM_NO_PROFILE_EXTENSION_PROBE==='1'&&sessions.size===0;
   const {workspaces}=mock?{workspaces:[]}:await extensionCall(null,'workspace.list');
   const design=mock?[]:await extensionCall(null,'workspace.control.design.records');
-  return restartPlan(sessions,workspaces,design);
+  return (force?forcedRestartPlan:restartPlan)(sessions,workspaces,design);
 }
-async function prepareUpgrade() {
+async function prepareUpgrade(force=false) {
   if(!shutdownDaemon)return {ok:true,deferred:true,reason:'daemon_starting'};
   if(upgradePending||actionsActivating||extensionUpdating)return {ok:true,deferred:true,reason:'already_preparing'};
   if(activeRequests!==1||pendingSessionStarts||pendingLeaseTabIds.size||controlPollActive||managedChromeGuard.busy()||(queueRegistry?.activeCount()||0))
     return {ok:true,deferred:true,reason:'daemon_busy',session_count:sessions.size};
-  upgradePending=true;
+  upgradePending=true;forceUpgrade=force;
   try{
     if(queueRegistry)await queueRegistry.stopScheduler();
-    const plan=await restartState();
+    const plan=await restartState(force);
     if(!plan.restart_allowed){releaseUpgrade();return {ok:true,deferred:true,reason:'daemon_busy',...plan,records:undefined};}
     upgradeTimeout=setTimeout(releaseUpgrade,60000);upgradeTimeout.unref?.();
     return {ok:true,ready:true,pid:process.pid,version:PACKAGE_VERSION,resident_sessions:plan.records.length};
@@ -461,18 +461,18 @@ export async function handle(req){if(profileDeleting&&req.op!=='ping')throw Erro
   }
   case'profile-stop':return stopNamedProfile({name:PROFILE_NAME,busy:()=>!shutdownDaemon||activeRequests!==1||sessions.size||pendingSessionStarts||pendingLeaseTabIds.size||controlPollActive||managedChromeGuard.busy()||queueRegistry?.activeCount()||queueRegistry?.list().items.length,pause:()=>{upgradePending=true;},release:releaseUpgrade,queue:queueRegistry,restartState,shutdown:()=>shutdownDaemon?.()});
   case'restart-state':{const {records,...result}=await restartState();return result;}
-  case'upgrade-prepare':return prepareUpgrade();
+  case'upgrade-prepare':return prepareUpgrade(req.force===true);
   case'upgrade-release':releaseUpgrade();return {ok:true,released:true};
   case'upgrade-commit':{
     if(!upgradePending||upgradeCommitted)throw Error('Runtime upgrade has not been prepared');
-    const plan=await restartState();
+    const plan=await restartState(forceUpgrade);
     if(!upgradePending||!plan.restart_allowed)throw Error('Runtime handoff no longer safe');
-    writeHandoff(RUNTIME,plan.records,managedChrome);upgradeCommitted=true;
+    writeHandoff(RUNTIME,plan.records,managedChrome);residentUpgradeIds=new Set(plan.records.map(r=>r.session_id));upgradeCommitted=true;
     clearTimeout(upgradeTimeout);upgradeTimeout=null;
     setTimeout(()=>shutdownDaemon?.(),150).unref();
     return {ok:true,stopping:true,pid:process.pid};
   }
-  case'ping':return {ok:true,profile:PROFILE_NAME,pid:process.pid,upgrade_pending:upgradePending,implementation:'node',release_root:fileURLToPath(new URL('../',import.meta.url)).replace(/[\\/]$/,''),version:PACKAGE_VERSION,queue_paused:upgradePending||process.env.WEBHELM_QUEUE_PAUSED==='1',session_count:sessions.size,managed_chrome:managedChrome||{profile_dir:PROFILE_DIR, endpoint:process.env.WEBHELM_CDP_URL||'http://127.0.0.1:9222',reused:true},chrome_guard:managedChromeGuard.status()};case'guard-check':{let status=await managedChromeGuard.tick();for(let retry=0;retry<6 && status.status!=='healthy' && !status.skipped;retry++){await delay(800);status=await managedChromeGuard.tick();}if(status.status!=='healthy' && !status.skipped)throw Error(`WebHelm Chrome health degraded: ${status.error||status.status}`);return {ok:true,chrome_guard:status};}case'heartbeat':return heartbeatSession(req.session_id);case'list':return {session_count:sessions.size,sessions:[...sessions.values()].map(s=>({session_id:s.session_id,workspace:s.workspace,target_id:s.targetId,last_used_at:s.last_used_at,user_action:userActionView(s)}))};case'start-local-file':if(typeof req.file!=='string')throw Error('--file required');return createSession(req);case'start':return createSession(req);case'exec':return execute(req);case'stop':return stopSession(req.session_id);case'stop-all':return stopAllSessions();case'stop-workspace':{if(typeof req.workspace!=='string'||!req.workspace.trim())throw Error('workspace required');return stopWorkspaceSessions(req.workspace)}case'capacity':return workspaceCapacity(req);case'workspace-create':case'workspace-configure':case'workspace-resize':case'workspace-delete':return workspaceOperation(req,extensionCall);case'queue-enqueue':return (await getQueueRegistry()).enqueue(req);case'queue-list':return (await getQueueRegistry()).list();case'queue-receipt':return (await getQueueRegistry()).receipt(req.queue_id);case'queue-cancel':return (await getQueueRegistry()).cancel(req.queue_id);case'design-start-local-file':if(typeof req.file!=='string')throw Error('--file required');return startDesignMode(req);case'design-start':return startDesignMode(req);case'design-attach':return attachDesignMode(req.session_id);case'design-stop':return stopDesignMode(req.session_id);case'design-status':return designStatus();case'demo':return demoRequest(req);case'stats-status':return {...installationStats().status(),localUsage:installationStats().localUsage()};case'credits-status':return localCredits().status();case'credits-topup':return localCredits().topup(req.cents);case'credits-refresh':return localCredits().refresh();case'credits-import':return localCredits().importReceipt(req.receipt);case'platform-run':return runPlatform(req);default:throw Error(`unknown op: ${req.op}`)}}
+  case'ping':return {ok:true,profile:PROFILE_NAME,pid:process.pid,upgrade_pending:upgradePending,force_handoff:true,implementation:'node',release_root:fileURLToPath(new URL('../',import.meta.url)).replace(/[\\/]$/,''),version:PACKAGE_VERSION,queue_paused:upgradePending||process.env.WEBHELM_QUEUE_PAUSED==='1',session_count:sessions.size,managed_chrome:managedChrome||{profile_dir:PROFILE_DIR, endpoint:process.env.WEBHELM_CDP_URL||'http://127.0.0.1:9222',reused:true},chrome_guard:managedChromeGuard.status()};case'guard-check':{let status=await managedChromeGuard.tick();for(let retry=0;retry<6 && status.status!=='healthy' && !status.skipped;retry++){await delay(800);status=await managedChromeGuard.tick();}if(status.status!=='healthy' && !status.skipped)throw Error(`WebHelm Chrome health degraded: ${status.error||status.status}`);return {ok:true,chrome_guard:status};}case'heartbeat':return heartbeatSession(req.session_id);case'list':return {session_count:sessions.size,sessions:[...sessions.values()].map(s=>({session_id:s.session_id,workspace:s.workspace,target_id:s.targetId,last_used_at:s.last_used_at,user_action:userActionView(s)}))};case'start-local-file':if(typeof req.file!=='string')throw Error('--file required');return createSession(req);case'start':return createSession(req);case'exec':return execute(req);case'stop':return stopSession(req.session_id);case'stop-all':return stopAllSessions();case'stop-workspace':{if(typeof req.workspace!=='string'||!req.workspace.trim())throw Error('workspace required');return stopWorkspaceSessions(req.workspace)}case'capacity':return workspaceCapacity(req);case'workspace-create':case'workspace-configure':case'workspace-resize':case'workspace-delete':return workspaceOperation(req,extensionCall);case'queue-enqueue':return (await getQueueRegistry()).enqueue(req);case'queue-list':return (await getQueueRegistry()).list();case'queue-receipt':return (await getQueueRegistry()).receipt(req.queue_id);case'queue-cancel':return (await getQueueRegistry()).cancel(req.queue_id);case'design-start-local-file':if(typeof req.file!=='string')throw Error('--file required');return startDesignMode(req);case'design-start':return startDesignMode(req);case'design-attach':return attachDesignMode(req.session_id);case'design-stop':return stopDesignMode(req.session_id);case'design-status':return designStatus();case'demo':return demoRequest(req);case'stats-status':return {...installationStats().status(),localUsage:installationStats().localUsage()};case'credits-status':return localCredits().status();case'credits-topup':return localCredits().topup(req.cents);case'credits-refresh':return localCredits().refresh();case'credits-import':return localCredits().importReceipt(req.receipt);case'platform-run':return runPlatform(req);default:throw Error(`unknown op: ${req.op}`)}}
 export const serve=createIpcServer({handle,onStart:()=>{activeRequests++},onFinish:()=>{activeRequests--}});
 let statsReporter;
 function syncInstallationStats(){if(!shuttingDown)void statsReporter?.kick();}
@@ -495,6 +495,6 @@ async function main(){fs.mkdirSync(RUNTIME,{recursive:true,mode:0o700});let lock
   const siteTimer=setInterval(()=>siteKeepalive.tick().catch(e=>console.warn(`WebHelm site keep-alive: ${e.message}`)),Math.max(1000,Number(process.env.WEBHELM_SITE_HEARTBEAT_POLL_MS)||30000));
   pollExtensionControl().catch(()=>{});
   siteKeepalive.tick().catch(()=>{});
-  const cleanup=shutdownDaemon=async({deleteLayout,unlock}={})=>{if(shuttingDown)return;shuttingDown=true;clearInterval(controlTimer);clearInterval(siteTimer);clearInterval(actionsTimer);await statsReporter.stop();managedChromeGuard.stop();if(queueRegistry)await queueRegistry.shutdown().catch(()=>{});if(!upgradeCommitted)await stopAllSessions().catch(()=>{});await workerSupervisor.disposeAll();idleHost?.close();socket?.close();try{if(isFileSocket()&&fs.existsSync(SOCKET))fs.unlinkSync(SOCKET)}catch{}try{fs.closeSync(lockfd);fs.unlinkSync(LOCK)}catch{}if(deleteLayout){try{removeProfileDirectories(deleteLayout)}catch(e){console.error('Profile deletion failed: '+e.message);unlock?.();process.exit(1)}}unlock?.();process.exit(0)};process.on('SIGTERM',cleanup);process.on('SIGINT',cleanup);process.once('exit',()=>workerSupervisor.killAll())}
+  const cleanup=shutdownDaemon=async({deleteLayout,unlock}={})=>{if(shuttingDown)return;shuttingDown=true;clearInterval(controlTimer);clearInterval(siteTimer);clearInterval(actionsTimer);await statsReporter.stop();managedChromeGuard.stop();if(queueRegistry)await queueRegistry.shutdown().catch(()=>{});if(!upgradeCommitted)await stopAllSessions().catch(()=>{});else if(forceUpgrade)await stopMatchingSessions(sessions,s=>!residentUpgradeIds.has(s.session_id),stopSession).catch(()=>{});await workerSupervisor.disposeAll();idleHost?.close();socket?.close();try{if(isFileSocket()&&fs.existsSync(SOCKET))fs.unlinkSync(SOCKET)}catch{}try{fs.closeSync(lockfd);fs.unlinkSync(LOCK)}catch{}if(deleteLayout){try{removeProfileDirectories(deleteLayout)}catch(e){console.error('Profile deletion failed: '+e.message);unlock?.();process.exit(1)}}unlock?.();process.exit(0)};process.on('SIGTERM',cleanup);process.on('SIGINT',cleanup);process.once('exit',()=>workerSupervisor.killAll())}
 if(process.argv[2]==='daemon')main().catch(e=>{console.error(e);process.exit(1)});
 export {request,SOCKET,RUNTIME};
