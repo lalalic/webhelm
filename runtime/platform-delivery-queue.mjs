@@ -250,6 +250,10 @@ export class PlatformDeliveryQueue extends DurableQueueCore {
           this.transition(item.id,item.lease_owner,'SENDING',retry?'QUEUED':'FAILED',{
             delay:retry?this.intervalMs/1000:0,receipt:this.policy.failClosedSends?'send_outcome_unknown;'+diagnostic:diagnostic});
         } else if (row?.state==='CHECKING') {
+          if(!sid && /^(?:Error: )?Workspace .+ pool is exhausted at size [0-9]+$/.test(String(error?.message||error))){
+            this.transition(item.id,item.lease_owner,'CHECKING','QUEUED',{delay:this.intervalMs/1000,receipt:'workspace_capacity'});
+            return;
+          }
           const retry=row.attempts<retries;
           this.transition(item.id,item.lease_owner,'CHECKING',retry?'QUEUED':'FAILED',{
             delay:retry?this.intervalMs/1000:0,receipt:diagnostic,incrementAttempt:true});

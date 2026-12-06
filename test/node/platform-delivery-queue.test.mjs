@@ -201,3 +201,17 @@ test('failed validation stays QUEUED and blocks later actions in the same FIFO g
   assert.equal(f.q.claim('worker-2'),null,'successor must not run while validation is unconfirmed');
   assert.equal(f.q.rows().find(r=>r.id===second.queue_id).state,'QUEUED');
 });
+
+test('temporary Workspace capacity pressure does not spend an Action attempt',async t=>{
+ const f=fixture({...policy,retries:0});t.after(f.clean);
+ const a=add(f.q,'A','one','capacity');
+ f.q.startSession=async()=>{throw Error('Workspace WebHelm pool is exhausted at size 1')};
+ await f.q.process(f.q.claim('first'));
+ assert.equal(f.q.receipt(a.queue_id).state,'QUEUED');
+ assert.equal(f.q.receipt(a.queue_id).attempts,0);
+ assert.equal(f.q.receipt(a.queue_id).receipt,'workspace_capacity');
+ f.advance(112);f.q.startSession=f.options.startSession;
+ await f.q.process(f.q.claim('second'));
+ assert.equal(f.q.receipt(a.queue_id).state,'SENT');
+ assert.equal(f.q.receipt(a.queue_id).attempts,1);
+});
