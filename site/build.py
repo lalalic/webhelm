@@ -10,7 +10,7 @@ from xml.sax.saxutils import escape
 from markdown_it import MarkdownIt
 
 ROOT = Path(__file__).resolve().parent.parent
-BASE = "https://lalalic.github.io/webhelm/"
+BASE = "https://webhelm.qili2.com/"
 REPO = "https://github.com/lalalic/webhelm"
 TITLE = "Browser Automation for AI Agents | WebHelm"
 DESCRIPTION = "Mission-first browser automation for AI agents. Self-healing workflows, reusable Actions, concurrent sessions and human control."

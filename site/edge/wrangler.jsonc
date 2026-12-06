@@ -1,0 +1,8 @@
+{
+  "name": "webhelm-seo-edge",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{"pattern": "webhelm.qili2.com/*", "zone_name": "qili2.com"}]
+}

@@ -1,6 +1,6 @@
 # WebHelm - Mission-first browser automation
 
-English | [简体中文](README.zh-CN.md) | [Website](https://lalalic.github.io/webhelm/)
+English | [简体中文](README.zh-CN.md) | [Website](https://webhelm.qili2.com/)
 
 **You browse. Agents deliver.**
 

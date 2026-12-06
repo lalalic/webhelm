@@ -5,7 +5,7 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 root = Path(sys.argv[1])
-base = "https://lalalic.github.io/webhelm/"
+base = "https://webhelm.qili2.com/"
 
 class Document(HTMLParser):
     def __init__(self, path):

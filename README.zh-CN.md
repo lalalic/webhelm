@@ -1,6 +1,6 @@
 # WebHelm — 使命必达的浏览器自动化
 
-[English](README.md) | 简体中文 | [官网](https://lalalic.github.io/webhelm/zh/)
+[English](README.md) | 简体中文 | [官网](https://webhelm.qili2.com/zh/)
 
 **你浏览，Agent 完成任务。**
 

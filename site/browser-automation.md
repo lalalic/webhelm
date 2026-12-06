@@ -16,4 +16,4 @@ For example, a research mission is complete when the required information has be
 
 ## Getting started
 
-Read the [WebHelm product overview](https://lalalic.github.io/webhelm/) or [install the WebHelm Skill](https://github.com/lalalic/webhelm/tree/main/skills/webhelm). Use automation only on sites and accounts where you have permission.
+Read the [WebHelm product overview](https://webhelm.qili2.com/) or [install the WebHelm Skill](https://github.com/lalalic/webhelm/tree/main/skills/webhelm). Use automation only on sites and accounts where you have permission.

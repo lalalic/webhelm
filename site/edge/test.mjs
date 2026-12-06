@@ -1,0 +1,22 @@
+import assert from "node:assert/strict";
+import worker from "./worker.mjs";
+const domain = "https://webhelm.qili2.com";
+const calls = [];
+globalThis.fetch = async (input, options) => {
+  calls.push([String(input.url ?? input), options?.method ?? input.method]);
+  return new Response("upstream");
+};
+for (const path of ["/actions", "/actions.html", "/pricing/", "/account", "/sponsor", "/idle", "/catalog.js"]) {
+  assert.equal((await worker.fetch(new Request(domain + path))).status, 410);
+}
+assert.equal((await worker.fetch(new Request(domain + "/zh"))).status, 308);
+assert.match(await (await worker.fetch(new Request(domain + "/robots.txt"))).text(), /Sitemap: https:\/\/webhelm.qili2.com\/sitemap.xml/);
+for (const path of ["/", "/zh/", "/sitemap.xml", "/docs/images/product-value.svg"]) {
+  await worker.fetch(new Request(domain + path));
+  assert.equal(calls.at(-1)[0], "https://lalalic.github.io/webhelm/" + path.slice(1));
+}
+for (const path of ["/api/v1/health", "/api/v1/packs", "/admin/packs", "/privacy", "/terms"]) {
+  await worker.fetch(new Request(domain + path));
+  assert.equal(calls.at(-1)[0], domain + path);
+}
+console.log("SEO edge routing checks passed");
