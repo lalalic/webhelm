@@ -40,11 +40,16 @@ export async function runSponsorScenario({attach, cdp, evaluate, first, request,
     workerSid=await attach(worker.targetId);
     await cdp('Fetch.enable',{patterns:[{urlPattern:checkoutUrl},{urlPattern:slotUrl},{urlPattern:statsUrl},{urlPattern:slotUrl.replace('/api/v2/slot','/api/v3/apps/webhelm/ads/*')}]},workerSid);
     const stopped=await request({op:'stop',session_id:first.session_id});assert.equal(stopped.returned_to_idle,true);
+    await cdp('Target.activateTarget',{targetId:first.target_id});
+    await waitFor(()=>evaluate(sid,"document.title==='WebHelm · Idle' && !document.getElementById('sponsor-area').hidden && document.getElementById('sponsor-image').naturalWidth===840"),'official image without installation identity',150);
+    assert.equal(hits,0,'no assignment without identity');
+    console.log('HOUSE FALLBACK PASS: official SVG without installation identity.');
     // The isolated browser harness intentionally has no real installation
     // telemetry; seed only its in-memory test Extension identity via the
     // same daemon-owned RPC used for production ads.collect heartbeats.
     const seeded=await cdp('Runtime.evaluate',{expression:'globalThis.browserWorkspaceManagerRpc({method:"ads.collect",args:{installationId:"00000000-0000-4000-8000-000000000001",ack:[],localUsage:{todayCalls:0,totalCalls:0}}})',awaitPromise:true,returnByValue:true},workerSid);
     assert.equal(seeded.result?.value?.ok,true,'isolated extension advertisement identity configured');
+    await cdp('Page.reload',{},sid);
     await cdp('Target.activateTarget',{targetId:first.target_id});
     await waitFor(()=>evaluate(sid,"document.title==='WebHelm · Idle' && !document.getElementById('sponsor-link')?.hidden && document.getElementById('sponsor-image').complete && document.getElementById('sponsor-image').naturalWidth===840"),'visible placeholder image',150);
     await waitFor(()=>hits>0,'anonymous production assignment request (fixture)',100);

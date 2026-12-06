@@ -29,7 +29,7 @@ test('default-on, persisted counters and id, per-app payload, 15 minute interval
  assert.equal(requests[1].calls['chatgpt.inspect'],2);
  store.close();store=new InstallationStats(file,opts);
  fail=false;assert.equal((await store.tick()).status,'synced');assert.deepEqual(requests[2],requests[1]);
- store.setAdsEnabled(false);assert.equal(store.record(action,'chatgpt'),true);now+=STATS_INTERVAL_MS;await store.tick();assert.equal(requests.length,4);assert.equal(requests.at(-1).calls['chatgpt.inspect'],3);assert.ok(!Object.hasOwn(requests.at(-1),'adViews'));
+ assert.equal(store.record(action,'chatgpt'),true);now+=STATS_INTERVAL_MS;await store.tick();assert.equal(requests.length,4);assert.equal(requests.at(-1).calls['chatgpt.inspect'],3);assert.deepEqual(requests.at(-1).adViews,[]);
  store.close();
 });
 
@@ -52,19 +52,18 @@ test('Action counters and anonymous ad receipts share one persistent 15-minute u
  now++;offline=true;await assert.rejects(s.tick(),/offline/);s.close();
  s=new InstallationStats(file,opts);assert.equal(s.adIdentity(),id);
  offline=false;await s.tick();assert.deepEqual(reports[2],reports[1]);
- s.setAdsEnabled(false);await s.tick();assert.deepEqual(reports.at(-1),{installationId:id,calls:{'chatgpt.inspect':1}});
- s.setAdsEnabled(false);assert.equal(s.adIdentity(),null);assert.deepEqual(s.recordAdViews([event]),[]);
+ assert.equal(s.adIdentity(),id);assert.equal(typeof s.setAdsEnabled,'undefined');
  now+=STATS_INTERVAL_MS;assert.equal((await s.tick()).status,'synced');s.close();
 });
 
-test('legacy Action reporting migrates to automatic; isolated browser tests cannot upload',async t=>{
+test('legacy Action and ad reporting migrate to automatic; isolated browser tests cannot upload',async t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'wh-stats-migration-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const file=path.join(root,'stats.sqlite3');
  const {DatabaseSync}=await import('node:sqlite');const db=new DatabaseSync(file);
  db.exec("CREATE TABLE installation(id TEXT PRIMARY KEY,enabled INTEGER NOT NULL DEFAULT 0,last_sync INTEGER NOT NULL DEFAULT 0); CREATE TABLE ad_consent(enabled INTEGER NOT NULL DEFAULT 0); INSERT INTO ad_consent VALUES(0);");
  db.prepare('INSERT INTO installation(id) VALUES(?)').run(randomUUID());db.close();
  let uploads=0;const opts={fetcher:async()=>{uploads++;return Response.json({totalCalls:0,totalUsers:1})}};
- let s=new InstallationStats(file,opts);assert.equal(s.status().enabled,true);assert.equal(s.adIdentity(),null);assert.equal((await s.tick()).status,'synced');assert.equal(uploads,1);s.close();
+ let s=new InstallationStats(file,opts);assert.equal(s.status().enabled,true);assert.ok(s.adIdentity());assert.equal(s.status().adsEnabled,true);assert.equal((await s.tick()).status,'synced');assert.equal(uploads,1);s.close();
  s=new InstallationStats(path.join(root,'isolated.sqlite3'),{...opts,disabled:true});
  assert.equal(s.status().enabled,false);assert.equal(s.adIdentity(),null);assert.equal((await s.tick()).status,'skipped');assert.equal(uploads,1);s.close();
 });
@@ -88,7 +87,7 @@ test('local day counts persist, reset on calendar rollover, and exclude historic
  s.close();s=new InstallationStats(file,{...opts,disabled:true});assert.deepEqual(s.localUsage(),{todayCalls:0,totalCalls:13});s.close();
 });
 
-test('automatic statistics scheduler uploads with ads disabled and retries independently of browser',async t=>{
+test('automatic statistics scheduler uploads Action counts and ad receipts and retries independently of browser',async t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'wh-auto-stats-'));
  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const reports=[];let fail=true,now=1000000;
@@ -97,12 +96,12 @@ test('automatic statistics scheduler uploads with ads disabled and retries indep
   if(fail)throw Error('offline');
   return Response.json({totalUsers:1,totalCalls:1});
  }});
- store.setAdsEnabled(false);
+
  const reporter=startStatsReporting(()=>store,{intervalMs:10});
  try{
   await reporter.kick();
   assert.equal(reports.length,1);assert.equal(store.status().lastSync,null);
-  assert.deepEqual(reports[0].calls,{});assert.ok(!Object.hasOwn(reports[0],'adViews'));
+  assert.deepEqual(reports[0].calls,{});assert.deepEqual(reports[0].adViews,[]);
   fail=false;
   store.record({source:'Official',name:'inspect'},'chatgpt');
   const deadline=Date.now()+2000;
@@ -122,7 +121,7 @@ test('all Action sources are counted without exposing private or nonconforming n
   reports.push(JSON.parse(opt.body));return Response.json({totalUsers:1,totalCalls:4});
  }});
  try{
-  store.setAdsEnabled(false);
+
   await store.tick();assert.equal(store.status().lastSync,1000000);
   for(const [source,name,platform] of [['Local','private_task','private'],['Override','inspect','private'],['Official','get_thread_state','chatgpt'],['Public','inspect','youtube']])
    assert.equal(store.record({source,name},platform),true);

@@ -1,12 +1,12 @@
 import {t,initializeIdleLocale} from "./i18n.mjs";
 const localeReady=initializeIdleLocale();
 import {idleMessage} from "./idle-bridge.mjs";
-import {ads,publicStats} from "./commerce-config.mjs";
+import {ads,publicStats,BASE} from "./commerce-config.mjs";
 import {httpsUrl,loadAdImage,decodeAdPreview} from "./ad-creative.mjs";
 const params=new URLSearchParams(location.search);
 if(params.get("role")==="idle"&&params.get("workspace")){
  const $=id=>document.getElementById(id),area=$("sponsor-area"),link=$("sponsor-link"),image=$("sponsor-image");
- let generation=0,timer,objectUrl=null,viewTimer=null,identityRetries=0,renderedExpires=0;
+ let generation=0,timer,objectUrl=null,viewTimer=null,renderedExpires=0;
  let statsCheckedAt=-Infinity,stats=null,statsPending=null,localStats=null,localStatsPending=null,visibleEvents=new Set();
  const visible=()=>document.visibilityState==="visible";
  async function localAds(method,args={}){const r=await idleMessage(method,args);return r?.ok?r.result:null}
@@ -58,25 +58,33 @@ if(params.get("role")==="idle"&&params.get("workspace")){
   if(!visible()){area.hidden=true;return}
   const request=generation;
   if(renderedExpires<=Date.now())hideContent();else area.hidden=false;
+  const locale=t("ui_language","en").startsWith("zh")?"zh":"en";
+  const house={kind:"house",imageUrl:BASE+"/api/v2/house-image?locale="+locale,destination:"https://webhelm.qili2.com/"};
+  const current=()=>request===generation&&visible();
+  async function render(sponsor,expiry){
+   const destination=httpsUrl(sponsor.destination),blob=await loadAdImage(sponsor.imageUrl,{officialHouse:sponsor.kind==="house"});
+   if(!current()||Date.now()>=expiry)return;
+   const url=await decodeAdPreview(blob);
+   if(!current()||Date.now()>=expiry){URL.revokeObjectURL(url);return}
+   showSponsor(url,destination,sponsor.kind);renderedExpires=expiry;scheduleView(sponsor,request);
+  }
   try{
-   const identity=await localAds('ads.identity').catch(()=>null);
-   if(!identity?.installationId){identityRetries++;throw Error('Installation identity unavailable')}
-   identityRetries=0;
-   if(request!==generation||!visible())return;
-   // Only Cloudflare chooses both paid and house images for this installation.
-   const assigned=await ads('assign',{installationId:identity.installationId,locale:t("ui_language","en").startsWith("zh")?"zh":"en"});
-   const sponsor=assigned.sponsor,expiry=Date.parse(assigned.expiresAt);
-   if(request!==generation||!visible())return;
-   if(!Number.isFinite(expiry)||expiry<=Date.now()){timer=setTimeout(load,60000);return}
-   if(sponsor?.imageUrl){
-    const destination=httpsUrl(sponsor.destination),blob=await loadAdImage(sponsor.imageUrl,{officialHouse:sponsor.kind==="house"});
-    if(request!==generation||!visible()||Date.now()>=expiry)return;
-    const url=await decodeAdPreview(blob);
-    if(request!==generation||!visible()||Date.now()>=expiry){URL.revokeObjectURL(url);return}
-    showSponsor(url,destination,sponsor.kind);renderedExpires=expiry;scheduleView(sponsor,request);
+   // The official creative is public and needs neither consent nor identity.
+   const identity=await Promise.race([localAds("ads.identity").catch(()=>null),new Promise(resolve=>setTimeout(()=>resolve(null),2000))]);
+   if(!current())return;
+   let sponsor=house,expiry=Date.now()+60000;
+   if(identity?.installationId){
+    try{
+     const assigned=await ads("assign",{installationId:identity.installationId,locale});
+     const until=Date.parse(assigned.expiresAt);
+     if(assigned.sponsor?.imageUrl&&Number.isFinite(until)&&until>Date.now()){sponsor=assigned.sponsor;expiry=until}
+    }catch{}
    }
-   timer=setTimeout(load,Math.min(expiry-Date.now()+1000,60000));
-  }catch{if(request===generation){if(renderedExpires<=Date.now())hideContent();timer=setTimeout(load,identityRetries>0&&identityRetries<=8?1200:60000)}}
+   if(!current())return;
+   try{await render(sponsor,expiry)}
+   catch(error){if(sponsor===house)throw error;if(current())await render(house,Date.now()+60000)}
+  }catch{if(current()&&renderedExpires<=Date.now())hideContent()}
+  finally{if(current())timer=setTimeout(load,renderedExpires>Date.now()?Math.min(60000,renderedExpires-Date.now()+1000):60000)}
  }
  document.addEventListener("visibilitychange",()=>{if(!visible())visibleEvents.clear();void load()});
  const usageTimer=setInterval(()=>{if(visible())void refreshStats()},10000);

@@ -110,9 +110,6 @@ async function pollExtensionControl() {
         response={ok:true,data:setupView(writeHealagent(SHARED_CONFIG_ROOT,pendingAction.healagent))};
       } else if (action === 'stats-status') {
         response={ok:true,data:{...installationStats().status(),localUsage:installationStats().localUsage()}};
-      } else if (action === 'stats-ads-enable' || action === 'stats-ads-disable') {
-        response={ok:true,data:installationStats().setAdsEnabled(action==='stats-ads-enable')};
-        if(action==='stats-ads-disable'){state.adViewAck=[];await extensionCall(null,'ads.collect',{installationId:null,ack:[],localUsage:installationStats().localUsage()}).catch(()=>{})}
       } else if (action === 'credits-status') {
         response={ok:true,data:localCredits().status()};
       } else if (action === 'credits-topup') {
