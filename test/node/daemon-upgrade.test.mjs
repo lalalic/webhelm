@@ -60,8 +60,8 @@ test('real isolated daemon has an atomic upgrade gate and graceful commit',async
     assert.equal(prepare.ready,true,'isolated daemon did not become safe to upgrade');
     const accepted=await send(socket,'queue-enqueue',{platform:'chatgpt',queue:'new-turn',config:{
       thread_id:'isolated-upgrade-thread',message:'Durable queued turn',idempotency_key:'isolated-upgrade-key'}});
-    assert.equal(accepted.ok,true);
-    assert.equal((await send(socket,'queue-list')).items.some(item=>item.queue_id===accepted.queue_id),true);
+    assert.match(accepted.error,/upgrade in progress/i);
+    assert.match((await send(socket,'queue-list')).error,/upgrade in progress/i);
     const blocked=await send(socket,'start');
     assert.match(blocked.error,/upgrade in progress/i);
     assert.equal((await send(socket,'upgrade-commit')).stopping,true);

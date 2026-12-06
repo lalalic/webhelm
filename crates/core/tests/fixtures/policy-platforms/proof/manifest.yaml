@@ -18,3 +18,18 @@ actions:
   finite-drain:
     path: actions/finite-drain.mjs
     credits: 0
+  heal:
+    path: actions/heal.mjs
+    title: Complete fixture Action
+    description: Set the fixture page marker and return its value.
+    context: Use the original Tab; no navigation or extra Tabs.
+    credits: 0
+    fields:
+      message: {type: string, required: true}
+    output:
+      type: object
+      properties:
+        status: {type: string, const: completed}
+        message: {type: string}
+      required: [status, message]
+      additionalProperties: false

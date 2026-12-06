@@ -7,6 +7,7 @@ const paths=[
   'runtime/action-output.mjs','runtime/platforms.mjs','runtime/actions-repo.mjs',
   'runtime/public-packs.mjs','runtime/registry-packs.mjs','runtime/user-helpers.mjs',
   'runtime/webhelm-settings.mjs','runtime/idle-config.mjs','docs/action-contract.md',
+  'test/interop/runtime-contract','docs/runtime-contract-tests.md','.github/workflows/runtime-contract.yml','crates/core/tests/fixtures/policy-platforms',
 ];
 const check=spawnSync('git',['diff','--exit-code',ref,'--',...paths],{stdio:'inherit'});
 if(check.error)throw check.error;

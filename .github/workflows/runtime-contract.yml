@@ -1,0 +1,48 @@
+name: Cross-engine runtime contract
+on:
+  push:
+    branches: [main, nodejs]
+  pull_request:
+    branches: [main, nodejs]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ (github.base_ref == 'main' || github.ref_name == 'main') && github.sha || 'main' }}
+          path: rust
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ (github.base_ref == 'nodejs' || github.ref_name == 'nodejs') && github.sha || 'nodejs' }}
+          path: nodejs
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: rust
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: nodejs
+      - run: cargo build --locked --bin webhelm-rust-dev --bin webhelm-cli
+        working-directory: rust
+      - name: Compare identical runtime contract sources
+        run: |
+          diff -r rust/test/interop/runtime-contract nodejs/test/interop/runtime-contract
+          diff -r rust/crates/core/tests/fixtures/policy-platforms nodejs/crates/core/tests/fixtures/policy-platforms
+      - name: Exercise both runtimes
+        run: |
+          node rust/test/interop/runtime-contract/run.mjs \
+            --rust-repo "$PWD/rust" \
+            --rust-bin "$PWD/rust/target/debug/webhelm-rust-dev" \
+            --node-repo "$PWD/nodejs" \
+            --report "$PWD/runtime-contract-report.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runtime-contract-report
+          path: runtime-contract-report.json
+          if-no-files-found: warn
