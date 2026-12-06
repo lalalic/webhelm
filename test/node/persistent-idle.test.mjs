@@ -54,6 +54,8 @@ test('external HTTP Idle calls require exact tab URL, configured Workspace, and 
 test('Idle remote proxy rejects unknown paths and unsafe inputs',async()=>{
  await assert.rejects(remoteIdleResource({args:{path:'https://example.com/secret'}}),/Unsupported/);
  await assert.rejects(remoteIdleResource({args:{path:'/api/v3/apps/webhelm/ads/remove'}}),/Unsupported/);
+ await assert.rejects(remoteIdleResource({args:{path:"/api/v3/apps/webhelm/ads/catalog"}}),/Unsupported/);
+ await assert.rejects(remoteIdleResource({args:{path:"/api/v3/apps/webhelm/ads/checkout",body:{}}}),/Unsupported/);
  await assert.rejects(remoteIdleResource({args:{path:'/api/v2/slot',token:'private'}}),/Unsupported/);
 });
 

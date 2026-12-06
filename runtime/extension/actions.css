@@ -35,3 +35,15 @@ main{max-width:1260px;margin:auto;padding:clamp(24px,5vw,56px) clamp(16px,4vw,44
 #setup-panel .setting-row{margin-bottom:12px}.agent-setting>div{width:100%}.agent-command{display:flex;gap:10px;margin-top:12px}.agent-command input{flex:1;width:auto;min-width:0;font-family:monospace;font-size:13px}
 
 .platform-card>.platform-description{margin:0;min-height:3.9em;font-size:13px;line-height:1.4;color:var(--muted);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+
+/* Sponsor: full-size creative preview plus compact campaign controls. */
+.sponsor-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:24px;align-items:start}
+.sponsor-editor,#reserve-panel{min-width:0;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px}
+.sponsor-preview{display:grid;place-items:center;min-height:240px;overflow:hidden;border-radius:8px;background:light-dark(#f6f7f9,#17181b);padding:12px}
+.sponsor-preview img{display:block;max-width:100%;width:100%;height:auto;max-height:62vh;object-fit:contain}
+#upload-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:16px}#url-entry{margin-top:12px}#url-entry button{margin:8px 6px 0 0}
+#reserve-panel h2{font-size:17px;margin:0 0 8px}#reserve-panel label,#url-entry label{display:block;color:var(--muted);font-size:12px;margin:12px 0 4px}#reserve-panel input,#url-entry input{width:100%}
+#ad-budget-summary{display:flex;justify-content:space-between;gap:8px;align-items:baseline;margin:16px 0 4px;font-size:12px}#budget{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+#pay,#close-reserve{width:100%;margin-top:8px}#pay{color:#fff;background:#253cdd;border-color:#253cdd}
+#slot-price,#budget-hint,.ad-reach-note,#slot-status,.terms,#preview-status{font-size:12px;color:var(--muted);overflow-wrap:anywhere;margin:6px 0}#preview-status:empty{display:none}
+@media(max-width:760px){.sponsor-layout{grid-template-columns:minmax(0,1fr)}.sponsor-preview{min-height:140px}header{flex-wrap:wrap;gap:12px}header .main-tabs{max-width:100%;overflow-x:auto}header .main-tabs button{padding:8px 10px}}

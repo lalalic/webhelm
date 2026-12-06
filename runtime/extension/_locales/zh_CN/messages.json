@@ -233,5 +233,9 @@
   "invalid_healagent": {"message": "请输入包含可执行文件及参数的 JSON 数组，或留空。"},
   "delete_profile": {"message": "删除 Profile"},
   "delete_profile_confirm": {"message": "永久删除 Profile \"$PROFILE$\"？Chrome 将关闭，其标签页、登录状态和本地配置将被删除。", "placeholders": {"profile": {"content": "$1"}}},
-  "deleting_profile": {"message": "正在删除 Profile…"}
+  "deleting_profile": {"message": "正在删除 Profile…"},
+  "sponsor_tab": {"message": "赞助"},
+  "sponsor_campaign": {"message": "赞助广告"},
+  "sponsor_description": {"message": "预览赞助图片并配置投放计划。审核通过并投放后，才会更新 Idle 页面。"},
+  "sponsor_preview_placeholder": {"message": "Idle 广告位示例"}
 }

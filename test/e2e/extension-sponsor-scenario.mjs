@@ -6,10 +6,10 @@ export async function runSponsorScenario({attach, cdp, evaluate, first, request,
     const sid=await attach(first.target_id),base='https://webhelm-commerce-v2-staging.lalalic-48f.workers.dev';
     const statsUrl=base+'/api/v3/apps/webhelm/stats',slotUrl=base+'/api/v2/slot',imageUrl=base+'/fixture/banner.png',destination='https://example.com/';
     const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1WcAAAAASUVORK5CYII=';
-    let hits=0,interceptionError,fixture=false,checkoutCalls=0,workerSid;
+    let hits=0,interceptionError,fixture=false,checkoutCalls=0,workerSid,advanceSid;
     const checkoutUrl=base+"/api/v3/apps/webhelm/ads/checkout";
     const listener=event=>{
-      const msg=JSON.parse(event.data);if(msg.method!=='Fetch.requestPaused'||![sid,workerSid].includes(msg.sessionId))return;
+      const msg=JSON.parse(event.data);if(msg.method!=='Fetch.requestPaused'||![sid,workerSid,advanceSid].includes(msg.sessionId))return;
       const {requestId,request:r}=msg.params;
       const respond=(type,body)=>cdp('Fetch.fulfillRequest',{requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:type},{name:'Access-Control-Allow-Origin',value:'*'}],body},msg.sessionId);
       try{
@@ -50,66 +50,69 @@ export async function runSponsorScenario({attach, cdp, evaluate, first, request,
     const dir=process.env.WEBHELM_USER_EVIDENCE_DIR;
     const save=async name=>{if(dir){fs.mkdirSync(dir,{recursive:true});const img=await cdp('Page.captureScreenshot',{format:'png'},sid);fs.writeFileSync(path.join(dir,name),Buffer.from(img.data,'base64'))}};
     await cdp('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false},sid);
-    const geometry=()=>evaluate(sid,"JSON.stringify((()=>{const e=document.getElementById('sponsor-image'),r=e.getBoundingClientRect();return [r.x+r.width/2,r.width,getComputedStyle(e).objectFit,getComputedStyle(e).maxHeight]})())");
-    const normalGeometry=await geometry();
-    assert.equal(await evaluate(sid,"document.querySelectorAll('dialog').length"),0);
-    assert.equal(await evaluate(sid,"document.getElementById('reserve-panel').hidden"),true);
+    assert.equal(await evaluate(sid,"document.querySelectorAll('button,input,form,#reserve-panel').length"),0);
     await save('idle-placeholder-image.png');
-    const hover=await evaluate(sid,"(()=>{const r=document.getElementById('sponsor-area').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()");
-    await cdp('Input.dispatchMouseEvent',{type:'mouseMoved',...hover},sid);
-    await waitFor(()=>evaluate(sid,"Number(getComputedStyle(document.getElementById('upload-actions')).opacity)>.99"),'hover upload button',80);
-    assert.equal(await geometry(),normalGeometry);
-    assert.equal(await evaluate(sid,"getComputedStyle(document.getElementById('upload-actions')).position"),'absolute');
-    const before=(await cdp('Target.getTargets')).targetInfos.filter(t=>t.type==='page').length;
+    const advance=(await cdp('Target.createTarget',{url:'chrome-extension://kkkpgmhpoeceojalkpfdidffdfnlgdog/actions.html'})).targetId;
+    advanceSid=await attach(advance);
+    await cdp('Fetch.enable',{patterns:[{urlPattern:checkoutUrl},{urlPattern:imageUrl},{urlPattern:base+'/api/v3/apps/webhelm/ads/catalog'}]},advanceSid);
+    await cdp('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false},advanceSid);
+    const ev=expression=>evaluate(advanceSid,expression);
+    await waitFor(()=>ev("!!document.getElementById('sponsor-tab')?.onclick"),'Advance ready');
+    await ev("document.getElementById('sponsor-tab').click()");
+    await waitFor(()=>ev("!document.getElementById('sponsor-panel').hidden && document.getElementById('budget').textContent==='$10.00'"),'Sponsor tab and catalog',150);
+    assert.equal(await ev("document.getElementById('pay').disabled"),true);
+    const saveSponsor=async name=>{if(dir){const img=await cdp('Page.captureScreenshot',{format:'png'},advanceSid);fs.writeFileSync(path.join(dir,name),Buffer.from(img.data,'base64'))}};
     // Select a real file in the input without sending it to any remote service.
-    await evaluate(sid,`(()=>{const file=new File([Uint8Array.from(atob(${JSON.stringify(png)}),c=>c.charCodeAt(0))],"test.png",{type:"image/png"});const dt=new DataTransfer();dt.items.add(file);const el=document.getElementById("image-file");el.files=dt.files;el.dispatchEvent(new Event("change"));})()`);
-    await waitFor(()=>evaluate(sid,"!document.getElementById('reserve-panel').hidden && document.getElementById('sponsor-link').dataset.preview==='true' && document.getElementById('sponsor-image').naturalWidth>0 && document.getElementById('budget').textContent==='$10.00'"),'same-slot image preview and pricing',150);
-    await cdp('Input.dispatchMouseEvent',{type:'mouseMoved',x:0,y:0},sid);
-    assert.equal((await cdp('Target.getTargets')).targetInfos.filter(t=>t.type==='page').length,before);
-    assert.equal(await geometry(),normalGeometry,'inline panel must not change actual image width or horizontal center');
-    assert.equal(await evaluate(sid,"getComputedStyle(document.getElementById('reserve-panel')).position"),'fixed');
-    assert.equal(await evaluate(sid,"(()=>{const p=document.getElementById('reserve-panel').getBoundingClientRect(),r=document.getElementById('sponsor-image').getBoundingClientRect();return p.left>=r.right && p.right<=innerWidth})()"),true);
-    assert.equal(await evaluate(sid,"document.getElementById('pay').textContent.trim()"),'Top up');
-    assert.equal(await evaluate(sid,"document.getElementById('pay').disabled"),true,'destination required');
-    await evaluate(sid,`(()=>{const e=document.getElementById('destination');e.value=${JSON.stringify(destination)};e.dispatchEvent(new Event('input'))})()`);
-    const setQuantity=(days,persons)=>evaluate(sid,`(()=>{const d=document.getElementById('days'),p=document.getElementById('persons');d.value=${days};p.value=${persons};p.dispatchEvent(new Event('input'));return [document.getElementById('budget').textContent,document.getElementById('pay').disabled]})()`);
+    await ev(`(()=>{const file=new File([Uint8Array.from(atob(${JSON.stringify(png)}),c=>c.charCodeAt(0))],"test.png",{type:"image/png"});const dt=new DataTransfer();dt.items.add(file);const el=document.getElementById("image-file");el.files=dt.files;el.dispatchEvent(new Event("change"));})()`);
+    await waitFor(()=>ev("document.getElementById('sponsor-image').dataset.preview==='true' && document.getElementById('sponsor-image').naturalWidth>0 && document.getElementById('budget').textContent==='$10.00'"),'same-slot image preview and pricing',150);
+    assert.equal(await ev("(()=>{const p=document.getElementById('reserve-panel').getBoundingClientRect(),r=document.getElementById('sponsor-image').getBoundingClientRect();return p.left>=r.right && p.right<=innerWidth})()"),true);
+    assert.equal(await ev("document.getElementById('pay').textContent.trim()"),'Top up');
+    assert.equal(await ev("document.getElementById('pay').disabled"),true,'destination required');
+    await ev(`(()=>{const e=document.getElementById('destination');e.value=${JSON.stringify(destination)};e.dispatchEvent(new Event('input'))})()`);
+    const setQuantity=(days,persons)=>ev(`(()=>{const d=document.getElementById('days'),p=document.getElementById('persons');d.value=${days};p.value=${persons};p.dispatchEvent(new Event('input'));return [document.getElementById('budget').textContent,document.getElementById('pay').disabled]})()`);
     assert.deepEqual(await setQuantity(3,200),['$12.00',false]);
     assert.deepEqual(await setQuantity(1,100),['$2.00',true]);
     assert.deepEqual(await setQuantity(5,100),['$10.00',false]);
-    const startValue=await evaluate(sid,"document.getElementById('start-day').value");
-    const setStart=value=>evaluate(sid,`(()=>{const d=document.getElementById('start-day');d.value=${JSON.stringify(value)};d.dispatchEvent(new Event('input'));return document.getElementById('pay').disabled})()`);
+    const startValue=await ev("document.getElementById('start-day').value");
+    const setStart=value=>ev(`(()=>{const d=document.getElementById('start-day');d.value=${JSON.stringify(value)};d.dispatchEvent(new Event('input'));return document.getElementById('pay').disabled})()`);
     assert.equal(await setStart(new Date(Date.parse(startValue+'T00:00:00Z')+5*86400000).toISOString().slice(0,10)),false);
     assert.equal(await setStart('2000-01-01'),true);
     assert.equal(await setStart(startValue),false);
-    console.log('INLINE EDITOR PASS: hover upload, original image element and geometry, fixed right panel, valid start and live budget.');
-    await save('inline-ad-reservation.png');
+    console.log('SPONSOR TAB PASS: image preview, right-side campaign panel, valid start and live budget.');
+    await saveSponsor('advance-sponsor.png');
     // PNG with large ancillary chunk; the exact 5 MiB limit remains intact.
-    const setFileSize=async size=>evaluate(sid,`(()=>{const src=Uint8Array.from(atob(${JSON.stringify(png)}),c=>c.charCodeAt(0)),len=${size}-src.length-12,chunk=new Uint8Array(len+12),view=new DataView(chunk.buffer);view.setUint32(0,len);chunk.set([116,69,88,116,88,0],4);chunk.fill(65,10,chunk.length-4);let crc=0xffffffff;for(const b of chunk.subarray(4,-4)){crc^=b;for(let j=0;j<8;j++)crc=(crc>>>1)^(crc&1?0xedb88320:0)}view.setUint32(chunk.length-4,(crc^0xffffffff)>>>0);const file=new File([src.subarray(0,-12),chunk,src.subarray(-12)],"large.png",{type:"image/png"}),dt=new DataTransfer();dt.items.add(file);const el=document.getElementById("image-file");el.files=dt.files;el.dispatchEvent(new Event("change"));return file.size;})()`);
-    const originalSrc=await evaluate(sid,"document.getElementById('sponsor-image').src");
+    const setFileSize=async size=>ev(`(()=>{const src=Uint8Array.from(atob(${JSON.stringify(png)}),c=>c.charCodeAt(0)),len=${size}-src.length-12,chunk=new Uint8Array(len+12),view=new DataView(chunk.buffer);view.setUint32(0,len);chunk.set([116,69,88,116,88,0],4);chunk.fill(65,10,chunk.length-4);let crc=0xffffffff;for(const b of chunk.subarray(4,-4)){crc^=b;for(let j=0;j<8;j++)crc=(crc>>>1)^(crc&1?0xedb88320:0)}view.setUint32(chunk.length-4,(crc^0xffffffff)>>>0);const file=new File([src.subarray(0,-12),chunk,src.subarray(-12)],"large.png",{type:"image/png"}),dt=new DataTransfer();dt.items.add(file);const el=document.getElementById("image-file");el.files=dt.files;el.dispatchEvent(new Event("change"));return file.size;})()`);
+    const originalSrc=await ev("document.getElementById('sponsor-image').src");
     assert.equal(await setFileSize(5*1024*1024),5*1024*1024);
-    await waitFor(()=>evaluate(sid,`document.getElementById('sponsor-image').src!==${JSON.stringify(originalSrc)} && document.getElementById('sponsor-image').complete && document.getElementById('sponsor-image').naturalWidth>0 && !document.getElementById('pay').disabled`),'5 MiB replacement',150);
-    const validSrc=await evaluate(sid,"document.getElementById('sponsor-image').src");
+    await waitFor(()=>ev(`document.getElementById('sponsor-image').src!==${JSON.stringify(originalSrc)} && document.getElementById('sponsor-image').complete && document.getElementById('sponsor-image').naturalWidth>0 && !document.getElementById('pay').disabled`),'5 MiB replacement',150);
+    const validSrc=await ev("document.getElementById('sponsor-image').src");
     await setFileSize(5*1024*1024+1);
-    await waitFor(()=>evaluate(sid,"document.getElementById('preview-status').textContent.includes('5 MB')"),'reject one byte over limit',150);
-    assert.equal(await evaluate(sid,"document.getElementById('sponsor-image').src"),validSrc,'invalid replacement preserves valid draft');
-    await evaluate(sid,`(()=>{document.getElementById("use-url").click();document.getElementById("image-url").value=${JSON.stringify(imageUrl)};document.getElementById("preview-url").click()})()`);
-    try{await waitFor(()=>evaluate(sid,`document.getElementById('sponsor-image').src!==${JSON.stringify(validSrc)} && document.getElementById('sponsor-image').complete && document.getElementById('url-entry').hidden && !document.getElementById('pay').disabled`),'HTTPS image URL preview',100)}catch(e){console.error('preview state',await evaluate(sid,"({status:document.getElementById('preview-status').textContent,slot:document.getElementById('slot-status').textContent,hidden:document.getElementById('url-entry').hidden,pay:document.getElementById('pay').disabled,src:document.getElementById('sponsor-image').src})"),interceptionError);throw e}
-    await evaluate(sid,"document.getElementById('close-reserve').click()");
-    await waitFor(()=>evaluate(sid,"document.getElementById('reserve-panel').hidden && document.getElementById('sponsor-link').dataset.preview==='false'"),'cancel restores placement',100);
+    await waitFor(()=>ev("document.getElementById('preview-status').textContent.includes('5 MB')"),'reject one byte over limit',150);
+    assert.equal(await ev("document.getElementById('sponsor-image').src"),validSrc,'invalid replacement preserves valid draft');
+    await ev(`(()=>{document.getElementById("use-url").click();document.getElementById("image-url").value=${JSON.stringify(imageUrl)};document.getElementById("preview-url").click()})()`);
+    try{await waitFor(()=>ev(`document.getElementById('sponsor-image').src!==${JSON.stringify(validSrc)} && document.getElementById('sponsor-image').complete && document.getElementById('url-entry').hidden && !document.getElementById('pay').disabled`),'HTTPS image URL preview',100)}catch(e){console.error('preview state',await ev("({status:document.getElementById('preview-status').textContent,slot:document.getElementById('slot-status').textContent,hidden:document.getElementById('url-entry').hidden,pay:document.getElementById('pay').disabled,src:document.getElementById('sponsor-image').src})"),interceptionError);throw e}
+    await ev("document.getElementById('close-reserve').click()");
+    await waitFor(()=>ev("document.getElementById('sponsor-image').dataset.preview==='false' && document.getElementById('pay').disabled"),'cancel restores placement',100);
     console.log('AD CREATIVE PASS: replacement and oversize handling, URL preview, cancel, no checkout sent.');
-    fixture=true;await cdp('Page.reload',{},sid);
+    fixture=true;await cdp("Target.activateTarget",{targetId:first.target_id});await cdp('Page.reload',{},sid);
     await waitFor(()=>evaluate(sid,"document.getElementById('sponsor-link')?.dataset.empty==='false' && document.getElementById('sponsor-image').complete && document.getElementById('sponsor-image').naturalWidth>0"),'approved image creative fixture',150);
     assert.equal(await evaluate(sid,"document.getElementById('sponsor-link').href"),destination);
     assert.equal(await evaluate(sid,"document.getElementById('sponsor-link').target"),'');
     assert.match(await evaluate(sid,"document.getElementById('sponsor-image').src"),/^blob:/);
     await save('idle-image-sponsor-fixture.png');
-    // Even an occupied paid placement can be previewed, without navigating to
-    // the sponsor or transmitting the chosen local file.
-    await evaluate(sid,`(()=>{const file=new File([Uint8Array.from(atob(${JSON.stringify(png)}),c=>c.charCodeAt(0))],"another.png",{type:"image/png"});const dt=new DataTransfer();dt.items.add(file);const el=document.getElementById("image-file");el.files=dt.files;el.dispatchEvent(new Event("change"));})()`);
-    await waitFor(()=>evaluate(sid,"document.getElementById('sponsor-link').dataset.preview==='true' && !document.getElementById('reserve-panel').hidden"),'preview over active sponsor',100);
-    await evaluate(sid,"document.getElementById('close-reserve').click()");
-    await waitFor(()=>evaluate(sid,`document.getElementById('reserve-panel').hidden && document.getElementById('sponsor-link').href===${JSON.stringify(destination)}`),'restore active sponsor',150);
-    console.log('OCCUPIED PLACEMENT PASS: user can upload any time and cancel restores advertiser link.');
+    assert.equal(await evaluate(sid,"document.querySelectorAll('button,input,form,#reserve-panel').length"),0);
+    // Drafting on Advance must not mutate the currently served placement.
+    await cdp('Target.activateTarget',{targetId:advance});
+    await ev("document.getElementById('sponsor-tab').click()");
+    await ev(`(()=>{const file=new File([Uint8Array.from(atob(${JSON.stringify(png)}),c=>c.charCodeAt(0))],"another.png",{type:"image/png"});const dt=new DataTransfer();dt.items.add(file);const el=document.getElementById("image-file");el.files=dt.files;el.dispatchEvent(new Event("change"));})()`);
+    await waitFor(()=>ev("document.getElementById('sponsor-image').dataset.preview==='true'"),'separate draft',100);
+    // Switch tabs inside Advance, draft must survive.
+    await ev("document.getElementById('actions-tab').click();document.getElementById('sponsor-tab').click()");
+    assert.equal(await ev("document.getElementById('sponsor-image').dataset.preview"),'true');
+    await cdp('Target.activateTarget',{targetId:first.target_id});
+    await waitFor(()=>evaluate(sid,`document.getElementById('sponsor-link').href===${JSON.stringify(destination)} && !document.getElementById('sponsor-area').hidden`),'live placement unaffected',150);
+    await cdp('Fetch.disable',{},advanceSid);await cdp('Target.closeTarget',{targetId:advance});
+    console.log('ISOLATION PASS: separate Sponsor draft; live placement remains untouched.');
     await cdp('Emulation.clearDeviceMetricsOverride',{},sid);
     // Use an owned temporary idle tab. A lease never displays a sponsor.
     const lease=await request({op:'start'});const leasedSid=await attach(lease.target_id);
@@ -117,5 +120,5 @@ export async function runSponsorScenario({attach, cdp, evaluate, first, request,
     await request({op:'stop',session_id:lease.session_id});
     await cdp('Fetch.disable',{},sid);await cdp('Fetch.disable',{},workerSid);ws.removeEventListener('message',listener);
     if(interceptionError)throw interceptionError;assert.equal(checkoutCalls,0);
-    console.log('IMAGE SPONSOR PASS: staging slot fixture, inline reservation, synthetic approved image in real Chrome, anonymous raster fetch, direct link, lease hidden.');
+    console.log('IMAGE SPONSOR PASS: staging slot fixture, Advance reservation, synthetic approved image in real Chrome, anonymous raster fetch, direct link, lease hidden.');
   }

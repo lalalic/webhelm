@@ -1,9 +1,11 @@
+import {createSponsorEditor} from "./sponsor.mjs";
 import {platformSummary} from "./platform-summary.mjs";
 import {platformInstallState,platformLogo} from "./platform-install-state.mjs";
 import {t, localizePage, localizeError} from "./i18n.mjs";
 import {api} from "./commerce-config.mjs";
 import {usageSeries,localActivityTime,usageRatio} from "./usage.mjs";
 localizePage();
+const sponsorEditor=createSponsorEditor();
 const $=id=>document.getElementById(id);
 let items=[],packs=[],selectedTag="",busy=false,billingEnabled=false,balanceLoaded=false,pendingTopups=false,lastReceiptCheck=0;
 let openedPlatform=null;
@@ -276,15 +278,17 @@ async function setupRequest(action,args={}){
  }finally{setupBusy=false;renderSetup()}
 }
 function selectTab(tab){
- for(const name of ["actions","usage","setup"]){
+ for(const name of ["actions","usage","sponsor","setup"]){
   $(name+"-panel").hidden=name!==tab;
   $(name+"-tab").setAttribute("aria-selected",String(name===tab));
  }
  if(tab==="usage"&&!busy)work(async()=>{await refreshWallet(true);await refreshStats()});
+ if(tab==="sponsor")sponsorEditor.activate();
  if(tab==="setup")setupRequest("setup-status");
 }
 $("actions-tab").onclick=()=>selectTab("actions");
 $("usage-tab").onclick=()=>selectTab("usage");
+$("sponsor-tab").onclick=()=>selectTab("sponsor");
 $("setup-tab").onclick=()=>selectTab("setup");
 $("setup-refresh").onclick=()=>setupRequest("setup-status");
 $("help-improve-actions").onchange=e=>setupRequest(e.target.checked?"setup-improve-enable":"setup-improve-disable");

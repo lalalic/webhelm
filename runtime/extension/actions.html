@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title data-i18n="advance_title">Advance · WebHelm</title><link rel="stylesheet" href="actions.css"></head>
 <body><header>
 <span class="brand">WebHelm</span>
-<nav class="main-tabs" aria-label="Advance" data-i18n-aria-label="advance"><button type="button" id="actions-tab" aria-selected="true" role="tab" aria-controls="actions-panel" data-i18n="actions">Actions</button><button type="button" id="usage-tab" aria-selected="false" role="tab" aria-controls="usage-panel" data-i18n="usage">Usage</button><button type="button" id="setup-tab" aria-selected="false" role="tab" aria-controls="setup-panel" data-i18n="setup_tab">Setup</button></nav>
+<nav class="main-tabs" aria-label="Advance" data-i18n-aria-label="advance"><button type="button" id="actions-tab" aria-selected="true" role="tab" aria-controls="actions-panel" data-i18n="actions">Actions</button><button type="button" id="usage-tab" aria-selected="false" role="tab" aria-controls="usage-panel" data-i18n="usage">Usage</button><button type="button" id="sponsor-tab" aria-selected="false" role="tab" aria-controls="sponsor-panel" data-i18n="sponsor_tab">Sponsor</button><button type="button" id="setup-tab" aria-selected="false" role="tab" aria-controls="setup-panel" data-i18n="setup_tab">Setup</button></nav>
 <div class="wallet"><span><strong id="balance">—</strong> <span data-i18n="credits_unit">credits</span></span><button id="topup" type="button" disabled title="USD 5 · 500 test credits · Stripe Sandbox" data-i18n-title="topup_price" data-i18n="top_up">Top up</button></div>
 </header>
 <main>
@@ -22,6 +22,22 @@
 <h2 data-i18n="recent_activity">Recent activity</h2><div class="history-wrap"><table><thead><tr><th scope="col" data-i18n="action">Action</th><th scope="col" data-i18n="date_local">Local time</th><th scope="col" data-i18n="status">Status</th><th scope="col" data-i18n="credits">Credits</th></tr></thead><tbody id="history"></tbody></table></div>
 <p id="usage-empty" class="empty" hidden data-i18n="no_usage">No local usage yet.</p>
 </section>
+<section id="sponsor-panel" role="tabpanel" aria-labelledby="sponsor-tab" hidden>
+<div class="usage-heading"><div><h1 data-i18n="sponsor_tab">Sponsor</h1><p data-i18n="sponsor_description">Preview your sponsored image and configure its campaign. Your Idle page is not changed until the campaign is approved and served.</p></div></div>
+<div class="sponsor-layout">
+<div class="sponsor-editor"><div class="sponsor-preview"><img id="sponsor-image" alt="Advertisement preview" data-i18n-alt="ad_preview"></div>
+<div id="upload-actions"><button id="upload-ad" type="button" data-i18n="upload_image" title="PNG, JPEG or WebP · up to 5 MB" data-i18n-title="image_file">Upload image</button><button id="use-url" type="button" data-i18n="image_url">HTTPS image URL</button></div>
+<input id="image-file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+<div id="url-entry" hidden><label for="image-url" data-i18n="image_url">HTTPS image URL</label><input id="image-url" type="url" maxlength="500" placeholder="https://example.com/ad.png"><button id="preview-url" type="button" data-i18n="preview_image">Preview image</button><button id="cancel-url" type="button" data-i18n="cancel">Cancel</button></div><p id="preview-status" role="status" aria-live="polite"></p></div>
+<aside id="reserve-panel" aria-labelledby="reserve-heading"><h2 id="reserve-heading" data-i18n="sponsor_campaign">Sponsor campaign</h2><form id="reserve-form">
+<label for="destination" data-i18n="destination_url">HTTPS destination</label><input id="destination" type="url" required maxlength="500" placeholder="https://example.com">
+<label for="start-day" data-i18n="ad_start">Start date (UTC)</label><input id="start-day" type="date" required>
+<label for="days" data-i18n="ad_days">days</label><input id="days" type="number" min="1" max="90" step="1" value="5" required>
+<label for="persons" data-i18n="ad_persons">persons / day</label><input id="persons" type="number" min="1" step="1" value="100" required>
+<p id="ad-budget-summary"><span data-i18n="ad_budget">Total budget (USD)</span><output id="budget" aria-live="polite">—</output></p><p id="slot-price"></p><p id="budget-hint"></p><p class="ad-reach-note" data-i18n="ad_reach_note">Persons are reporting installations per day, not guaranteed viewers.</p>
+<button id="pay" type="submit" disabled data-i18n="top_up">Top up</button><button id="close-reserve" type="button" data-i18n="cancel">Cancel</button><p id="slot-status" role="status"></p><p class="terms" data-i18n="ad_nonrefundable">Prepaid campaign budget is non-refundable, including unused budget when the campaign ends, subject to applicable law.</p>
+</form></aside>
+</div></section>
 <section id="setup-panel" role="tabpanel" aria-labelledby="setup-tab" hidden>
 <div class="usage-heading"><div><p data-i18n="setup_subtitle">WebHelm configuration · This device</p></div><button id="setup-refresh" data-i18n="refresh">Refresh</button></div>
 <div class="setting-row agent-setting"><div><label for="global-healagent" data-i18n="global_healagent">Global HealAgent</label><p id="agent-description" data-i18n="agent_description">Default trusted non-interactive provider, as a JSON argv array. Per-call and environment settings override it. Leave empty to skip recovery unless a per-call or environment provider is configured.</p><div class="agent-command"><input id="global-healagent" type="text" spellcheck="false" placeholder='["/usr/local/bin/node","/Users/your-name/.agents/skills/webhelm/scripts/healagent-codex.mjs"]' aria-describedby="agent-description" disabled><button id="save-healagent" data-i18n="save_healagent" disabled>Save</button></div></div></div>

@@ -25,13 +25,12 @@ function evaluate(query) {
   return {title: document.title, values: Object.fromEntries([...elements].map(([key, value]) => [key, value.textContent]))};
 }
 
-test('idle page contains a single image hyperlink, inline reservation and no text card', () => {
+test('idle page contains a single image hyperlink without campaign editing or text card', () => {
  assert.match(html, /<main aria-label="Sponsored placement"[^>]*>/);
  assert.match(html, /<a id="sponsor-link" hidden rel="noreferrer"/);
  assert.match(html, /<img id="sponsor-image"/);
  assert.doesNotMatch(html, /<dialog\b/);
- assert.match(html, /<aside id="reserve-panel" hidden/);
- assert.match(html, /id="upload-ad"/);
+ assert.doesNotMatch(html,/id="reserve-panel"|id="upload-ad"|id="pay"|id="image-file"|id="destination"/);
  assert.doesNotMatch(html,/target="_blank"|id="sponsor-title"|id="sponsor-body"|id="sponsor-opt-out"/);
  const popup=readFileSync(path.join(extensionDir,'popup.html'),'utf8');
  assert.match(popup,/href="actions.html" target="_blank"[^>]*>Advance</);
@@ -39,17 +38,20 @@ test('idle page contains a single image hyperlink, inline reservation and no tex
  const advance=readFileSync(path.join(extensionDir,'actions.html'),'utf8');
  assert.match(advance,/id="balance"/);assert.match(advance,/id="topup"/);assert.match(advance,/id="usage-tab"/);
  assert.doesNotMatch(advance,/Marketplace|commerce.html/);
+ for(const id of ["sponsor-tab","sponsor-panel","reserve-panel","upload-ad","image-file","pay"])assert.match(advance,new RegExp('id="'+id+'"'));
 });
 test('idle sponsor requires visible idle tab and uses direct same-tab image link',()=>{
  const sponsor=readFileSync(path.join(extensionDir,'idle-commerce.mjs'),'utf8');
  const config=readFileSync(path.join(extensionDir,'commerce-config.mjs'),'utf8');
  assert.doesNotMatch(sponsor,/adsOptOut|advertise.html|tabs.create|window.open/);
  assert.match(sponsor,/visibilityState==="visible"/);
- assert.match(sponsor,/!visible\(\)\|\|link.hidden\|\|draft\|\|previewing/);
+ assert.match(sponsor,/!visible\(\)\|\|link.hidden/);
  assert.match(sponsor,/sponsor\?\.imageUrl/);
  assert.match(sponsor,/link.href=destination/);
  assert.doesNotMatch(sponsor,/showModal|reserve-dialog/);
- assert.match(sponsor,/image.src=draft.url/);
+ assert.doesNotMatch(sponsor,/draft|previewing|checkout|encodeAdUpload|campaignQuote/);
+ const editor=readFileSync(path.join(extensionDir,"sponsor.mjs"),"utf8");
+ assert.match(editor,/image.src=draft.url/);assert.match(editor,/ads\("checkout",/);assert.doesNotMatch(editor,/ads.displayed|ads.identity|ads\("assign"/);
  assert.match(config,/credentials:"omit"/);
  assert.doesNotMatch(sponsor,/innerHTML|document\.write/);
 });

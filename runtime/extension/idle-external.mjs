@@ -27,12 +27,8 @@ export async function remoteIdleResource(request) {
     return api("slot");
   if (path === "/api/v3/apps/webhelm/stats" && body === undefined && token === undefined)
     return publicStats();
-  if (path === "/api/v3/apps/webhelm/ads/catalog" && body === undefined && token === undefined)
-    return ads("catalog");
   if (path === "/api/v3/apps/webhelm/ads/assign" && body &&
       typeof body.installationId === "string" && token === undefined)
     return ads("assign",body);
-  if (path === "/api/v3/apps/webhelm/ads/checkout" && body && token === undefined)
-    return ads("checkout",body);
   throw Error("Unsupported Idle resource request");
 }

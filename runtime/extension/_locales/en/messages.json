@@ -233,5 +233,9 @@
   "invalid_healagent": {"message": "Enter a JSON array of executable and arguments, or leave empty."},
   "delete_profile": {"message": "Delete Profile"},
   "delete_profile_confirm": {"message": "Permanently delete Profile \"$PROFILE$\"? Chrome will close and its tabs, logins and local settings will be removed.", "placeholders": {"profile": {"content": "$1"}}},
-  "deleting_profile": {"message": "Deleting Profile…"}
+  "deleting_profile": {"message": "Deleting Profile…"},
+  "sponsor_tab": {"message": "Sponsor"},
+  "sponsor_campaign": {"message": "Sponsor campaign"},
+  "sponsor_description": {"message": "Preview your sponsored image and configure its campaign. Your Idle page is not changed until the campaign is approved and served."},
+  "sponsor_preview_placeholder": {"message": "Example Idle placement"}
 }
