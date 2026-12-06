@@ -7,6 +7,7 @@ Create `~/.local/webhelm/platforms/example-site/manifest.yaml` and `actions/insp
 ```yaml
 platform: example-site
 display_name: Example Site
+description: Inspect the current page URL and title.
 actions:
   inspect:
     path: actions/inspect.mjs

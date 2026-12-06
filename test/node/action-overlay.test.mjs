@@ -48,7 +48,8 @@ function npmFixture(version,actions,extra='',overrides={}){
 test('official/public/local overlay, conflicts, updates, deletion fallback, public installation integrity',async t=>{
  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  packDir('official-one','1.0.0',{shared:{value:'official',credits:4},base:{value:'base'}});
- const localDir=put(local,'fixture',{shared:{value:'local'},custom:{value:'custom'}});
+ const localDir=put(local,'fixture',{shared:{value:'local'},custom:{value:'custom'}},'description: Local fixture capabilities\n');
+ assert.equal(listActionCatalog().items.find(a=>a.name==='custom').platformDescription,'Local fixture capabilities');
  assert.equal(await run('base'),'base');assert.equal(await run('shared'),'local');assert.equal(await run('custom'),'custom');
  assert.equal(resolveAction('fixture','shared').source,'Override');
  assert.equal(resolveAction('fixture','shared').credits,0);

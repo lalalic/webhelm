@@ -33,7 +33,7 @@ export async function downloadOfficialBundle(version,dir,options={}){
 }
 export function releaseCatalog(metadata){
  const tags=x=>Array.isArray(x)?[...new Set(x.filter(t=>typeof t==='string'&&t.trim()).map(t=>t.trim().slice(0,80)))].slice(0,3):[];
- return Object.fromEntries(Object.entries(metadata.manifests).map(([name,m])=>[name,{title:m.display_name||name,tags:tags(m.tags),actions:Object.entries(m.actions).map(([a,raw])=>{
+ return Object.fromEntries(Object.entries(metadata.manifests).map(([name,m])=>[name,{title:m.display_name||name,description:typeof m.description==='string'?m.description.trim().slice(0,240):'',tags:tags(m.tags),actions:Object.entries(m.actions).map(([a,raw])=>{
   const v=typeof raw==='object'?raw:{},key=a.replaceAll('_','-');
   return {name:key,title:v.title||key,description:v.description||'',tags:tags(v.tags).length?tags(v.tags):tags(m.tags),credits:v.credits??0,fields:v.fields??(key==='post'?m.fields:undefined),media:v.media??(key==='post'?m.media:undefined),notes:v.notes,output:v.output};
  })}]));

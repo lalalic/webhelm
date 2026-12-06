@@ -1,3 +1,4 @@
+import {platformSummary} from "./platform-summary.mjs";
 import {platformInstallState,platformLogo} from "./platform-install-state.mjs";
 import {t, localizePage, localizeError} from "./i18n.mjs";
 import {api} from "./commerce-config.mjs";
@@ -138,10 +139,10 @@ function render(){
  const q=$("search").value.trim().toLowerCase(),groups=new Map(),all=new Set([...items.map(a=>a.platform),...packs.flatMap(p=>p.platforms)]);
  const group=platform=>{if(!groups.has(platform))groups.set(platform,{actions:[],packs:[]});return groups.get(platform)};
  for(const a of items){
-  if((!q||[a.title,a.name,a.platform,a.platformName,a.description,...actionTags(a)].join(" ").toLowerCase().includes(q))&&(!selectedTag||(actionTags(a).includes(selectedTag)||a.source===selectedTag||(selectedTag==="Local"&&a.source==="Override"))))group(a.platform).actions.push(a);
+  if((!q||[a.title,a.name,a.platform,a.platformName,a.platformDescription,a.description,...actionTags(a)].join(" ").toLowerCase().includes(q))&&(!selectedTag||(actionTags(a).includes(selectedTag)||a.source===selectedTag||(selectedTag==="Local"&&a.source==="Override"))))group(a.platform).actions.push(a);
  }
  for(const p of packs)for(const platform of p.platforms){
-  const m=platformMetadata(p,platform);const tags=allPlatformTags(p,platform);const match=(!q||[platform,p.title,p.description,m?.title,...tags,...(m?.actions||[]).flatMap(a=>[a.name,a.title,a.description])].join(" ").toLowerCase().includes(q))&&(!selectedTag||(tags.includes(selectedTag)||p.registry===selectedTag));
+  const m=platformMetadata(p,platform);const tags=allPlatformTags(p,platform);const match=(!q||[platform,p.title,p.description,m?.title,m?.description,...tags,...(m?.actions||[]).flatMap(a=>[a.name,a.title,a.description])].join(" ").toLowerCase().includes(q))&&(!selectedTag||(tags.includes(selectedTag)||p.registry===selectedTag));
   if(match||groups.has(platform)&&!["Official","Local","Override","Conflict"].includes(selectedTag))group(platform).packs.push(p);
  }
  $("count").textContent=catalogLoaded?t("platform_count","$1 of $2 platforms",groups.size,all.size):busy?t("loading_platforms","Loading installed platforms…"):t("catalog_unavailable","Local catalog did not respond");
@@ -164,6 +165,8 @@ function render(){
   if(count)heading.append(node("p",count===1?t("one_action","$1 action",count):t("action_count","$1 actions",count)));
   else if(actual.length)heading.append(node("p",t("blocked","Blocked")));
   head.append(heading);article.append(head);
+  const description=platformSummary(platform,actual,allOffers);
+  const summary=node("p",description,"platform-description");summary.title=description;article.append(summary);
   head.tabIndex=0;head.setAttribute("role","button");head.setAttribute("aria-haspopup","dialog");
   head.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();showPlatform(platform)}};
   article.onclick=e=>{if(!e.target.closest("button"))showPlatform(platform)};

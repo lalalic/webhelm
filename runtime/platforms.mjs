@@ -20,6 +20,7 @@ function namePart(name) {
   return name;
 }
 
+const platformDescription=m=>typeof m?.description==='string'?m.description.trim().slice(0,240):'';
 const dirs=base=>fs.existsSync(base)?fs.readdirSync(base,{withFileTypes:true}).filter(i=>i.isDirectory()&&/^[a-z0-9][a-z0-9-]*$/i.test(i.name)).map(i=>i.name).sort():[];
 // Local removal is explicit and destructive. Never follow a platform symlink,
 // delete a parent folder, or change any downloaded pack or Git history.
@@ -178,7 +179,7 @@ export function actionProfile(platform,action){
 export function platformProfile(platform,action){
   if(action!==undefined)return actionProfile(platform,action);
   const manifest = platformManifest(platform);
-  const keys = ['platform', 'display_name', 'aliases', 'implementation_status', 'media', 'fields', 'capabilities', 'content_mapping', 'keep_alive', 'notes'];
+  const keys = ['platform', 'display_name', 'description', 'aliases', 'implementation_status', 'media', 'fields', 'capabilities', 'content_mapping', 'keep_alive', 'notes'];
   const result=Object.fromEntries(keys.filter(k => k in manifest).map(k => [k, manifest[k]]));
   result.actions=Object.keys(manifest.actions).map(name=>{
     try{return actionProfile(platform,name)}catch(error){return {name,blocked:true,error:error.message}}
@@ -215,7 +216,7 @@ export function listActionCatalog(){
           const a=resolveOverlayAction(platform,name,o),meta=typeof a.entry==="object"&&a.entry?a.entry:{},contract=contractFor(a.manifest,name);
           items.push({platform,platformName:typeof o.manifest.display_name==="string"?o.manifest.display_name:platform,name,
             ...contract,
-            platformTags:tags(o.manifest.tags).slice(0,3),tags:[...new Set(tags(meta.tags).length?tags(meta.tags):tags(a.manifest.tags))].slice(0,3),credits:a.credits,source:a.source,packs:a.packs});
+            platformDescription:platformDescription(a.manifest),platformTags:tags(o.manifest.tags).slice(0,3),tags:[...new Set(tags(meta.tags).length?tags(meta.tags):tags(a.manifest.tags))].slice(0,3),credits:a.credits,source:a.source,packs:a.packs});
         }catch(e){
           errors.push({platform,action:name,error:e.message});
           items.push({platform,platformName:o.manifest.display_name||platform,name,title:name,description:e.message,platformTags:tags(o.manifest.tags).slice(0,3),tags:tags(o.manifest.tags).slice(0,3),credits:null,source:"Conflict",blocked:true});

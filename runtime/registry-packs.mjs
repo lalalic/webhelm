@@ -148,7 +148,7 @@ export async function listRegistryCatalog(options={}){
   if(data.schema!==1||!data.platforms||typeof data.platforms!=='object'||Array.isArray(data.platforms))throw Error('Invalid official catalog schema');
   for(const [name,p] of Object.entries(data.platforms)){
    if(!platforms.includes(name)||!validTags(p.tags)||typeof p.title!=='string'||!Array.isArray(p.actions)||p.actions.length>250||p.actions.some(a=>!SLUG.test(a.name)||!validTags(a.tags)||typeof a.title!=='string'||!Number.isSafeInteger(a.credits)||a.credits<0||a.credits>100000))throw Error('Invalid official platform metadata');
-   platformCatalog[name]={title:p.title,tags:p.tags,actions:p.actions.map(({name,title,tags,credits,description,fields,media,notes})=>{
+   platformCatalog[name]={title:p.title,...(typeof p.description==='string'?{description:p.description.trim().slice(0,240)}:{}),tags:p.tags,actions:p.actions.map(({name,title,tags,credits,description,fields,media,notes})=>{
     if(description!==undefined&&(typeof description!=='string'||description.length>4000))throw Error('Invalid official Action description');
     for(const value of [fields,media])if(value!==undefined&&(!value||typeof value!=='object'||Array.isArray(value)||JSON.stringify(value).length>24000))throw Error('Invalid official Action contract');
     if(notes!==undefined&&(typeof notes!=='string'||notes.length>4000))throw Error('Invalid official Action notes');

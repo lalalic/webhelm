@@ -32,6 +32,7 @@ export async function runCreditsScenario({attach, cdp, env, evaluate, first, moc
     }
     fs.writeFileSync(path.join(mockPlatform,'manifest.yaml'),`platform: e2e-platform
 display_name: E2E Platform
+description: Inspect and read fixture pages.
 tags: [browser]
 actions:
   free: actions/free.mjs
@@ -118,6 +119,7 @@ actions:
     const closeCard=()=>evaluate(catalogSid,"document.getElementById('close-platform-dialog').click()");
     const modalText=()=>evaluate(catalogSid,"document.getElementById('platform-dialog-actions').innerText");
     assert.ok(await state()>=2);
+    assert.equal(await evaluate(catalogSid,"document.querySelector('[data-platform=e2e-platform] .platform-description').textContent"),"Inspect and read fixture pages.");
     // The floating loader must not occupy any layout space. A real
     // refresh should not move existing cards or search/filter controls.
     const layout=()=>evaluate(catalogSid,"JSON.stringify(['#search','#tags','#results'].map(q=>{const r=document.querySelector(q).getBoundingClientRect();return [r.x,r.y,r.width]}))");
@@ -163,18 +165,19 @@ actions:
       const buttonText=p=>evaluate(catalogSid,`document.querySelector(${JSON.stringify(packButton(p))})?.textContent?.split(' ')[0]`);
       const clickPack=p=>evaluate(catalogSid,`document.querySelector(${JSON.stringify(packButton(p))}).click()`);
       const waitPack=async(p,label,why)=>waitFor(async()=>await buttonText(p)===label&&await evaluate(catalogSid,"!document.getElementById('reload').disabled"),why,600);
-      try{await waitFor(()=>evaluate(catalogSid,"[...document.querySelectorAll('#results .platform-mark')].length===17 && [...document.querySelectorAll('#results .platform-mark')].every(e=>e.tagName==='IMG'&&e.complete&&e.naturalWidth>0&&e.src.startsWith(chrome.runtime.getURL('icons/platform-logos/')))"),'all 17 bundled official platform logos loaded',150);}catch(e){console.error("Official catalog/logo state:",await evaluate(catalogSid,"({status:document.getElementById('status').textContent,cardCount:document.querySelectorAll('.platform-card').length,logos:[...document.querySelectorAll('.platform-mark')].map(x=>({src:x.src,complete:x.complete,width:x.naturalWidth}))})"));throw e}
+      try{await waitFor(()=>evaluate(catalogSid,"[...document.querySelectorAll('#results .platform-mark')].length===11 && [...document.querySelectorAll('#results .platform-mark')].every(e=>e.tagName==='IMG'&&e.complete&&e.naturalWidth>0&&e.src.startsWith(chrome.runtime.getURL('icons/platform-logos/')))"),'all 11 bundled official platform logos loaded',150);}catch(e){console.error("Official catalog/logo state:",await evaluate(catalogSid,"({status:document.getElementById('status').textContent,cardCount:document.querySelectorAll('.platform-card').length,logos:[...document.querySelectorAll('.platform-mark')].map(x=>({src:x.src,complete:x.complete,width:x.naturalWidth}))})"));throw e}
       assert.equal(await evaluate(catalogSid,"document.querySelector('[data-platform=capcut] .platform-mark').alt"),'');
       await tag('');
       assert.equal(await evaluate(catalogSid,"!!document.querySelector('[data-platform=e2e-platform] .platform-mark')"),false);
       await tag('Official');
-      console.log('PLATFORM LOGOS PASS: 17 bundled site favicons loaded in real Chrome; custom unknown platforms have no icon.');
+      console.log('PLATFORM LOGOS PASS: 11 bundled site favicons loaded in real Chrome; custom unknown platforms have no icon.');
       const cardLayout=()=>evaluate(catalogSid,"[...document.querySelectorAll('#results .platform-card')].map(c=>({height:c.getBoundingClientRect().height,footer:c.getBoundingClientRect().bottom-c.querySelector('.platform-footer').getBoundingClientRect().bottom,labels:[...c.querySelectorAll('.platform-source')].map(x=>x.dataset.source),text:c.innerText}))");
       const cards=await cardLayout();
       assert.equal(new Set(cards.map(c=>c.height)).size,1,'all cards same height');
       assert.equal(new Set(cards.map(c=>c.footer)).size,1,'all card footers aligned');
       assert.ok(cards.every(c=>c.labels.includes('Official')));
       assert.ok(cards.every(c=>!/Available to install|Local customization|WebHelm Official Actions/.test(c.text)));
+      assert.match(await evaluate(catalogSid,"document.querySelector('[data-platform=capcut] .platform-description').textContent"),/generate images or videos/);
       assert.equal(await buttonText('capcut'),'Install');
       await clickPack('capcut');await waitPack('capcut','Remove','install only capcut');
       assert.equal(await buttonText('youtube'),'Install');
