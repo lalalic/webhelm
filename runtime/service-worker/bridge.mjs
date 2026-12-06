@@ -93,7 +93,8 @@ async function runAction(req,automatic=false,heartbeatSite=null){
  }
  result.cleanup=cleanup;
  if(result.ok&&result.value&&typeof result.value==='object'&&!Array.isArray(result.value)){
-  const {ok,cleanup,credits,healed,...fields}=result.value;Object.assign(result,fields);
+  const reserved=new Set(['ok','stdout','stderr','value','error','cleanup','credits','healed']);
+  for(const [name,value] of Object.entries(result.value))if(!reserved.has(name))result[name]=value;
  }
  return {platform,action,workspace_supported:started.workspace_supported??null,session_mode:auto?(result.healed===true?'auto_session_healed':'auto_session_no_self_heal'):'caller_owned_self_heal_capable',self_heal_capable:!auto||result.healed===true,result};
 }
