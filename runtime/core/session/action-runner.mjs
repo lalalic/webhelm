@@ -1,6 +1,7 @@
 import {CONFIG_ROOT} from '../../config-paths.mjs';
 import {resolveHealagent} from '../../webhelm-settings.mjs';
 import {prepareHeal,recoverAction} from './healagent.mjs';
+import {normalizeActionReceipt} from '../../action-sdk/action-receipt.mjs';
 import {validateOutputSchema,validateOutput} from '../../action-output.mjs';
 import {resolveAction,resolveAutomaticAction,validateConfig,contractFor} from '../../platforms.mjs';
 import {localCredits,actionSucceeded} from '../../local-credits.mjs';
@@ -50,7 +51,7 @@ async function runPlatform(req,automatic=false,onResult=null,keepAlive=false) {
           lease=prepareHeal(session);handoff=error;
         }
         if(!handoff){
-          if(metadata.output!==undefined)validateOutput(metadata.output,value);
+          if(metadata.output!==undefined){value=normalizeActionReceipt(value);validateOutput(metadata.output,value);}
           if(onResult)try{await onResult(helpers,value)}catch{}
         }
       });

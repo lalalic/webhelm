@@ -33,3 +33,18 @@ Use `webhelm platform list`, `webhelm platform profile example-site inspect` and
 The public reusable helpers are in [Core Action SDK](https://github.com/lalalic/webhelm/tree/main/runtime/action-sdk): action context/timing, URL-based keep-alive and publish authorization. They can be imported from a trusted public SDK checkout or copied as MIT-licensed source into a Local Action package. Official builds consume this same source, not a private fork. Site-specific selectors, delivery workflows and recovery behavior remain Official or Local implementation details.
 
 See the public [Action contract](https://github.com/lalalic/webhelm/blob/main/docs/action-contract.md), [Browser Helpers](https://github.com/lalalic/webhelm/blob/main/docs/browser-helpers.md), and [Queue integration](https://github.com/lalalic/webhelm/blob/main/docs/QUEUE_INTEGRATION.md). Keep secrets, user files and browser records out of source control.
+
+## TypeScript authoring (optional)
+
+Existing JavaScript Local Actions remain supported. To author in TypeScript, keep a separate source platform directory with `manifest.yaml` and `actions/inspect.mts`; use the same input fields/description metadata, but omit `output`. For example:
+
+```ts
+export async function run({helpers}: {helpers: {page_info(): Promise<{url: string; title: string}>}}) {
+  const {url, title} = await helpers.page_info();
+  return {url, title};
+}
+```
+
+From your authoring project, install development-only dependencies (`npm install -D typescript@5.9.3 esbuild @types/node`), and run the public Core SDK's `node /path/to/webhelm/runtime/action-sdk/build-local.mjs SOURCE NEW_OUTPUT` (Core checkout must have `npm ci` installed). The build checks TypeScript and derives the return schema from the exported async function, emitting a normal JavaScript platform with `manifest.yaml` and `.mjs` actions. Inspect/test the new output before replacing a Local platform. It must be a fresh output directory; existing platforms are not overwritten. No TypeScript compiler is needed on the deployed device. Use explicit return types at dynamic browser boundaries; top-level `any`, void, or empty object returns are rejected. Existing input metadata remains in the manifest; it also carries descriptions, defaults, limits, and other constraints not represented by the return type.
+
+An output contract verifies the JSON receipt, not an external side effect. `verify()` is only required for Actions which invoke HealAgent; do not auto-retry an unconfirmed write.

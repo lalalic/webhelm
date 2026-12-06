@@ -1,3 +1,4 @@
+import {normalizeActionReceipt} from './action-sdk/action-receipt.mjs';
 import {validateOutputSchema,validateOutput} from './action-output.mjs';
 import fs from 'node:fs';
 import {executeActionModule} from './action-worker/action-module.mjs';
@@ -6,6 +7,7 @@ import {BUNDLE_FILE,bundleMetadata,loadRegisteredModule} from './official-bundle
 import { parse as parseYaml } from 'yaml';
 import { ACTIONS_DIR } from './actions-repo.mjs';
 import { defaultRoot,officialPlatformSelection,OFFICIAL_SLUG } from './registry-packs.mjs';
+import {linkedOfficialBundle} from './official-dev-link.mjs';
 import { publicPackSources,defaultPublicRoot } from './public-packs.mjs';
 
 
@@ -50,7 +52,7 @@ export function platformSources(root=PLATFORMS,registry=(root===PLATFORMS&&(!pro
     }
   }
   if(registry)for(const pack of dirs(registry)){
-    const dir=path.join(registry,pack,'current'),selection=pack===OFFICIAL_SLUG?officialPlatformSelection(registry):null;
+    const dir=(pack===OFFICIAL_SLUG?linkedOfficialBundle(registry):null)??path.join(registry,pack,'current'),selection=pack===OFFICIAL_SLUG?officialPlatformSelection(registry):null;
     const metadata=pack===OFFICIAL_SLUG?bundleMetadata(dir):null;
     if(!metadata){add(path.join(dir,'platforms'),'Official',pack,selection);continue;}
     for(const [platform,manifest] of Object.entries(metadata.manifests)){
@@ -267,8 +269,8 @@ export async function invokePlatformAction(platform, action, { helpers, config, 
   validateConfig(platform,action,config,resolved.manifest);
   const {output}=contractFor(resolved.manifest,action);
   if(output!==undefined)validateOutputSchema(output);
-  const value=await executeActionModule({file:resolved.file,bundle:resolved.bundle,platform,action,helpers,config,log});
-  if(output!==undefined)validateOutput(output,value);
+  let value=await executeActionModule({file:resolved.file,bundle:resolved.bundle,platform,action,helpers,config,log});
+  if(output!==undefined){value=normalizeActionReceipt(value);validateOutput(output,value);}
   return value;
 }
 

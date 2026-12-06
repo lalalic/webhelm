@@ -66,3 +66,15 @@ export function unlinkOfficialCheckout(root){
  }else fs.unlinkSync(current(root));
  fs.unlinkSync(marker(root));return {unlinked:true,restored:receipt.previous};
 }
+
+// A TypeScript developer checkout serves its signed build, not raw TS.
+export function linkedOfficialBundle(root){
+ const link=linkedOfficialCheckout(root);
+ if(!link)return null;
+ const dir=path.join(link.checkout,'dist','current');
+ if(!exists(dir))return null;
+ const real=fs.realpathSync(dir),versions=path.join(link.checkout,'dist','versions');
+ if(!SHA.test(path.basename(real))||real!==path.join(fs.realpathSync(versions),path.basename(real)))
+  throw Error('Invalid Official development build target');
+ return real;
+}

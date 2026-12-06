@@ -8,7 +8,7 @@ import {promisify} from 'node:util';
 import {parse as parseYaml} from 'yaml';
 import {bundleMetadata} from './official-bundle.mjs';
 import {downloadOfficialBundle,fetchOfficialManifest,releaseCatalog} from './official-release.mjs';
-import {linkedOfficialCheckout,linkedOfficialRevision,assertImmutablePack} from './official-dev-link.mjs';
+import {linkedOfficialCheckout,linkedOfficialRevision,linkedOfficialBundle,assertImmutablePack} from './official-dev-link.mjs';
 
 export const OFFICIAL_REPO='https://github.com/lalalic/webhelm-actions.git';
 export const OFFICIAL_SLUG='webhelm-actions';
@@ -40,7 +40,7 @@ export function installedOfficialVersion(root=defaultRoot()){return installed(pa
 function availablePlatforms(root,version=installed(root)){
  if(!version)return [];
  const linked=linkedOfficialCheckout(root);
- const base=linked?linked.checkout:path.join(root,OFFICIAL_SLUG,'versions',version);
+ const base=linked?(linkedOfficialBundle(root)??linked.checkout):path.join(root,OFFICIAL_SLUG,'versions',version);
  const bundled=bundleMetadata(base);if(bundled)return Object.keys(bundled.manifests).sort();
  const dir=path.join(base,'platforms');
  return fs.readdirSync(dir,{withFileTypes:true}).filter(d=>d.isDirectory()&&SLUG.test(d.name)&&fs.existsSync(path.join(dir,d.name,'manifest.yaml'))).map(d=>d.name).sort();

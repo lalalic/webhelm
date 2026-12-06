@@ -37,3 +37,23 @@ test('explicit development link preserves Official identity and protects against
  assert.equal(fs.realpathSync(path.join(base,'current')),fs.realpathSync(old));
  assert.equal(fs.readFileSync(file,'utf8'),'export default async()=>2');
 });
+
+test('linked TypeScript checkout selects only its versioned development build directory',async t=>{
+ const {linkedOfficialBundle}=await import('../../runtime/official-dev-link.mjs');
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'wh-ts-dev-'));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const repo=path.join(root,'repo'),registry=path.join(root,'packs');
+ fs.mkdirSync(path.join(repo,'platforms'),{recursive:true});
+ const git=(...args)=>execFileSync('git',['-C',repo,...args],{stdio:'ignore'});
+ git('init','-q','-b','main');git('config','user.name','Fixture');git('config','user.email','fixture@example.invalid');
+ git('remote','add','origin','https://github.com/lalalic/webhelm-actions.git');
+ fs.writeFileSync(path.join(repo,'platforms','.keep'),'');
+ git('add','.');git('commit','-qm','fixture');linkOfficialCheckout(registry,repo);
+ assert.equal(linkedOfficialBundle(registry),null);
+ const versions=path.join(repo,'dist','versions'),valid=path.join(versions,'a'.repeat(40));
+ fs.mkdirSync(valid,{recursive:true});
+ const current=path.join(repo,'dist','current');fs.symlinkSync(valid,current);
+ assert.equal(linkedOfficialBundle(registry),fs.realpathSync(valid));
+ fs.unlinkSync(current);fs.symlinkSync(repo,current);
+ assert.throws(()=>linkedOfficialBundle(registry),/Invalid Official development build/);
+});
