@@ -1,9 +1,9 @@
 name: Node.js shared parity
 on:
   push:
-    branches: [nodejs]
+    branches: [main]
   pull_request:
-    branches: [nodejs]
+    branches: [main]
 permissions:
   contents: read
 jobs:
@@ -14,8 +14,8 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
-      - run: git fetch --no-tags origin main:refs/remotes/origin/main
-      - run: node scripts/check-shared-parity.mjs origin/main
+      - run: git fetch --no-tags origin rust:refs/remotes/origin/rust
+      - run: node scripts/check-shared-parity.mjs origin/rust
   test:
     strategy:
       fail-fast: false

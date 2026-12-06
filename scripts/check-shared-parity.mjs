@@ -1,6 +1,6 @@
-// Compare committed or staged shared files with a fetched Rust main baseline.
+// Compare committed or staged shared files with a fetched Rust branch baseline.
 import {spawnSync} from 'node:child_process';
-const ref=process.argv[2]||'origin/main';
+const ref=process.argv[2]||'origin/rust';
 const paths=[
   'runtime/extension','runtime/extension-manager.mjs','runtime/action-worker',
   'runtime/extension-direct-update.mjs','runtime/idle-migration.mjs','runtime/device-node.mjs','runtime/release-integrity.mjs',

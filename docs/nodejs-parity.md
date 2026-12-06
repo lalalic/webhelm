@@ -1,17 +1,17 @@
 # Node.js / Rust shared product surface
 
-Rust `main` is the source of truth for the Extension and Action SDK.
-The `nodejs` branch tracks the same Extension version, Action worker,
+Node.js `main` is the source of truth for the Extension and Action SDK.
+The `rust` branch tracks the same Extension version, Action worker,
 manifest/output contracts, marketplace modules, and Action settings.
 Actual platform Actions remain in the single lalalic/webhelm-actions repository.
 Never create engine-specific copies of platform Actions.
 
 Before merging or releasing Node.js changes, fetch origin and run
-`node scripts/check-shared-parity.mjs origin/main`.
+`node scripts/check-shared-parity.mjs origin/rust`.
 Port shared changes unchanged; implement engine-specific adaptations in Core.
 Extension source parity does not establish behavioral parity.
 
-The initial synchronization targets main c7e6f42 (3.0.14).
+The initial synchronization targeted the former Rust main at c7e6f42 (3.0.14).
 This branch is private for npm publication until a separate release channel
 and engine migration/upgrade strategy are verified.
 Human-action ask/resume is implemented in Node Core, CLI and control mailbox.

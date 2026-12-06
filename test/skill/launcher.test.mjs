@@ -35,7 +35,7 @@ test('repo-linked Skill launcher runs source directly with source mode enabled',
     writeFileSync(node,'#!/bin/sh\nprintf "MODE=%s\\n" "$WEBHELM_SOURCE_MODE"\nprintf "%s\\n" "$@"\n');
     chmodSync(node,0o755);
     const child=spawnSync('sh',[launcher,'capacity'],{
-      encoding:'utf8',env:{...process.env,PATH:`${dir}:${process.env.PATH}`},
+      encoding:'utf8',env:{...process.env,HOME:dir,PATH:`${dir}:${process.env.PATH}`},
     });
     assert.equal(child.status,0,child.stderr);
     assert.equal(child.stdout.trim().split('\n')[0],'MODE=1');

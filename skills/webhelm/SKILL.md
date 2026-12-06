@@ -9,7 +9,7 @@ Use WebHelm to work in the user's managed Chrome, including already signed-in si
 
 ## Initial setup (one time)
 
-Install from the reviewed Node.js branch checkout using its `skills/webhelm/scripts/install.sh`. Device Node with SQLite/VM support, Chrome, Git and npm are prerequisites; no WebHelm native executable is installed. Never replace an existing Rust installation implicitly. Then:
+Install from the reviewed default `main` checkout at https://github.com/lalalic/webhelm using its `skills/webhelm/scripts/install.sh`. Device Node with SQLite/VM support, Chrome, Git and npm are prerequisites; no WebHelm native executable is installed. Never replace an existing Rust installation implicitly. Then:
 
 ```sh
 webhelm setup

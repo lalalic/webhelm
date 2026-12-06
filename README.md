@@ -1,5 +1,7 @@
 # WebHelm - Mission-first browser automation
 
+English | [简体中文](README.zh-CN.md)
+
 **You browse. Agents deliver.**
 
 **Mission-first. Agent-first. Human-in-control.**
@@ -50,18 +52,18 @@ Install reusable Official, community or local Actions in **Advance → Actions**
 
 Ask your agent:
 
-> Install the Node.js version of WebHelm from https://github.com/lalalic/webhelm/tree/nodejs and verify that it is ready to use.
+> Install WebHelm from https://github.com/lalalic/webhelm and verify that it is ready to use.
 
 Then give it a mission:
 
 > Use WebHelm to research this topic while I continue browsing. Summarize the results.
 
-The Node.js branch uses device Node.js with SQLite support, Google Chrome, Git and npm. No WebHelm native executable or Rust toolchain is required. This branch is under parity validation; Windows, production upgrades and public release have not yet been verified.
+The default Runtime uses device Node.js with SQLite support, Google Chrome, Git and npm. No WebHelm native executable or Rust toolchain is required. Windows installation and full production parity remain under validation. The optional [Rust implementation](https://github.com/lalalic/webhelm/tree/rust) remains available.
 
 On a new installation, sign in to your websites in the WebHelm Chrome profile. Do not replace an existing Rust installation without a verified engine switch. For manual installation:
 
 ```sh
-git clone --branch nodejs https://github.com/lalalic/webhelm.git
+git clone https://github.com/lalalic/webhelm.git
 cd webhelm
 sh skills/webhelm/scripts/install.sh
 ```
@@ -72,4 +74,4 @@ Recovery depends on supported Actions, a configured provider and safe verificati
 
 Browser sessions are local. Limited pseudonymous statistics are enabled by default on new installations and can be disabled. Official Actions can be installed without payment; some Actions and third-party services may have usage fees. Install only trusted Actions and providers.
 
-[Privacy Policy](PRIVACY.md) · [WebHelm Skill](skills/webhelm/SKILL.md) · [Releases](https://github.com/lalalic/webhelm/releases) · [Issues](https://github.com/lalalic/webhelm/issues) · [Developer reference](docs/maintainer-reference.md) · [Browser helpers](docs/browser-helpers.md) · [Action contracts](docs/action-contract.md)
+[Privacy Policy](PRIVACY.md) · [WebHelm Skill](skills/webhelm/SKILL.md) · [Releases](https://github.com/lalalic/webhelm/releases) · [Issues](https://github.com/lalalic/webhelm/issues) · [Developer reference](docs/nodejs-parity.md) · [Browser helpers](docs/browser-helpers.md) · [Action contracts](docs/action-contract.md)

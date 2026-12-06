@@ -1,8 +1,8 @@
 # Node.js Runtime and Extension maintenance
 
-The Node.js branch uses the same Extension, protocol contracts, and Actions as
-Rust main. Never silently switch Runtime engines or overwrite the signed-in
-Chrome profile. The Node.js branch is not a published npm release.
+The default Node.js Runtime uses the same Extension, protocol contracts, and Actions as
+the optional `rust` branch. Never silently switch Runtime engines or overwrite the signed-in
+Chrome profile. The default Node.js Runtime is not a published npm release.
 
 ## Runtime-only upgrade
 

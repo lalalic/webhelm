@@ -58,7 +58,7 @@ durable. No external site message is sent.
 ## CI and limitations
 
 Run the same suite on changes to either engine using both checked-out
-branches. The test files and proof fixture are shared, not maintained as
+branches: Node.js `main` and Rust `rust`. The test files and proof fixture are shared, not maintained as
 two independent expectations. The separate per-engine unit tests remain
 mandatory. Passing this suite proves its enumerated contracts, not complete
 feature parity: native Split View/Design Mode, full CLI inventory, actual
