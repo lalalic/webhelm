@@ -129,11 +129,14 @@ test('welcome grant is exactly once per installation, including legacy wallets a
  a.settle(a.reserve('fixture','action',10),true);a.close();b.close();
  a=new LocalCredits(file);assert.equal(a.status().balance,1227);assert.equal(a.db.prepare('SELECT count(*) AS n FROM wallet_grants').get().n,1);a.close();
 });
-test('one-dollar topup is recognized but production checkout stays disabled without a trusted signer',async t=>{
+test('one-dollar topup is blocked when the trusted production endpoint disables billing',async t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'wh-topup-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const store=new LocalCredits(path.join(root,'credits.sqlite3'));t.after(()=>store.close());
  assert.ok(TOPUP_CENTS.includes(100));
- await assert.rejects(store.topup(100),/Payments are not available/);
+ const fetchBefore=globalThis.fetch;
+ globalThis.fetch=async()=>Response.json({environment:'production',paymentMode:'live',billingEnabled:false});
+ try{await assert.rejects(store.topup(100),/Payments are not available/)}finally{globalThis.fetch=fetchBefore}
+
  assert.equal(store.status().pending.length,0);assert.equal(store.status().balance,1000);
 });
 

@@ -13,7 +13,10 @@ export async function runSponsorScenario({attach, cdp, evaluate, first, request,
       const {requestId,request:r}=msg.params;
       const respond=(type,body)=>cdp('Fetch.fulfillRequest',{requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:type},{name:'Access-Control-Allow-Origin',value:'*'}],body},msg.sessionId);
       try{
-        if(r.url.endsWith('/ads/assign')){respond('application/json',Buffer.from(JSON.stringify({sponsor:null})).toString('base64')).catch(e=>{interceptionError=e});return}
+        if(r.url.endsWith('/ads/assign')){
+          hits++;const day=new Date().toISOString().slice(0,10);
+          const sponsor=fixture?{kind:'sponsor',imageUrl,destination,token:'fixture-test-token',day}:{kind:'house',imageUrl,destination:'https://webhelm.qili2.com/',day};
+          respond('application/json',Buffer.from(JSON.stringify({sponsor,expiresAt:new Date(Date.now()+3600000).toISOString()})).toString('base64')).catch(e=>{interceptionError=e});return}
         if(r.url===checkoutUrl){checkoutCalls++;respond("application/json",Buffer.from(JSON.stringify({error:"test_no_checkout"})).toString("base64")).catch(e=>{interceptionError=e});return}
         if(r.url===statsUrl){
           assert.equal(r.method,'GET');assert.ok(!Object.keys(r.headers).some(k=>['cookie','authorization','referer'].includes(k.toLowerCase())));
@@ -30,14 +33,19 @@ export async function runSponsorScenario({attach, cdp, evaluate, first, request,
       cdp('Fetch.continueRequest',{requestId},msg.sessionId).catch(e=>{interceptionError=e});
     };
     ws.addEventListener('message',listener);
-    await cdp('Fetch.enable',{patterns:[{urlPattern:checkoutUrl},{urlPattern:slotUrl},{urlPattern:imageUrl},{urlPattern:statsUrl},{urlPattern:slotUrl.replace('/api/v2/slot','/api/v3/apps/webhelm/ads/catalog')}]},sid);
+    await cdp('Fetch.enable',{patterns:[{urlPattern:checkoutUrl},{urlPattern:slotUrl},{urlPattern:imageUrl},{urlPattern:statsUrl},{urlPattern:base+'/api/v3/apps/webhelm/ads/assign'},{urlPattern:slotUrl.replace('/api/v2/slot','/api/v3/apps/webhelm/ads/catalog')}]},sid);
     const worker=await waitFor(async()=>(await cdp('Target.getTargets')).targetInfos.find(t=>t.type==='service_worker'&&t.url.endsWith('/service-worker.mjs')),'Extension worker for Idle proxy');
     workerSid=await attach(worker.targetId);
     await cdp('Fetch.enable',{patterns:[{urlPattern:checkoutUrl},{urlPattern:slotUrl},{urlPattern:statsUrl},{urlPattern:slotUrl.replace('/api/v2/slot','/api/v3/apps/webhelm/ads/*')}]},workerSid);
     const stopped=await request({op:'stop',session_id:first.session_id});assert.equal(stopped.returned_to_idle,true);
+    // The isolated browser harness intentionally has no real installation
+    // telemetry; seed only its in-memory test Extension identity via the
+    // same daemon-owned RPC used for production ads.collect heartbeats.
+    const seeded=await cdp('Runtime.evaluate',{expression:'globalThis.browserWorkspaceManagerRpc({method:"ads.collect",args:{installationId:"00000000-0000-4000-8000-000000000001",ack:[],localUsage:{todayCalls:0,totalCalls:0}}})',awaitPromise:true,returnByValue:true},workerSid);
+    assert.equal(seeded.result?.value?.ok,true,'isolated extension advertisement identity configured');
     await cdp('Target.activateTarget',{targetId:first.target_id});
     await waitFor(()=>evaluate(sid,"document.title==='WebHelm · Idle' && !document.getElementById('sponsor-link')?.hidden && document.getElementById('sponsor-image').complete"),'visible placeholder image',150);
-    await waitFor(()=>hits>0,'anonymous production slot request (fixture)',100);
+    await waitFor(()=>hits>0,'anonymous production assignment request (fixture)',100);
     assert.equal(await evaluate(sid,"document.getElementById('sponsor-link').dataset.empty"),'true');
     assert.equal(await evaluate(sid,"document.getElementById('sponsor-link').href"),'https://webhelm.qili2.com/');
     assert.equal(await evaluate(sid,"document.getElementById('sponsor-link').target"),'_blank');
@@ -125,5 +133,5 @@ export async function runSponsorScenario({attach, cdp, evaluate, first, request,
     await request({op:'stop',session_id:lease.session_id});
     await cdp('Fetch.disable',{},sid);await cdp('Fetch.disable',{},workerSid);ws.removeEventListener('message',listener);
     if(interceptionError)throw interceptionError;assert.equal(checkoutCalls,0);
-    console.log('IMAGE SPONSOR PASS: production slot fixture, Advance reservation, synthetic approved image in real Chrome, anonymous raster fetch, direct link, lease hidden.');
+    console.log('IMAGE SPONSOR PASS: production server assignment fixture, Advance reservation, synthetic approved image in real Chrome, anonymous raster fetch, direct link, lease hidden.');
   }

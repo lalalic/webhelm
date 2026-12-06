@@ -1,12 +1,12 @@
 import {t,initializeIdleLocale} from "./i18n.mjs";
 const localeReady=initializeIdleLocale();
 import {idleMessage} from "./idle-bridge.mjs";
-import {api,ads,publicStats} from "./commerce-config.mjs";
+import {ads,publicStats} from "./commerce-config.mjs";
 import {httpsUrl,loadAdImage,decodeAdPreview} from "./ad-creative.mjs";
 const params=new URLSearchParams(location.search);
 if(params.get("role")==="idle"&&params.get("workspace")){
  const $=id=>document.getElementById(id),area=$("sponsor-area"),link=$("sponsor-link"),image=$("sponsor-image");
- let generation=0,timer,objectUrl=null,viewTimer=null;
+ let generation=0,timer,objectUrl=null,viewTimer=null,identityRetries=0,renderedExpires=0;
  let statsCheckedAt=-Infinity,stats=null,statsPending=null,localStats=null,localStatsPending=null,visibleEvents=new Set();
  const visible=()=>document.visibilityState==="visible";
  async function localAds(method,args={}){const r=await idleMessage(method,args);return r?.ok?r.result:null}
@@ -22,11 +22,11 @@ if(params.get("role")==="idle"&&params.get("workspace")){
  }
  function clearImage(){if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null}}
  function stopRefresh(){generation++;clearTimeout(timer);clearTimeout(viewTimer)}
- function showPlaceholder(){
-  clearImage();link.dataset.empty="true";link.href="https://webhelm.qili2.com/";link.target="_blank";image.src=new URL(t("placeholder_asset","ad-placeholder.svg"),import.meta.url).href;image.alt=t("promote_alt","WebHelm — You browse. Agents deliver. Use this Chrome profile for your everyday browsing.");area.hidden=link.hidden=false;
- }
- function showSponsor(url,destination){
-  clearImage();objectUrl=url;link.dataset.empty="false";link.href=destination;link.removeAttribute("target");image.src=url;image.alt=t("sponsor_alt","Sponsored advertisement");area.hidden=link.hidden=false;
+ function hideContent(){clearImage();renderedExpires=0;area.hidden=link.hidden=true;link.removeAttribute('href');image.removeAttribute('src')}
+ function showSponsor(url,destination,kind){
+  clearImage();objectUrl=url;link.dataset.empty=kind==='house'?'true':'false';link.href=destination;
+  if(kind==='house')link.target='_blank';else link.removeAttribute('target');
+  image.src=url;image.alt=kind==='house'?t('promote_alt','WebHelm — You browse. Agents deliver. Use this Chrome profile for your everyday browsing.'):t('sponsor_alt','Sponsored advertisement');area.hidden=link.hidden=false;
  }
  function renderStats(){
   $("global-stats").hidden=false;
@@ -57,18 +57,15 @@ if(params.get("role")==="idle"&&params.get("workspace")){
   stopRefresh();void refreshStats();
   if(!visible()){area.hidden=true;return}
   const request=generation;
-  showPlaceholder();
+  if(renderedExpires<=Date.now())hideContent();
   try{
-   const d=await api("slot");if(request!==generation||!visible())return;
-   let sponsor=d.sponsor,expiry=Date.parse(d.endsAt);
-   if(!sponsor){
-    const identity=await localAds("ads.identity").catch(()=>null);
-    if(identity?.installationId){
-     if(request!==generation||!visible())return;
-     const assigned=await ads("assign",{installationId:identity.installationId});
-     sponsor=assigned.sponsor;if(sponsor)expiry=Date.parse(sponsor.day+"T00:00:00Z")+86400000;
-    }
-   }
+   const identity=await localAds('ads.identity').catch(()=>null);
+   if(!identity?.installationId){identityRetries++;throw Error('Installation identity unavailable')}
+   identityRetries=0;
+   if(request!==generation||!visible())return;
+   // Only Cloudflare chooses both paid and house images for this installation.
+   const assigned=await ads('assign',{installationId:identity.installationId});
+   const sponsor=assigned.sponsor,expiry=Date.parse(assigned.expiresAt);
    if(request!==generation||!visible())return;
    if(!Number.isFinite(expiry)||expiry<=Date.now()){timer=setTimeout(load,60000);return}
    if(sponsor?.imageUrl){
@@ -76,13 +73,13 @@ if(params.get("role")==="idle"&&params.get("workspace")){
     if(request!==generation||!visible()||Date.now()>=expiry)return;
     const url=await decodeAdPreview(blob);
     if(request!==generation||!visible()||Date.now()>=expiry){URL.revokeObjectURL(url);return}
-    showSponsor(url,destination);scheduleView(sponsor,request);
+    showSponsor(url,destination,sponsor.kind);renderedExpires=expiry;scheduleView(sponsor,request);
    }
    timer=setTimeout(load,Math.min(expiry-Date.now()+1000,60000));
-  }catch{if(request===generation)timer=setTimeout(load,60000)}
+  }catch{if(request===generation){if(renderedExpires<=Date.now())hideContent();timer=setTimeout(load,identityRetries>0&&identityRetries<=8?1200:60000)}}
  }
  document.addEventListener("visibilitychange",()=>{if(!visible())visibleEvents.clear();void load()});
  const usageTimer=setInterval(()=>{if(visible())void refreshStats()},10000);
- window.addEventListener("pagehide",()=>{clearInterval(usageTimer);stopRefresh();clearImage()});
+ window.addEventListener("pagehide",()=>{clearInterval(usageTimer);stopRefresh();hideContent()});
  void localeReady.then(load);
 }
