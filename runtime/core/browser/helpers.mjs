@@ -9,7 +9,21 @@ export function createBrowserHelpers({evaluate,cdp,connectBrowser,acquireIdentit
 function makeHelpers(s){
  const h={
   js:(expression,target_id)=>evaluate(s,expression,target_id||s.targetId),
-  async goto_url(url,{wait=true}={}){await cdp(s,'Page.navigate',{url});if(wait)await h.wait_for_load();return h.page_info()},
+  async goto_url(url,{wait=true}={}){
+    const nav=await cdp(s,'Page.navigate',{url});
+    if(nav.errorText)throw Error('Navigation failed: '+nav.errorText);
+    if(wait&&nav.loaderId){
+      const deadline=Date.now()+15000;
+      for(;;){
+        const {frameTree}=await cdp(s,'Page.getFrameTree');
+        if(frameTree?.frame?.loaderId===nav.loaderId)break;
+        if(Date.now()>=deadline)throw Error('Navigation commit timed out');
+        await delay(50);
+      }
+    }
+    if(wait)await h.wait_for_load();
+    return h.page_info();
+  },
   async wait_for_response(options){
     responseOptions(options);
     const target=s.targetId;
