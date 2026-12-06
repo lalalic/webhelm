@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 from xml.sax.saxutils import escape
 
 from markdown_it import MarkdownIt
+from ai_index import generate as agent_index
 
 ROOT = Path(__file__).resolve().parent.parent
 BASE = "https://webhelm.qili2.com/"
@@ -70,8 +71,9 @@ def page(title, description, path, body, lang="en", home=False):
 <link rel="stylesheet" href="{BASE}style.css">{schema}
 </head><body><header><nav aria-label="Main"><a class="brand" href="{BASE}">WebHelm</a>
 <a href="{BASE}browser-automation/">Browser automation guide</a>
+<a href="{BASE}self-healing-browser-automation/">Self-healing</a>
 <a href="{REPO}">GitHub</a></nav></header>
-<main>{body}</main><footer><a href="{BASE}webhelm-privacy/">WebHelm Privacy</a> · <a href="{REPO}">Source on GitHub</a></footer></body></html>"""
+<main>{body}</main><footer><a href="{BASE}webhelm-privacy/">WebHelm Privacy</a> · <a href="{BASE}llms.txt">Agent index</a> · <a href="{REPO}">Source on GitHub</a></footer></body></html>"""
 
 
 def build(out):
@@ -99,6 +101,7 @@ def build(out):
         (folder / "index.html").write_text(page(title, description, path, body, lang, home=not path))
     urls = "".join(f"<url><loc>{escape(BASE + p[0])}</loc></url>" for p in pages)
     (out / "sitemap.xml").write_text('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + urls + "</urlset>")
+    (out / "llms.txt").write_text(agent_index(ROOT / "README.md"))
     (out / ".nojekyll").touch()
 
 

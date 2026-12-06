@@ -1,7 +1,7 @@
 import {INDEXNOW_KEY} from "./indexnow-key.mjs";
 const ORIGIN = "https://lalalic.github.io/webhelm/";
 const PAGES = new Set(["/", "/zh/", "/browser-automation/", "/self-healing-browser-automation/", "/webhelm-privacy/",
-  "/sitemap.xml", "/style.css", "/webhelm.png", "/BingSiteAuth.xml", "/google4cec20da2667b7c8.html"]);
+  "/sitemap.xml", "/llms.txt", "/style.css", "/webhelm.png", "/BingSiteAuth.xml", "/google4cec20da2667b7c8.html"]);
 const RETIRED = new Set(["/actions", "/pricing", "/sponsor", "/account", "/idle",
   "/catalog.js", "/account.js", "/idle.js"]);
 export default {
@@ -19,7 +19,13 @@ export default {
         });
       }
       if (url.pathname === "/robots.txt") {
-        return new Response("User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin/\nSitemap: https://webhelm.qili2.com/sitemap.xml\n",
+        return new Response(
+          ["User-agent: OAI-SearchBot", "Allow: /", "Disallow: /api/", "Disallow: /admin/", "",
+           "User-agent: ChatGPT-User", "Allow: /", "Disallow: /api/", "Disallow: /admin/", "",
+           "User-agent: Claude-SearchBot", "Allow: /", "Disallow: /api/", "Disallow: /admin/", "",
+           "User-agent: Claude-User", "Allow: /", "Disallow: /api/", "Disallow: /admin/", "",
+           "User-agent: *", "Allow: /", "Disallow: /api/", "Disallow: /admin/",
+           "Sitemap: https://webhelm.qili2.com/sitemap.xml", ""].join("\n"),
           {headers: {"content-type": "text/plain; charset=utf-8"}});
       }
       const candidate = url.pathname.endsWith("/") ? url.pathname : url.pathname + "/";

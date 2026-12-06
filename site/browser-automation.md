@@ -53,3 +53,31 @@ Define the expected outcome **before** running the steps. Check source URLs and 
 Read the [canonical WebHelm README](https://github.com/lalalic/webhelm#readme) for current capabilities, prerequisites, setup and trust boundaries. An agent with compatible local tools can install the [WebHelm Skill](https://github.com/lalalic/webhelm/tree/main/skills/webhelm), then run the documented setup.
 
 For a deeper look at retry behavior, see [Self-healing browser automation](https://webhelm.qili2.com/self-healing-browser-automation/).
+
+## Questions AI agent developers often ask
+
+### Is browser automation the same thing as a browser agent?
+
+No. Browser automation is the underlying ability to interact with websites. A browser agent adds task planning, decision-making and progress evaluation. An agent's tools must still provide reliable page state, safe controls and verifiable outcomes.
+
+### How is WebHelm different from using Playwright directly?
+
+Playwright provides a scripting API for browser interactions and testing. WebHelm is oriented around AI agents operating in managed browser sessions with helpers, reusable Actions and supported recovery. You can prefer Playwright for deterministic tests and WebHelm when the primary workflow is an agent pursuing a task. This is a comparison of product focus, **not** a claim of superior benchmark results.
+
+### Can I keep using Chrome while an AI agent works?
+
+WebHelm's [Agent-first design](https://github.com/lalalic/webhelm#agent-first-let-agents-work) uses dedicated tabs and independent sessions to avoid taking focus during normal operations. Concurrency still depends on capacity and website constraints.
+
+### Does self-healing guarantee that a mission will finish?
+
+No. [HealAgent and the recovery loop](https://webhelm.qili2.com/self-healing-browser-automation/) support recovery from certain Action failures. Successful completion requires verifying the outcome, and some tasks still need login, consent or human review. The [100% completion goal](https://github.com/lalalic/webhelm#mission-first-built-to-deliver) is not a measured success rate.
+
+### Can an agent install WebHelm without manual setup?
+
+A compatible agent can follow the [WebHelm Skill](https://github.com/lalalic/webhelm/tree/main/skills/webhelm) to install the Runtime and check readiness. Website sign-in and permission decisions still belong to the user. The default Runtime uses Node.js and Chrome; Windows parity remains under validation.
+
+### Is WebHelm an open-source browser automation tool?
+
+The [public GitHub repository](https://github.com/lalalic/webhelm) contains its main Runtime, Skill and developer documentation. Consult the repository's current license and the specific Action provider's terms before assuming all components or third-party services have the same license or cost.
+
+For definitive current product capabilities and limitations, use the [WebHelm README](https://github.com/lalalic/webhelm/blob/main/README.md).
