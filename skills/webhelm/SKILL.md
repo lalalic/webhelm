@@ -145,4 +145,4 @@ upload and activation for their corresponding operations.
 
 ### Experimental ChatGPT identity
 
-`webhelm chatgpt identify MARKER` uses an owned temporary Session and exact structured Neo tool-call matching in bounded Recents. Use a fresh unique marker in a standalone tool call. For Neo MCP callers, prefer the discoverable `chatgpt` command `self` with `args.id` set to a fresh UUID when available. Never assume identification if the receipt is inconclusive.
+`webhelm chatgpt identify MARKER` uses an owned temporary Session and exact structured Neo tool-call matching in bounded Recents. Use a fresh unique marker in a standalone tool call. For Neo MCP callers, prefer the discoverable `chatgpt_self` tool with `id` set to a fresh UUID when available. Never assume identification if the receipt is inconclusive.
