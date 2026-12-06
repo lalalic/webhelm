@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="690" viewBox="0 0 960 690" xml:lang="zh-CN" role="img" aria-labelledby="title desc">
+<title id="title">WebHelm 产品价值结构</title><desc id="desc">使命优先：100% 任务完成率是设计目标。保持在线、动作市场、代码、可扩展工具、自愈智能体和验证支持自愈。用户体验强调互不打扰、并行和协作。生态支持扩展、兼容不同智能体、持久化、复用、人工控制及本地优先。</desc>
+<rect x="1" y="1" width="958" height="688" rx="22" fill="#ffffff" stroke="#d6e2e9"/>
+<rect x="28" y="24" width="904" height="140" rx="16" fill="#123b32" stroke="none"/>
+<text x="480" y="55" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="22" letter-spacing="3" font-weight="700" fill="#a9eac9" text-anchor="middle">使命优先</text>
+<text x="480" y="102" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="42" font-weight="700" fill="#ffffff" text-anchor="middle">100% 任务完成率</text>
+<text x="480" y="135" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="17" font-weight="400" fill="#d1eee2" text-anchor="middle">我们的设计目标，并非实测成功率</text>
+<path d="M480 164 L480 184" fill="none" stroke="#087b58" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M475 178 L480 184 L485 178" fill="none" stroke="#087b58" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="28" y="184" width="904" height="184" rx="14" fill="#e9f7ef" stroke="#b7d5c5"/>
+<text x="480" y="213" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="24" font-weight="700" fill="#087b58" text-anchor="middle">自愈能力</text>
+<text x="480" y="237" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="16" font-weight="400" fill="#476071" text-anchor="middle">目标比执行步骤更重要。</text>
+<rect x="40" y="252" width="172" height="96" rx="10" fill="#ffffff" stroke="#b7d5c5"/>
+<text x="126.0" y="277" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="16" font-weight="700" fill="#087b58" text-anchor="middle">保持在线</text>
+<text x="126.0" y="297" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">随时就绪</text>
+<text x="126.0" y="313" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">预防阻塞</text>
+<rect x="217" y="252" width="172" height="96" rx="10" fill="#ffffff" stroke="#b7d5c5"/>
+<text x="303.0" y="277" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="16" font-weight="700" fill="#087b58" text-anchor="middle">动作市场</text>
+<text x="303.0" y="297" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">可复用动作</text>
+<text x="303.0" y="313" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">重复使用工作流</text>
+<rect x="394" y="252" width="172" height="96" rx="10" fill="#ffffff" stroke="#b7d5c5"/>
+<text x="480.0" y="277" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="16" font-weight="700" fill="#087b58" text-anchor="middle">代码与工具</text>
+<text x="480.0" y="297" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">灵活适应与扩展</text>
+<text x="480.0" y="313" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">可扩展工具</text>
+<rect x="571" y="252" width="172" height="96" rx="10" fill="#ffffff" stroke="#b7d5c5"/>
+<text x="657.0" y="277" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="16" font-weight="700" fill="#087b58" text-anchor="middle">自愈智能体</text>
+<text x="657.0" y="297" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">诊断与恢复</text>
+<text x="657.0" y="313" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">继续执行</text>
+<rect x="748" y="252" width="172" height="96" rx="10" fill="#ffffff" stroke="#b7d5c5"/>
+<text x="834.0" y="277" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="16" font-weight="700" fill="#087b58" text-anchor="middle">验证与改进</text>
+<text x="834.0" y="297" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">核验结果</text>
+<text x="834.0" y="313" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">保留修复建议</text>
+<path d="M480 368 V383 H180 M480 383 H780 M180 383 V394 M480 383 V394 M780 383 V394" fill="none" stroke="#92a9b5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="28" y="394" width="292" height="81" rx="10" fill="#edf5fc" stroke="#b7d3ed"/>
+<text x="174.0" y="419" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="16" font-weight="700" fill="#205b8f" text-anchor="middle">互不打扰</text>
+<text x="174.0" y="439" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">浏览器始终由你掌控</text>
+<rect x="334" y="394" width="292" height="81" rx="10" fill="#edf5fc" stroke="#b7d3ed"/>
+<text x="480.0" y="419" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="16" font-weight="700" fill="#205b8f" text-anchor="middle">并行执行</text>
+<text x="480.0" y="439" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">多个智能体，同一个浏览器</text>
+<rect x="640" y="394" width="292" height="81" rx="10" fill="#edf5fc" stroke="#b7d3ed"/>
+<text x="786.0" y="419" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="16" font-weight="700" fill="#205b8f" text-anchor="middle">人机协作</text>
+<text x="786.0" y="439" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">共同操作真实网页</text>
+<path d="M174 475 V488 H480 M480 475 V500 M786 475 V488 H480" fill="none" stroke="#92a9b5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="28" y="500" width="904" height="164" rx="14" fill="#f4f0fc" stroke="#d8ccef"/>
+<text x="480" y="528" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="21" font-weight="700" fill="#665098" text-anchor="middle">开放动作生态</text>
+<rect x="40" y="542" width="288" height="49" rx="8" fill="#ffffff" stroke="#e0d7f0"/>
+<text x="52" y="562" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="15" font-weight="700" fill="#665098" text-anchor="start">可扩展</text>
+<text x="52" y="579" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="start">代码、工具与动作</text>
+<rect x="336" y="542" width="288" height="49" rx="8" fill="#ffffff" stroke="#e0d7f0"/>
+<text x="348" y="562" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="15" font-weight="700" fill="#665098" text-anchor="start">兼容不同智能体</text>
+<text x="348" y="579" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="start">支持兼容的 AI 智能体</text>
+<rect x="632" y="542" width="288" height="49" rx="8" fill="#ffffff" stroke="#e0d7f0"/>
+<text x="644" y="562" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="15" font-weight="700" fill="#665098" text-anchor="start">持久化</text>
+<text x="644" y="579" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="start">保留登录与上下文</text>
+<rect x="40" y="597" width="288" height="49" rx="8" fill="#ffffff" stroke="#e0d7f0"/>
+<text x="52" y="617" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="15" font-weight="700" fill="#665098" text-anchor="start">可复用</text>
+<text x="52" y="634" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="start">一次开发，反复使用</text>
+<rect x="336" y="597" width="288" height="49" rx="8" fill="#ffffff" stroke="#e0d7f0"/>
+<text x="348" y="617" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="15" font-weight="700" fill="#665098" text-anchor="start">人始终掌控</text>
+<text x="348" y="634" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="start">查看、介入、停止</text>
+<rect x="632" y="597" width="288" height="49" rx="8" fill="#ffffff" stroke="#e0d7f0"/>
+<text x="644" y="617" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="15" font-weight="700" fill="#665098" text-anchor="start">本地优先</text>
+<text x="644" y="634" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="start">你的真实浏览器</text>
+</svg>

@@ -25,6 +25,9 @@ fi
 # Run that checkout directly; never install npm Runtime copies on Master.
 REPO_DIR=$(CDPATH= cd -- "$SKILL_DIR/../.." && pwd -P)
 if [ -f "$REPO_DIR/package.json" ] && [ -f "$REPO_DIR/runtime/cli.mjs" ] && [ -f "$REPO_DIR/bin/webhelm.mjs" ]; then
+  if [ "${1:-}" = setup ] && [ "${WEBHELM_SOURCE_MODE:-0}" != 1 ]; then
+    exec node "$SKILL_DIR/scripts/setup.mjs"
+  fi
   export WEBHELM_SOURCE_MODE=1
   exec node "$REPO_DIR/bin/webhelm.mjs" "$@"
 fi
@@ -32,5 +35,6 @@ STABLE="$HOME/.local/share/webhelm/runtime-current/bin/webhelm.mjs"
 if [ -f "$STABLE" ]; then
   exec node "$STABLE" "$@"
 fi
-echo "Node.js Runtime is not installed. Install from the reviewed main checkout first." >&2
+if [ "${1:-}" = setup ] && [ "$#" = 1 ]; then exec node "$SKILL_DIR/scripts/setup.mjs"; fi
+echo "Node.js Runtime is not installed. Run webhelm setup." >&2
 exit 1

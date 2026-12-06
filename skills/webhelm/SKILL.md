@@ -9,13 +9,18 @@ Use WebHelm to work in the user's managed Chrome, including already signed-in si
 
 ## Initial setup (one time)
 
-Install from the reviewed default `main` checkout at https://github.com/lalalic/webhelm using its `skills/webhelm/scripts/install.sh`. Device Node with SQLite/VM support, Chrome, Git and npm are prerequisites; no WebHelm native executable is installed. Never replace an existing Rust installation implicitly. Then:
+Install this Skill from https://github.com/lalalic/webhelm/tree/main/skills/webhelm
+using your agent's Skill installer. From the installed Skill directory, run:
 
 ```sh
+sh scripts/install-global-cli.sh
+export PATH="$HOME/.local/bin:$PATH"
 webhelm setup
 webhelm status
 webhelm platform list
 ```
+
+Setup installs the Node.js Runtime independently on first use. Device Node with SQLite/VM support, Chrome, Git and npm are prerequisites. Never replace an existing Rust installation implicitly.
 
 Skip setup when already configured. Read [Upgrade contracts](references/runtime-upgrades.md) for maintenance. Never use force unless explicitly requested. If managed Chrome needs recovery, run `webhelm ensure` and inspect its result; do not start a second unmanaged Chrome.
 

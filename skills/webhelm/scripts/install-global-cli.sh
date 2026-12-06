@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install a stable link to the Skill; runtime is resolved independently via npm.
+# Install a stable link to the Skill; Runtime is installed independently by setup.
 set -eu
 script=$0
 while [ -L "$script" ]; do

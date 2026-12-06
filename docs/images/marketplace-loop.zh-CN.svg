@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="270" viewBox="0 0 960 270" xml:lang="zh-CN" role="img" aria-labelledby="title desc">
+<title id="title">动作市场改进闭环</title><desc id="desc">安装可信的可复用动作，执行并验证；支持时由自愈智能体恢复，可选保存本地修复建议，审核测试后经授权发布。</desc>
+<rect x="1" y="1" width="958" height="268" rx="22" fill="#ffffff" stroke="#d6e2e9"/>
+<text x="32" y="40" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="21" font-weight="700" fill="#665098" text-anchor="start">动作市场 / 每次审核修复都带来改进</text>
+<text x="32" y="65" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="16" font-weight="400" fill="#476071" text-anchor="start">可复用的能力让下一次任务更容易完成。</text>
+<rect x="32" y="92" width="212" height="82" rx="10" fill="#f4f0fc" stroke="#d8ccef"/>
+<text x="138.0" y="117" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="16" font-weight="700" fill="#665098" text-anchor="middle">安装</text>
+<text x="138.0" y="137" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">可信动作</text>
+<rect x="260" y="92" width="212" height="82" rx="10" fill="#f4f0fc" stroke="#d8ccef"/>
+<text x="366.0" y="117" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="16" font-weight="700" fill="#665098" text-anchor="middle">执行与验证</text>
+<text x="366.0" y="137" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">工作流失败时 →</text>
+<rect x="488" y="92" width="212" height="82" rx="10" fill="#f4f0fc" stroke="#d8ccef"/>
+<text x="594.0" y="117" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="16" font-weight="700" fill="#665098" text-anchor="middle">恢复</text>
+<text x="594.0" y="137" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">在支持恢复的情况下</text>
+<rect x="716" y="92" width="212" height="82" rx="10" fill="#f4f0fc" stroke="#d8ccef"/>
+<text x="822.0" y="117" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="16" font-weight="700" fill="#665098" text-anchor="middle">提出修复建议</text>
+<text x="822.0" y="137" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="400" fill="#476071" text-anchor="middle">可选，本地记录</text>
+<path d="M244 133 L260 133" fill="none" stroke="#665098" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M254 128 L260 133 L254 138" fill="none" stroke="#665098" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M472 133 L488 133" fill="none" stroke="#665098" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M482 128 L488 133 L482 138" fill="none" stroke="#665098" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M700 133 L716 133" fill="none" stroke="#665098" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M710 128 L716 133 L710 138" fill="none" stroke="#665098" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="480" y="190" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="14" font-weight="400" fill="#476071" text-anchor="middle">成功的动作可以复用，恢复过程也能发现下一次任务的改进机会。</text>
+<rect x="260" y="204" width="440" height="43" rx="10" fill="#e9f7ef" stroke="#b7d5c5"/>
+<text x="480" y="231" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="17" font-weight="700" fill="#087b58" text-anchor="middle">审核与测试 → 更新 → 经授权发布</text>
+<path d="M822 174 V225 H700" fill="none" stroke="#665098" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M260 225 H138 V174" fill="none" stroke="#665098" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

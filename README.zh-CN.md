@@ -8,7 +8,7 @@
 
 WebHelm 的核心目标不是让 AI 学会操作浏览器，而是让 AI Agent 完成用户交付的任务。自愈、并行执行、人机协作和人工控制等能力，都围绕这一目标设计。
 
-![WebHelm 产品价值结构：自愈、用户体验和开放生态](docs/images/product-value.svg)
+![WebHelm 产品价值结构：自愈、用户体验和开放生态](docs/images/product-value.zh-CN.svg)
 
 *100% 任务完成率是我们的设计目标，并非实测成功率或承诺。*
 
@@ -16,7 +16,7 @@ WebHelm 的核心目标不是让 AI 学会操作浏览器，而是让 AI Agent �
 
 执行路径可以改变，任务目标始终不变。
 
-![任务恢复闭环：准备、执行、验证、恢复或报告阻塞](docs/images/mission-recovery.svg)
+![任务恢复闭环：准备、执行、验证、恢复或报告阻塞](docs/images/mission-recovery.zh-CN.svg)
 
 - **Keep Alive（保持在线）**：让支持的网站保持就绪，及时发现登录问题。
 - **可编程操作与可扩展 Helpers**：让 Agent 灵活适应不同的网页与任务。
@@ -44,7 +44,7 @@ WebHelm 的核心目标不是让 AI 学会操作浏览器，而是让 AI Agent �
 
 在 **Advance → Actions** 中安装官方、社区或本地 Actions。启用 **Help improve Actions** 后，HealAgent 可保存修复建议供审核，帮助后续任务更顺利地完成。
 
-![Actions 市场闭环：安装、执行、恢复、提出修复建议、审核和改进](docs/images/marketplace-loop.svg)
+![Actions 市场闭环：安装、执行、恢复、提出修复建议、审核和改进](docs/images/marketplace-loop.zh-CN.svg)
 
 [浏览官方 Actions](https://github.com/lalalic/webhelm-actions) · [开发自己的 Actions](https://github.com/lalalic/webhelm-actions/blob/main/platforms/NEW_PLATFORM.md)
 
@@ -52,7 +52,7 @@ WebHelm 的核心目标不是让 AI 学会操作浏览器，而是让 AI Agent �
 
 告诉你的 Agent：
 
-> 从 https://github.com/lalalic/webhelm 安装 WebHelm，并验证它可以正常使用。
+> 安装 [WebHelm Skill](https://github.com/lalalic/webhelm/tree/main/skills/webhelm)，然后执行 setup，并验证 WebHelm 可以正常使用。
 
 然后交给它一个任务：
 
@@ -60,13 +60,16 @@ WebHelm 的核心目标不是让 AI 学会操作浏览器，而是让 AI Agent �
 
 默认 Runtime 使用设备已有的 Node.js（支持 SQLite）、Google Chrome、Git 和 npm，无需 WebHelm 原生可执行文件或 Rust 编译工具链。Windows 安装及完整生产环境对齐仍在验证中。也可选择 [Rust 实现](https://github.com/lalalic/webhelm/tree/rust)。
 
-首次安装后，在 WebHelm Chrome Profile 中登录需要使用的网站。已有 Rust 安装时，不应未经验证直接切换引擎。手动安装：
+通过 Agent 的 Skill 安装功能安装 WebHelm Skill，然后在已安装的 Skill 目录中执行：
 
 ```sh
-git clone https://github.com/lalalic/webhelm.git
-cd webhelm
-sh skills/webhelm/scripts/install.sh
+sh scripts/install-global-cli.sh
+export PATH="$HOME/.local/bin:$PATH"
+webhelm setup
+webhelm status
 ```
+
+Setup 自动安装 Runtime，无需手动克隆仓库。首次安装后，在 WebHelm Chrome Profile 中登录需要使用的网站。已有 Rust 安装时，必须通过经过验证的流程切换引擎。
 
 ## 信任与使用边界
 

@@ -52,7 +52,7 @@ Install reusable Official, community or local Actions in **Advance → Actions**
 
 Ask your agent:
 
-> Install WebHelm from https://github.com/lalalic/webhelm and verify that it is ready to use.
+> Install the [WebHelm Skill](https://github.com/lalalic/webhelm/tree/main/skills/webhelm), then run its setup and verify that WebHelm is ready to use.
 
 Then give it a mission:
 
@@ -60,13 +60,16 @@ Then give it a mission:
 
 The default Runtime uses device Node.js with SQLite support, Google Chrome, Git and npm. No WebHelm native executable or Rust toolchain is required. Windows installation and full production parity remain under validation. The optional [Rust implementation](https://github.com/lalalic/webhelm/tree/rust) remains available.
 
-On a new installation, sign in to your websites in the WebHelm Chrome profile. Do not replace an existing Rust installation without a verified engine switch. For manual installation:
+Install the Skill using your agent's Skill installer. From the installed Skill directory:
 
 ```sh
-git clone https://github.com/lalalic/webhelm.git
-cd webhelm
-sh skills/webhelm/scripts/install.sh
+sh scripts/install-global-cli.sh
+export PATH="$HOME/.local/bin:$PATH"
+webhelm setup
+webhelm status
 ```
+
+Setup installs the Runtime automatically; no manual repository checkout is needed. Sign in to your websites in the WebHelm Chrome profile. Existing Rust installations require a verified engine switch.
 
 ## Trust and boundaries
 
