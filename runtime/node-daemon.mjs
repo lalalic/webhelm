@@ -23,7 +23,7 @@ import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import { resolveAutomaticAction } from './platforms.mjs';
 import {localCredits} from './local-credits.mjs';
-import {installationStats,STATS_INTERVAL_MS} from './installation-stats.mjs';
+import {installationStats,startStatsReporting} from './installation-stats.mjs';
 import {createOfficialActionsUpdater} from './official-auto-update.mjs';
 import { diagnosticEvent } from './user-helpers.mjs';
 import {createSiteKeepaliveScheduler,heartbeatPageTitle} from './site-keepalive.mjs';
@@ -469,10 +469,8 @@ export async function handle(req){
   }
   case'ping':return {ok:true,pid:process.pid,upgrade_pending:upgradePending,implementation:'node',release_root:fileURLToPath(new URL('../',import.meta.url)).replace(/[\\/]$/,''),version:PACKAGE_VERSION,queue_paused:upgradePending||process.env.WEBHELM_QUEUE_PAUSED==='1',session_count:sessions.size,managed_chrome:managedChrome||{profile_dir:PROFILE_DIR, endpoint:process.env.WEBHELM_CDP_URL||'http://127.0.0.1:9222',reused:true},chrome_guard:managedChromeGuard.status()};case'guard-check':{let status=await managedChromeGuard.tick();for(let retry=0;retry<6 && status.status!=='healthy' && !status.skipped;retry++){await delay(800);status=await managedChromeGuard.tick();}if(status.status!=='healthy' && !status.skipped)throw Error(`WebHelm Chrome health degraded: ${status.error||status.status}`);return {ok:true,chrome_guard:status};}case'heartbeat':return heartbeatSession(req.session_id);case'list':return {session_count:sessions.size,sessions:[...sessions.values()].map(s=>({session_id:s.session_id,workspace:s.workspace,target_id:s.targetId,last_used_at:s.last_used_at,user_action:userActionView(s)}))};case'start-local-file':if(typeof req.file!=='string')throw Error('--file required');return createSession(req);case'start':return createSession(req);case'exec':return execute(req);case'stop':return stopSession(req.session_id);case'stop-all':return stopAllSessions();case'stop-workspace':{if(typeof req.workspace!=='string'||!req.workspace.trim())throw Error('workspace required');return stopWorkspaceSessions(req.workspace)}case'capacity':return workspaceCapacity(req);case'workspace-create':case'workspace-configure':case'workspace-resize':case'workspace-delete':return workspaceOperation(req,extensionCall);case'queue-enqueue':return (await getQueueRegistry()).enqueue(req);case'queue-list':return (await getQueueRegistry()).list();case'queue-receipt':return (await getQueueRegistry()).receipt(req.queue_id);case'queue-cancel':return (await getQueueRegistry()).cancel(req.queue_id);case'design-start-local-file':if(typeof req.file!=='string')throw Error('--file required');return startDesignMode(req);case'design-start':return startDesignMode(req);case'design-attach':return attachDesignMode(req.session_id);case'design-stop':return stopDesignMode(req.session_id);case'design-status':return designStatus();case'demo':return demoRequest(req);case'stats-status':return installationStats().status();case'stats-settings':{if(typeof req.enabled!=='boolean')throw Error('Expected boolean statistics setting');const stats=installationStats();stats.setEnabled(req.enabled);const result=stats.setAdsEnabled(req.enabled);if(!req.enabled){adViewAck=[];await extensionCall(null,'ads.collect',{installationId:null,ack:[],localUsage:null}).catch(()=>{})}else syncInstallationStats();return result}case'credits-status':return localCredits().status();case'credits-topup':return localCredits().topup(req.cents);case'credits-refresh':return localCredits().refresh();case'credits-import':return localCredits().importReceipt(req.receipt);case'platform-run':return runPlatform(req);default:throw Error(`unknown op: ${req.op}`)}}
 export const serve=createIpcServer({handle,onStart:()=>{activeRequests++},onFinish:()=>{activeRequests--}});
-function syncInstallationStats(){
- if(shuttingDown)return;
- try{installationStats().tick().catch(()=>{})}catch{/* Offline or unavailable stats cannot affect Runtime. */}
-}
+let statsReporter;
+function syncInstallationStats(){if(!shuttingDown)void statsReporter?.kick();}
 
 async function main(){fs.mkdirSync(RUNTIME,{recursive:true,mode:0o700});let lockfd;try{lockfd=fs.openSync(LOCK,'wx',0o600);fs.writeFileSync(lockfd,String(process.pid))}catch{throw Error(`Node pilot lock exists: ${LOCK}`)}if(isFileSocket()&&fs.existsSync(SOCKET)){try{const c=net.createConnection(SOCKET);await new Promise((res,rej)=>{c.once('connect',res);c.once('error',rej)});c.destroy();fs.closeSync(lockfd);fs.unlinkSync(LOCK);throw Error(`Node daemon socket already active: ${SOCKET}`)}catch(e){if(e.message.includes('already active'))throw e;fs.unlinkSync(SOCKET)}}startupHandoff=readHandoff(RUNTIME);
   if(startupHandoff){await restoreStartupHandoff({receipt:startupHandoff,sessions,connectBrowser,extensionCall,attach,makeExtendedHelpers,Mutex,visibleSessions,runtime:RUNTIME});startupHandoff=null;}
@@ -485,14 +483,13 @@ async function main(){fs.mkdirSync(RUNTIME,{recursive:true,mode:0o700});let lock
   });
   // Check immediately on daemon startup, then check availability every minute.
   // Successful remote checks are throttled to five minutes by the updater.
-  const statsTimer=setInterval(syncInstallationStats,Math.min(STATS_INTERVAL_MS,60000));
-  syncInstallationStats();
+  statsReporter=startStatsReporting();
   const actionsTimer=setInterval(()=>officialUpdater.tick().catch(()=>{}),60000);
   officialUpdater.tick().catch(()=>{});
   const controlTimer=setInterval(()=>pollExtensionControl(),3000);
   const siteTimer=setInterval(()=>siteKeepalive.tick().catch(e=>console.warn(`WebHelm site keep-alive: ${e.message}`)),Math.max(1000,Number(process.env.WEBHELM_SITE_HEARTBEAT_POLL_MS)||30000));
   pollExtensionControl().catch(()=>{});
   siteKeepalive.tick().catch(()=>{});
-  const cleanup=shutdownDaemon=async()=>{if(shuttingDown)return;shuttingDown=true;clearInterval(controlTimer);clearInterval(siteTimer);clearInterval(actionsTimer);clearInterval(statsTimer);managedChromeGuard.stop();if(queueRegistry)await queueRegistry.shutdown().catch(()=>{});if(!upgradeCommitted)await stopAllSessions().catch(()=>{});await workerSupervisor.disposeAll();idleHost?.close();socket?.close();try{if(isFileSocket()&&fs.existsSync(SOCKET))fs.unlinkSync(SOCKET)}catch{}try{fs.closeSync(lockfd);fs.unlinkSync(LOCK)}catch{}process.exit(0)};process.on('SIGTERM',cleanup);process.on('SIGINT',cleanup);process.once('exit',()=>workerSupervisor.killAll())}
+  const cleanup=shutdownDaemon=async()=>{if(shuttingDown)return;shuttingDown=true;clearInterval(controlTimer);clearInterval(siteTimer);clearInterval(actionsTimer);await statsReporter.stop();managedChromeGuard.stop();if(queueRegistry)await queueRegistry.shutdown().catch(()=>{});if(!upgradeCommitted)await stopAllSessions().catch(()=>{});await workerSupervisor.disposeAll();idleHost?.close();socket?.close();try{if(isFileSocket()&&fs.existsSync(SOCKET))fs.unlinkSync(SOCKET)}catch{}try{fs.closeSync(lockfd);fs.unlinkSync(LOCK)}catch{}process.exit(0)};process.on('SIGTERM',cleanup);process.on('SIGINT',cleanup);process.once('exit',()=>workerSupervisor.killAll())}
 if(process.argv[2]==='daemon')main().catch(e=>{console.error(e);process.exit(1)});
 export {request,SOCKET,RUNTIME};

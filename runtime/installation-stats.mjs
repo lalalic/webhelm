@@ -94,3 +94,19 @@ export class InstallationStats {
 }
 let store;
 export function installationStats(){return store??=new InstallationStats(undefined,{disabled:process.env.WEBHELM_STATS_DISABLED==="1"||!!process.env.WEBHELM_CDP_URL})}
+
+// Independent of Idle tabs, Chrome RPC, Keep Alive and ad delivery. Each
+// successful upload is throttled by the persisted timestamp in tick().
+export function startStatsReporting(getStore=installationStats,{intervalMs=60000,onError=()=>{}}={}){
+ let stopped=false,pending=null,store;
+ function kick(){
+  if(stopped)return Promise.resolve();
+  if(pending)return pending;
+  pending=Promise.resolve().then(()=>{store=getStore();return store.tick();})
+   .catch(error=>{onError(error);}).finally(()=>{pending=null});
+  return pending;
+ }
+ const timer=setInterval(kick,intervalMs);timer.unref?.();
+ void kick();
+ return {kick,async stop(){stopped=true;clearInterval(timer);store?.controller?.abort();await pending;}};
+}

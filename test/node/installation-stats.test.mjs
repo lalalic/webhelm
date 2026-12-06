@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {InstallationStats,STATS_INTERVAL_MS} from '../../runtime/installation-stats.mjs';
+import {InstallationStats,STATS_INTERVAL_MS,startStatsReporting} from '../../runtime/installation-stats.mjs';
 test('default-on, persisted counters and id, per-app payload, 15 minute interval, offline retry',async t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'wh-stats-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const file=path.join(root,'stats.sqlite3');
@@ -86,4 +86,31 @@ test('local day counts persist, reset on calendar rollover, and exclude historic
  now=new Date(2026,10,2,0,1,0).getTime();
  assert.deepEqual(s.localUsage(),{todayCalls:0,totalCalls:13});
  s.setEnabled(false);assert.equal(s.localUsage(),null);s.close();
+});
+
+test('automatic statistics scheduler uploads with ads disabled and retries independently of browser',async t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'wh-auto-stats-'));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const reports=[];let fail=true,now=1000000;
+ const store=new InstallationStats(path.join(root,'stats.sqlite3'),{now:()=>now,fetcher:async(url,opt)=>{
+  reports.push(JSON.parse(opt.body));
+  if(fail)throw Error('offline');
+  return Response.json({totalUsers:1,totalCalls:1});
+ }});
+ store.setAdsEnabled(false);
+ const reporter=startStatsReporting(()=>store,{intervalMs:10});
+ try{
+  await reporter.kick();
+  assert.equal(reports.length,1);assert.equal(store.status().lastSync,null);
+  assert.deepEqual(reports[0].calls,{});assert.ok(!Object.hasOwn(reports[0],'adViews'));
+  fail=false;
+  store.record({source:'Official',name:'inspect'},'chatgpt');
+  const deadline=Date.now()+2000;
+  while(store.status().lastSync===null&&Date.now()<deadline)await new Promise(r=>setTimeout(r,10));
+  assert.equal(store.status().lastSync,now);
+  assert.deepEqual(reports.at(-1).calls,{'chatgpt.inspect':1});
+  const n=reports.length;
+  store.setEnabled(false);now+=STATS_INTERVAL_MS;
+  await reporter.kick();assert.equal(reports.length,n);
+ }finally{await reporter.stop();store.close()}
 });
