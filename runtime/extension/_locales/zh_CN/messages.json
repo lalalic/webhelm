@@ -230,5 +230,18 @@
   "global_healagent": {"message": "全局 HealAgent"},
   "agent_description": {"message": "默认受信任的非交互 Provider，使用 JSON 参数数组。单次调用和环境变量优先。留空且没有单次调用或环境变量配置时，跳过自愈，直接返回原始错误。"},
   "save_healagent": {"message": "保存"},
-  "invalid_healagent": {"message": "请输入包含可执行文件及参数的 JSON 数组，或留空。"}
+  "invalid_healagent": {"message": "请输入包含可执行文件及参数的 JSON 数组，或留空。"},
+  "welcome_title": {"message": "欢迎使用 WebHelm"},
+  "welcome_heading": {"message": "你正常浏览，Agent 使命必达。"},
+  "welcome_intro": {"message": "把这个 Chrome Profile 用作你的日常浏览器。你照常浏览，需要时让 AI Agent 在同一个浏览器中完成任务。"},
+  "welcome_steps": {"message": "快速开始"},
+  "welcome_daily_title": {"message": "日常使用这个 Chrome"},
+  "welcome_daily_body": {"message": "使用普通标签页处理自己的工作。WebHelm Agent 在专属标签组中执行任务，不接管你的普通标签页。"},
+  "welcome_signin_title": {"message": "登录常用网站"},
+  "welcome_signin_body": {"message": "在这个 Profile 中照常登录网站，让你授权的 Agent 任务复用已有登录状态。控制权始终在你手中。"},
+  "welcome_pin_title": {"message": "将 WebHelm 固定到工具栏"},
+  "welcome_pin_body": {"message": "打开 Chrome 扩展程序菜单并固定 WebHelm，即可查看 Agent 任务、保持网站在线和探索 Actions。"},
+  "welcome_browse": {"message": "开始浏览"},
+  "welcome_actions": {"message": "探索 Actions"},
+  "welcome_once": {"message": "欢迎页仅在首次安装时显示。不会更改默认浏览器或其他 Chrome Profile。"}
 }

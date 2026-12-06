@@ -230,5 +230,18 @@
   "global_healagent": {"message": "Global HealAgent"},
   "agent_description": {"message": "Default trusted non-interactive provider, as a JSON argv array. Per-call and environment settings override it. Leave empty to skip recovery unless a per-call or environment provider is configured."},
   "save_healagent": {"message": "Save"},
-  "invalid_healagent": {"message": "Enter a JSON array of executable and arguments, or leave empty."}
+  "invalid_healagent": {"message": "Enter a JSON array of executable and arguments, or leave empty."},
+  "welcome_title": {"message": "Welcome to WebHelm"},
+  "welcome_heading": {"message": "You browse. Mission-first agents work."},
+  "welcome_intro": {"message": "Make this your everyday Chrome profile. Browse normally, and let your AI agents use the same browser when you ask them to work."},
+  "welcome_steps": {"message": "Getting started"},
+  "welcome_daily_title": {"message": "Keep using this Chrome"},
+  "welcome_daily_body": {"message": "Use regular tabs for your own work. WebHelm agents work in managed tab groups, without taking over your normal tabs."},
+  "welcome_signin_title": {"message": "Sign in to the sites you use"},
+  "welcome_signin_body": {"message": "Sign in normally in this profile so authorized agent tasks can use your existing website sessions. You stay in control."},
+  "welcome_pin_title": {"message": "Pin WebHelm to your toolbar"},
+  "welcome_pin_body": {"message": "Open Chrome’s Extensions menu and pin WebHelm to monitor agent tasks, keep sites alive, and explore Actions."},
+  "welcome_browse": {"message": "Start browsing"},
+  "welcome_actions": {"message": "Explore Actions"},
+  "welcome_once": {"message": "This welcome page appears only on first installation. Your default browser and other Chrome profiles are unchanged."}
 }

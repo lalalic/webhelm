@@ -138,6 +138,15 @@ try{
  if(major>138)assert.equal((await cdp('Extensions.loadUnpacked',{path:ext.path})).id,EXTENSION_ID);
  const worker=await wait(async()=>(await cdp('Target.getTargets')).targetInfos.find(t=>t.type==='service_worker'&&t.url.includes(EXTENSION_ID)),'extension worker');
  let sid=(await cdp('Target.attachToTarget',{targetId:worker.targetId,flatten:true})).sessionId;
+ const welcome=await wait(async()=>(await cdp('Target.getTargets')).targetInfos.find(t=>t.type==='page'&&t.url===`chrome-extension://${EXTENSION_ID}/welcome.html`),'first-install welcome');
+ const welcomeSid=(await cdp('Target.attachToTarget',{targetId:welcome.targetId,flatten:true})).sessionId;
+ await wait(()=>evaluate(welcomeSid,"document.querySelector('h1')?.textContent.includes('Mission-first') && !!document.querySelector('#start-browsing')"),'welcome content');
+ assert.equal(await evaluate(sid,"chrome.tabs.query({}).then(t=>t.filter(x=>x.url.endsWith('/welcome.html')).length)"),1);
+ assert.equal(await evaluate(sid,"chrome.tabs.query({}).then(t=>t.find(x=>x.url.endsWith('/welcome.html')).groupId)"),-1);
+ await evaluate(welcomeSid,"document.getElementById('start-browsing').click()");
+ await wait(async()=>(await cdp('Target.getTargets')).targetInfos.some(t=>t.targetId===welcome.targetId&&t.url.startsWith('chrome://newtab')),'start browsing normal tab');
+ console.log('PASS: first installation presents welcome in a normal tab; Start browsing stays in same Chrome profile');
+
  const settings=(await cdp('Target.createTarget',{url:'chrome://extensions/',background:true})).targetId;
  const settingsSid=(await cdp('Target.attachToTarget',{targetId:settings,flatten:true})).sessionId;
  try{
@@ -221,6 +230,7 @@ try{
  assert.equal((await request('ping')).pid,ping.pid);
  const afterReload=await evaluate(sid,'chrome.tabs.query({}).then(t=>t.map(x=>({id:x.id,url:x.url,groupId:x.groupId,active:x.active})).sort((a,b)=>a.id-b.id))');
  assert.deepEqual(afterReload,before);
+ assert.equal(await evaluate(sid,"chrome.tabs.query({}).then(t=>t.filter(x=>x.url.endsWith('/welcome.html')).length)"),0);
  assert.equal((await request('exec',{session_id:s.session_id,code:'await title()'})).value,'Node handoff fixture');
  console.log('PASS: independent Extension reload preserved daemon, Session and every Tab');
  const selectedProvider=process.env.WEBHELM_TEST_HEALAGENT_CODEX==='1'

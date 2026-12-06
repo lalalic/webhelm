@@ -16,7 +16,7 @@ const FILES=[
   'i18n.mjs','_locales/en/messages.json','_locales/zh_CN/messages.json','ad-placeholder-zh.svg',
   'manifest.json','service-worker.mjs','workspace-manager.mjs','workspace-state.mjs','workspace-adoption.mjs','workspace.html','helm.html','workspace-page.mjs',
   'commerce-config.mjs','idle-commerce.mjs','idle-bridge.mjs','idle-external.mjs','ad-placeholder.svg','ad-creative.mjs','usage.mjs','platform-install-state.mjs','platform-summary.mjs',
-  'actions.html','actions.mjs','actions.css',
+  'actions.html','actions.mjs','actions.css','welcome.html','welcome.mjs','welcome-on-install.mjs',
   'control-channel.mjs','control-rpc.mjs','design-mode.mjs','site-registry.mjs','popup-data.mjs','workspace-summary.mjs','session-badge.mjs','popup.html','popup.mjs',
   ...[16,32,48,128].map(size => `icons/webhelm-${size}.png`),
   ...[16,32].map(size => `icons/webhelm-offline-${size}.png`),

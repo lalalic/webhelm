@@ -20,7 +20,7 @@ webhelm status
 webhelm platform list
 ```
 
-Setup installs the Node.js Runtime independently on first use. Device Node with SQLite/VM support, Chrome, Git and npm are prerequisites. Never replace an existing Rust installation implicitly.
+Setup installs the Node.js Runtime independently on first use and starts or reuses managed Chrome. A fresh Extension installation displays a one-time welcome page encouraging everyday browsing in the same profile; subsequent launches and upgrades do not reopen it. Device Node with SQLite/VM support, Chrome, Git and npm are prerequisites. Never replace an existing Rust installation implicitly.
 
 Skip setup when already configured. Read [Upgrade contracts](references/runtime-upgrades.md) for maintenance. Never use force unless explicitly requested. If managed Chrome needs recovery, run `webhelm ensure` and inspect its result; do not start a second unmanaged Chrome.
 
