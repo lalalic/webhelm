@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import worker from "./worker.mjs";
+import {INDEXNOW_KEY} from "./indexnow-key.mjs";
 const domain = "https://webhelm.qili2.com";
 const calls = [];
 globalThis.fetch = async (input, options) => {
@@ -10,8 +11,9 @@ for (const path of ["/actions", "/actions.html", "/pricing/", "/account", "/spon
   assert.equal((await worker.fetch(new Request(domain + path))).status, 410);
 }
 assert.equal((await worker.fetch(new Request(domain + "/zh"))).status, 308);
+assert.equal(await (await worker.fetch(new Request(domain + `/${INDEXNOW_KEY}.txt`))).text(), INDEXNOW_KEY);
 assert.match(await (await worker.fetch(new Request(domain + "/robots.txt"))).text(), /Sitemap: https:\/\/webhelm.qili2.com\/sitemap.xml/);
-for (const path of ["/", "/zh/", "/sitemap.xml", "/docs/images/product-value.svg"]) {
+for (const path of ["/", "/zh/", "/self-healing-browser-automation/", "/sitemap.xml", "/docs/images/product-value.svg"]) {
   await worker.fetch(new Request(domain + path));
   assert.equal(calls.at(-1)[0], "https://lalalic.github.io/webhelm/" + path.slice(1));
 }

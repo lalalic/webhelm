@@ -36,9 +36,13 @@ jobs:
       - run: pip install markdown-it-py==3.0.0
       - run: python site/build.py --out _site
       - run: python site/test_build.py _site
+      - run: node site/edge/test.mjs
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+      - name: Notify IndexNow (Bing and participating engines)
+        continue-on-error: true
+        run: node site/submit-indexnow.mjs

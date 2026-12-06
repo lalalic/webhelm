@@ -1,5 +1,6 @@
+import {INDEXNOW_KEY} from "./indexnow-key.mjs";
 const ORIGIN = "https://lalalic.github.io/webhelm/";
-const PAGES = new Set(["/", "/zh/", "/browser-automation/", "/webhelm-privacy/",
+const PAGES = new Set(["/", "/zh/", "/browser-automation/", "/self-healing-browser-automation/", "/webhelm-privacy/",
   "/sitemap.xml", "/style.css", "/webhelm.png"]);
 const RETIRED = new Set(["/actions", "/pricing", "/sponsor", "/account", "/idle",
   "/catalog.js", "/account.js", "/idle.js"]);
@@ -12,6 +13,11 @@ export default {
     });
     if (["GET", "HEAD"].includes(request.method)) {
       if (path === "/docs" || path === "/download") return Response.redirect("https://github.com/lalalic/webhelm#readme", 302);
+      if (url.pathname === `/${INDEXNOW_KEY}.txt`) {
+        return new Response(request.method === "HEAD" ? null : INDEXNOW_KEY, {
+          headers: {"content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=86400"}
+        });
+      }
       if (url.pathname === "/robots.txt") {
         return new Response("User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin/\nSitemap: https://webhelm.qili2.com/sitemap.xml\n",
           {headers: {"content-type": "text/plain; charset=utf-8"}});

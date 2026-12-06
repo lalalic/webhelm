@@ -27,12 +27,12 @@ class Document(HTMLParser):
                 target = root / url[len(base):].split("#")[0]
                 assert target.exists(), url
 
-for route in ("", "zh/", "browser-automation/", "webhelm-privacy/"):
+for route in ("", "zh/", "browser-automation/", "self-healing-browser-automation/", "webhelm-privacy/"):
     doc = Document(root / route / "index.html")
     assert doc.h1 == 1, route
     assert doc.canonical == [base + route], route
 assert "Browser Automation for AI Agents" in (root / "index.html").read_text()
 assert "HealAgent" in (root / "index.html").read_text()
 assert (root / "privacy/index.html").exists()
-assert len(ElementTree.parse(root / "sitemap.xml").getroot()) == 4
+assert len(ElementTree.parse(root / "sitemap.xml").getroot()) == 5
 print("Pages SEO artifact checks passed")

@@ -86,6 +86,9 @@ def build(out):
         ("browser-automation/", "What Is Browser Automation? A Guide for AI Agents | WebHelm",
          "Learn how browser automation works, how AI agents use it, and how to choose an automation approach.",
          render(ROOT / "site/browser-automation.md"), "en"),
+        ("self-healing-browser-automation/", "Self-Healing Browser Automation for AI Agents | WebHelm",
+         "Understand the browser automation recovery loop: detect failures, adapt safely, verify outcomes and involve humans when needed.",
+         render(ROOT / "site/self-healing-browser-automation.md"), "en"),
         ("webhelm-privacy/", "WebHelm Privacy Policy", "Privacy policy for WebHelm.", render(ROOT / "PRIVACY.md"), "en"),
     ]
     for path, title, description, body, lang in pages:
