@@ -129,3 +129,18 @@ JSON message. Set
 `WEBHELM_CODEX_BIN` or `WEBHELM_CODEX_PROFILE` in the provider's environment
 if needed; configure authorized non-interactive execution. Do not bypass
 sandbox or approval settings or wait for human approval.
+
+## Maintainer development checkout
+
+On a trusted developer device, `webhelm pack link /absolute/path/to/webhelm-actions`
+links the Official Pack's current path directly to that checkout. Changes
+are visible without downloading a new release. Marketplace replacement and
+automatic Official updates are disabled on that device until `webhelm pack unlink`.
+Other devices keep their verified, immutable Official Pack installations.
+
+For personal Actions, link ~/.local/webhelm/platforms to the private
+checkout's platforms directory. Local Actions take precedence over Official
+Actions. Platform sync/publish resolve the linked checkout and use its
+actual Git origin. To publish from the Official developer checkout explicitly,
+set WEBHELM_ACTIONS_HOME to that checkout; the existing review and real
+ChatGPT delivery gates still apply.

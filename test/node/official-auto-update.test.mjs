@@ -5,6 +5,7 @@ import {createOfficialActionsUpdater} from '../../runtime/official-auto-update.m
 test('automatic Official updates are opt-in by installation, idle-gated, latest and throttled',async()=>{
  let installed=null,clock=0,idle=true,remote='first',checks=0,begins=0,ends=0;
  const updater=createOfficialActionsUpdater({
+  linked:()=>false,
   installed:()=>installed,now:()=>clock,intervalMs:300000,
   canActivate:()=>idle,
   beginActivation(){begins++},
@@ -30,6 +31,7 @@ test('automatic Official updates are opt-in by installation, idle-gated, latest 
 test('automatic activation defers if Session starts or manual version changes during fetch; network error preserves install',async()=>{
  let revision='first',idle=true,clock=0,mode='busy',begins=0;
  const updater=createOfficialActionsUpdater({
+  linked:()=>false,
   installed:()=>revision,now:()=>clock,canActivate:()=>idle,
   beginActivation(){begins++},
   install:async options=>{
@@ -51,6 +53,7 @@ test('only one remote check runs concurrently and a failed activation releases t
  let resolve,started=0,ended=0;
  const wait=new Promise(r=>{resolve=r});
  const updater=createOfficialActionsUpdater({
+  linked:()=>false,
   installed:()=> 'first',beginActivation(){started++},
   endActivation:async()=>{ended++},
   install:async options=>{await wait;options.beforeActivate();throw Error('failed selection')}

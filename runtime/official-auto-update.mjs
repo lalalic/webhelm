@@ -1,9 +1,11 @@
-import {installedOfficialVersion,installAllOfficialActions} from './registry-packs.mjs';
+import {installedOfficialVersion,installAllOfficialActions,defaultRoot} from './registry-packs.mjs';
+import {linkedOfficialCheckout} from './official-dev-link.mjs';
 
 // The daemon owns periodic updates. Never install an unrequested catalog on a
 // fresh device or refresh a version while its Session/queue is using it.
 export function createOfficialActionsUpdater({
   installed=installedOfficialVersion,install=installAllOfficialActions,
+  linked=()=>!!linkedOfficialCheckout(defaultRoot()),
   canActivate=()=>true,beginActivation=()=>{},endActivation=async()=>{},
   log=()=>{},intervalMs=300000,now=Date.now
 }={}){
@@ -11,6 +13,7 @@ export function createOfficialActionsUpdater({
   return {
     async tick(){
       if(running)return {status:'busy'};
+      if(linked())return {status:'development_linked'};
       if(now()<next)return {status:'not_due'};
       const previous=installed();
       if(!previous||!canActivate())return {status:previous?'deferred':'not_installed'};

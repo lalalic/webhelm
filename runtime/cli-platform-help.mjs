@@ -119,8 +119,11 @@ Usage:
   webhelm pack install-public NAME VERSION
   webhelm pack rollback SLUG VERSION
   webhelm pack install --help
+  webhelm pack link CHECKOUT             Link a trusted Official developer checkout
+  webhelm pack unlink                    Restore previous immutable pack (if any)
 
 Free Packs require no GitHub login. The existing Actions checkout is preserved.
+Developer links are device-local and suspend automatic Official Pack replacement.
 `,
   'pack install': `webhelm pack install — verify and install a registry Action Pack
 

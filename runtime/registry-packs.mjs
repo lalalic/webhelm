@@ -6,6 +6,7 @@ import os from 'node:os';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {parse as parseYaml} from 'yaml';
+import {linkedOfficialCheckout,linkedOfficialRevision,assertImmutablePack} from './official-dev-link.mjs';
 
 export const OFFICIAL_REPO='https://github.com/lalalic/webhelm-actions.git';
 export const OFFICIAL_SLUG='webhelm-actions';
@@ -25,6 +26,7 @@ async function git(args,cwd){
 }
 function validateId(slug,version){if(slug!==OFFICIAL_SLUG||!SHA.test(version||''))throw Error('Expected webhelm-actions and a full Git commit SHA')}
 function installed(root){
+ const linked=linkedOfficialRevision(root);if(linked)return linked;
  try{
   const base=path.join(root,OFFICIAL_SLUG),dir=fs.realpathSync(path.join(base,'current'));
   const version=path.basename(dir);
@@ -35,7 +37,8 @@ function installed(root){
 export function installedOfficialVersion(root=defaultRoot()){return installed(path.resolve(root))}
 function availablePlatforms(root,version=installed(root)){
  if(!version)return [];
- const dir=path.join(root,OFFICIAL_SLUG,'versions',version,'platforms');
+ const linked=linkedOfficialCheckout(root);
+ const dir=linked?path.join(linked.checkout,'platforms'):path.join(root,OFFICIAL_SLUG,'versions',version,'platforms');
  return fs.readdirSync(dir,{withFileTypes:true}).filter(d=>d.isDirectory()&&SLUG.test(d.name)&&fs.existsSync(path.join(dir,d.name,'manifest.yaml'))).map(d=>d.name).sort();
 }
 // Missing selection is the legacy all-platforms installation. Explicit
@@ -61,6 +64,7 @@ export function enabledOfficialPlatforms(root=defaultRoot()){
 }
 export function removeRegistryPack(slug,{root=defaultRoot(),platform}={}){
  if(slug!==OFFICIAL_SLUG)throw Error('Unknown official pack');
+ assertImmutablePack(root);
  if(platform!==undefined&&!SLUG.test(platform))throw Error('Invalid official platform');
  const version=installed(root);
  if(!version)return {slug,removed:false};
@@ -79,6 +83,7 @@ export async function installOfficialPlatform(slug,version,platform,options={}){
  validateId(slug,version);
  if(!SLUG.test(platform||''))throw Error('Invalid official platform');
  const root=rootFor(options),currentVersion=installed(root);
+ assertImmutablePack(root);
  const enabled=new Set(enabledOfficialPlatforms(root));enabled.add(platform);
  if(currentVersion===version){
   if(!availablePlatforms(root).includes(platform))throw Error('Unknown official platform');
@@ -98,7 +103,7 @@ export async function installOfficialPlatform(slug,version,platform,options={}){
 }
 export function installedRegistryCatalog(root=defaultRoot()){
  const version=installed(root);if(!version)return [];
- return [{slug:OFFICIAL_SLUG,version,installedVersion:version,update:false,platforms:availablePlatforms(root),enabledPlatforms:enabledOfficialPlatforms(root),title:'WebHelm Official Actions',description:'Official platform Actions from GitHub',tags:[]}];
+ return [{slug:OFFICIAL_SLUG,version,installedVersion:version,update:false,development:!!linkedOfficialCheckout(root),platforms:availablePlatforms(root),enabledPlatforms:enabledOfficialPlatforms(root),title:'WebHelm Official Actions',description:'Official platform Actions from GitHub',tags:[]}];
 }
 
 function current(root,version){
@@ -142,14 +147,15 @@ export async function listRegistryCatalog(options={}){
    })};
   }
  }
- const installedVersion=installed(rootFor(options));
- return {packs:[{slug:OFFICIAL_SLUG,version,installedVersion,update:!!installedVersion&&version!==installedVersion,platforms:[...new Set([...platforms,...availablePlatforms(rootFor(options))])].sort(),enabledPlatforms:enabledOfficialPlatforms(rootFor(options)),platformCatalog,title:'WebHelm Official Actions',description:'Official platform Actions from GitHub',tags:[]}],errors:[]};
+ const installedVersion=installed(rootFor(options)),development=!!linkedOfficialCheckout(rootFor(options));
+ return {packs:[{slug:OFFICIAL_SLUG,version,installedVersion,update:!development&&!!installedVersion&&version!==installedVersion,development,platforms:[...new Set([...platforms,...availablePlatforms(rootFor(options))])].sort(),enabledPlatforms:enabledOfficialPlatforms(rootFor(options)),platformCatalog,title:'WebHelm Official Actions',description:'Official platform Actions from GitHub',tags:[]}],errors:[]};
 }
 // Download only the selected public commit, without checkout filters,
 // executing scripts, importing code, or writing into local custom Actions.
 export async function installRegistryPack(slug,version,options={}){
  validateId(slug,version);
  const root=rootFor(options),base=path.join(root,slug),versions=path.join(base,'versions'),target=path.join(versions,version);
+ assertImmutablePack(root);
  if(installed(root)===version)return {slug,version,alreadyInstalled:true};
  fs.mkdirSync(versions,{recursive:true,mode:0o700});
  const tmp=fs.mkdtempSync(path.join(versions,'.incoming-'));
@@ -189,6 +195,7 @@ export async function installRegistryPack(slug,version,options={}){
   fs.writeFileSync(path.join(output,'manifest.json'),JSON.stringify({slug,version,repo:OFFICIAL_REPO}));
   // Re-download rather than trusting an old modified on-disk version.
   if(fs.existsSync(target))throw Error('Official version already exists; use pack rollback or remove the inactive version explicitly');
+  assertImmutablePack(root);
   options.beforeActivate?.(fs.readdirSync(platforms,{withFileTypes:true}).filter(d=>d.isDirectory()&&SLUG.test(d.name)&&fs.existsSync(path.join(platforms,d.name,'manifest.yaml'))).map(d=>d.name));
   fs.renameSync(output,target);current(root,version);
   return {slug,version,path:target,platforms:count};
@@ -196,6 +203,7 @@ export async function installRegistryPack(slug,version,options={}){
 }
 // Install the whole official repository at one resolved, immutable revision.
 export async function installAllOfficialActions(options={}){
+ assertImmutablePack(rootFor(options));
  const {packs}=await listRegistryCatalog(options);
  const pack=packs.find(p=>p.slug===OFFICIAL_SLUG);
  if(!pack)throw Error('Official Actions repository is unavailable');
@@ -205,6 +213,7 @@ export async function installAllOfficialActions(options={}){
 }
 export async function installMarketplacePack(slug,version,options={}){
  validateId(slug,version);
+ assertImmutablePack(rootFor(options));
  if(installed(rootFor(options))===version)return {slug,version,alreadyInstalled:true};
  if(fs.existsSync(path.join(rootFor(options),slug,'versions',version)))return rollbackRegistryPack(slug,version,options);
  return installRegistryPack(slug,version,options);
@@ -212,6 +221,7 @@ export async function installMarketplacePack(slug,version,options={}){
 export async function rollbackRegistryPack(slug,version,options={}){
  validateId(slug,version);
  const root=rootFor(options);
+ assertImmutablePack(root);
  // Verify against an independent clean download, then compare the local tree.
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'wh-rollback-'));
  try{
@@ -225,6 +235,7 @@ export async function rollbackRegistryPack(slug,version,options={}){
   }).sort();
   const files=walk(verified.path);
   if(JSON.stringify(files)!==JSON.stringify(walk(target))||files.some(f=>!fs.readFileSync(path.join(verified.path,f)).equals(fs.readFileSync(path.join(target,f)))))throw Error('Official local version differs from GitHub');
+  assertImmutablePack(root);
   options.beforeActivate?.(availablePlatforms(root,version));
   current(root,version);return {slug,version,path:target};
  }finally{fs.rmSync(temp,{recursive:true,force:true})}

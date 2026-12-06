@@ -15,8 +15,9 @@ import { stageRelease } from './release-integrity.mjs';
 import {deviceNode} from './device-node.mjs';
 import {healagentCommand} from './action-output.mjs';
 import { cliHelp } from './cli-help.mjs';
-import { installRegistryPack, rollbackRegistryPack, installAllOfficialActions } from './registry-packs.mjs';
+import { installRegistryPack, rollbackRegistryPack, installAllOfficialActions, defaultRoot } from './registry-packs.mjs';
 import { installPublicPack } from './public-packs.mjs';
+import {linkOfficialCheckout,unlinkOfficialCheckout} from './official-dev-link.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const CLI_WORKSPACE = 'WebHelm';
@@ -143,6 +144,8 @@ async function main(args = process.argv.slice(2)) {
     throw Error('credits status | topup CENTS | refresh | import RECEIPT.json');
   }
   if (group === 'pack') {
+    if(command==='link'&&args.length===3)return emit(linkOfficialCheckout(defaultRoot(),args[2]));
+    if(command==='unlink'&&args.length===2)return emit(unlinkOfficialCheckout(defaultRoot()));
     if(has(args,'--all')){
       if(command!=='install'||args.length!==3||args[2]!=='--all')
         throw Error('--all is supported only by webhelm pack install --all');
