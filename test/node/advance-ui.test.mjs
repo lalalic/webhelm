@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {usageSeries} from '../../runtime/extension/usage.mjs';
+import {usageSeries,localActivityTime,usageRatio} from '../../runtime/extension/usage.mjs';
 import {httpsUrl,loadAdImage,encodeAdUpload,MAX_UPLOAD,campaignQuote} from '../../runtime/extension/ad-creative.mjs';
-test('30-day chart uses UTC dates, zero-filled missing days and real aggregates',()=>{
- const series=usageSeries([{day:'2026-11-05',credits:12,runs:2},{day:'2026-12-04',credits:5,runs:3},{day:'2026-11-04',credits:99,runs:1}],new Date('2026-12-04T23:59:00Z'));
+test('30-day chart uses local dates, zero-filled missing days and real aggregates',()=>{
+ const series=usageSeries([{day:'2026-11-05',credits:12,runs:2},{day:'2026-12-04',credits:5,runs:3},{day:'2026-11-04',credits:99,runs:1}],new Date(2026,11,4,23,59,0));
  assert.equal(series.length,30);assert.equal(series[0].day,'2026-11-05');assert.equal(series.at(-1).day,'2026-12-04');assert.equal(series[1].credits,0);assert.equal(series.reduce((n,r)=>n+r.credits,0),17);
 });
 test('approved image fetch is anonymous, bounded and raster-only',async()=>{
@@ -56,4 +56,15 @@ test('campaign quote multiplies days and installations using integer cents and U
  assert.equal(campaignQuote(1,50000,price).valid,true);
  assert.equal(campaignQuote(1,50001,price).valid,false);
  for(const args of [[0,100],[91,100],[1,0],[1,1.5],[Infinity,100],[90,Number.MAX_SAFE_INTEGER]])assert.throws(()=>campaignQuote(...args,price));
+});
+
+test('local date and time rendering retains zero and respects midnight/DST',()=>{
+ const prior=process.env.TZ;process.env.TZ='America/Toronto';
+ try{
+  const series=usageSeries([],new Date('2026-11-02T01:30:00Z'));
+  assert.equal(series.at(-1).day,'2026-11-01');
+  assert.equal(new Set(series.map(x=>x.day)).size,30);
+  assert.equal(localActivityTime('2026-11-02 01:30:00'),new Date('2026-11-02T01:30:00Z').toLocaleString());
+  assert.equal(usageRatio({todayCalls:0,totalCalls:0}),'0 / 0');
+ }finally{if(prior===undefined)delete process.env.TZ;else process.env.TZ=prior}
 });

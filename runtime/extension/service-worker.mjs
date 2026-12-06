@@ -18,7 +18,8 @@ manager.setOwnershipProvider(async () => {
 // The daemon owns the installation identity and consent. No independent
 // network statistics sender exists in the extension.
 const AD_EVENTS="ad.views.pending.v1";
-let adIdentity=null,adIdentityAt=0,adSerial=Promise.resolve(),localUsage=null,localUsageAt=0;
+const LOCAL_USAGE="webhelm.local-usage.v1";
+let adIdentity=null,adIdentityAt=0,adSerial=Promise.resolve();
 const adUuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 function adTransaction(fn){const next=adSerial.catch(()=>{}).then(fn);adSerial=next;return next}
 async function adEvents(){const d=await chrome.storage.local.get(AD_EVENTS);return Array.isArray(d[AD_EVENTS])?d[AD_EVENTS].filter(e=>e.createdAt>Date.now()-172800000):[]}
@@ -26,8 +27,8 @@ function configureAdStats(args){
  return adTransaction(async()=>{
   if(Object.hasOwn(args,"localUsage")){
    const v=args.localUsage;
-   localUsage=v&&Number.isSafeInteger(v.todayCalls)&&v.todayCalls>=0&&Number.isSafeInteger(v.totalCalls)&&v.totalCalls>=v.todayCalls?{todayCalls:v.todayCalls,totalCalls:v.totalCalls}:null;
-   localUsageAt=Date.now();
+   const localUsage=v&&Number.isSafeInteger(v.todayCalls)&&v.todayCalls>=0&&Number.isSafeInteger(v.totalCalls)&&v.totalCalls>=v.todayCalls?{todayCalls:v.todayCalls,totalCalls:v.totalCalls}:null;
+   await chrome.storage.session.set({[LOCAL_USAGE]:{value:localUsage,at:Date.now()}});
   }
   adIdentity=typeof args.installationId==="string"&&adUuid.test(args.installationId)?args.installationId:null;adIdentityAt=Date.now();
   if(!adIdentity){await chrome.storage.local.remove(AD_EVENTS);return []}
@@ -134,7 +135,8 @@ const APPLICATION_ONLY_METHODS = new Set([
 async function idleUsageRequest(sender){
  const state=await control.status();
  if(!state.connected||state.sessions?.some(s=>s.tabId===sender.tab?.id||s.tabIds?.includes(sender.tab?.id)))return null;
- return Date.now()-localUsageAt<=90000?localUsage:null;
+ const saved=(await chrome.storage.session.get(LOCAL_USAGE))[LOCAL_USAGE];
+ return Number.isFinite(saved?.at)&&Date.now()-saved.at<=90000?saved.value:null;
 }
 async function idleAdRequest(request,sender){
  return adTransaction(async()=>{
@@ -198,7 +200,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         if(!state.connected||owned||manager.isOwnedTab(tab)||manager.inFlightTabIds.has(tab.id)||group&&Object.hasOwn(config.workspaces,group.title))
           throw Error("Setup requires a user-owned Advance tab");
       }
-      return request.method==="commerce.status"?control.status().then(s=>({connected:s.connected,lastResult:s.lastResult,request:(s.request?.action?.startsWith("credits-")||["actions-catalog","pack-install","pack-remove","stats-status","stats-enable","stats-disable","stats-ads-enable","stats-ads-disable","setup-status","setup-improve-enable","setup-improve-disable","setup-healagent"].includes(s.request?.action))?s.request:null})):
+      return request.method==="commerce.status"?control.status().then(s=>({connected:s.connected,lastResult:s.lastResult,request:(s.request?.action?.startsWith("credits-")||["actions-catalog","pack-install","pack-remove","stats-status","stats-ads-enable","stats-ads-disable","setup-status","setup-improve-enable","setup-improve-disable","setup-healagent"].includes(s.request?.action))?s.request:null})):
       request.method==="commerce.request"?control.requestCommerce(request.args?.action,request.args?.cents,request.args?.slug,request.args?.version,request.args?.registry,request.args?.platform,request.args?.healagent):Promise.reject(Error("Unknown commerce request"));
     })();
     task.then(result=>sendResponse({ok:true,result}),error=>sendResponse({ok:false,error:{message:error.message}}));return true;

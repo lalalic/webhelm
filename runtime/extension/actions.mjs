@@ -1,7 +1,7 @@
 import {platformInstallState,platformLogo} from "./platform-install-state.mjs";
 import {t, localizePage, localizeError} from "./i18n.mjs";
 import {api} from "./commerce-config.mjs";
-import {usageSeries} from "./usage.mjs";
+import {usageSeries,localActivityTime,usageRatio} from "./usage.mjs";
 localizePage();
 const $=id=>document.getElementById(id);
 let items=[],packs=[],selectedTag="",busy=false,billingEnabled=false,balanceLoaded=false,pendingTopups=false,lastReceiptCheck=0;
@@ -233,7 +233,7 @@ function renderWallet(data,fresh=true){
  }
  const history=$("history");history.replaceChildren();
  for(const row of (data.history||[])){
-  const tr=node("tr");for(const value of [row.platform+"/"+row.action,row.finished_at||row.created_at,stateLabel(row.state),row.state==="completed"?String(row.credits):"0"])tr.append(node("td",value));
+  const tr=node("tr");for(const value of [row.platform+"/"+row.action,localActivityTime(row.finished_at||row.created_at),stateLabel(row.state),row.state==="completed"?String(row.credits):"0"])tr.append(node("td",value));
   history.append(tr);
  }
  $("usage-empty").hidden=!!data.history?.length;
@@ -246,7 +246,8 @@ async function refreshWallet(claim=false){
 }
 async function refreshStats(){
  const data=await request("stats-status");
- $("statistics-note").textContent=data.enabled&&data.adsEnabled?t("statistics_notice","Anonymous Action and ad statistics are uploaded every 15 minutes. Use webhelm stats disable to stop reporting."):t("statistics_notice_partial","Reporting follows existing preferences. Use webhelm stats enable or disable to manage both statistics.");
+ $("usage-local-calls").textContent=usageRatio(data.localUsage);
+ $("statistics-note").textContent=t("statistics_notice","Anonymous Action statistics are uploaded automatically every 15 minutes.");
 }
 function renderSetup(){
  $("help-improve-actions").checked=setupValue;

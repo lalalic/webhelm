@@ -8,7 +8,7 @@ const sections = {
 
 Usage:
   webhelm <command> [options]
-  webhelm stats status|enable|disable     Manage anonymous statistics reporting
+  webhelm stats status                    Show automatic statistics status
   webhelm credits status                  Read local credit balance and usage
   webhelm credits topup CENTS             Open a prepaid credit Checkout
   webhelm credits refresh                 Import verified payment receipts
@@ -50,7 +50,7 @@ Commands:
   webhelm pack install SLUG VERSION       Verify and install an official Action Pack
   webhelm pack install-public NAME VERSION Install trusted third-party npm Action Pack
   webhelm pack rollback SLUG VERSION      Select a previously installed Pack version
-  webhelm stats status|enable|disable     Manage anonymous statistics reporting
+  webhelm stats status                    Show automatic statistics status
   webhelm credits status                  Read local credit balance and usage
   webhelm credits topup CENTS             Open a prepaid credit Checkout
   webhelm credits refresh                 Import verified payment receipts
@@ -76,9 +76,9 @@ Example:
   stats: `webhelm stats — anonymous statistics reporting
 
 Usage:
-  webhelm stats status | enable | disable
+  webhelm stats status
 
-New installations report published Action counts and ad receipts every 15 minutes. Existing preferences remain unchanged. Disable stops future collection and uploads.
+Published Action counts are uploaded automatically every 15 minutes. Advertisement receipts retain their separate consent.
 `,
   engine: `webhelm engine — explicit managed runtime selection
 

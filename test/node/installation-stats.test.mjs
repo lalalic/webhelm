@@ -29,7 +29,7 @@ test('default-on, persisted counters and id, per-app payload, 15 minute interval
  assert.equal(requests[1].calls['chatgpt.inspect'],2);
  store.close();store=new InstallationStats(file,opts);
  fail=false;assert.equal((await store.tick()).status,'synced');assert.deepEqual(requests[2],requests[1]);
- store.setEnabled(false);store.setAdsEnabled(false);assert.equal(store.record(action,'chatgpt'),false);now+=STATS_INTERVAL_MS;await store.tick();assert.equal(requests.length,3);
+ store.setAdsEnabled(false);assert.equal(store.record(action,'chatgpt'),true);now+=STATS_INTERVAL_MS;await store.tick();assert.equal(requests.length,4);assert.equal(requests.at(-1).calls['chatgpt.inspect'],3);assert.ok(!Object.hasOwn(requests.at(-1),'adViews'));
  store.close();
 });
 
@@ -52,21 +52,21 @@ test('Action counters and anonymous ad receipts share one persistent 15-minute u
  now++;offline=true;await assert.rejects(s.tick(),/offline/);s.close();
  s=new InstallationStats(file,opts);assert.equal(s.adIdentity(),id);
  offline=false;await s.tick();assert.deepEqual(reports[2],reports[1]);
- s.setEnabled(false);await s.tick();assert.deepEqual(reports.at(-1),{installationId:id,adViews:[]});
+ s.setAdsEnabled(false);await s.tick();assert.deepEqual(reports.at(-1),{installationId:id,calls:{'chatgpt.inspect':1}});
  s.setAdsEnabled(false);assert.equal(s.adIdentity(),null);assert.deepEqual(s.recordAdViews([event]),[]);
- now+=STATS_INTERVAL_MS;assert.equal((await s.tick()).status,'skipped');s.close();
+ now+=STATS_INTERVAL_MS;assert.equal((await s.tick()).status,'synced');s.close();
 });
 
-test('legacy disabled reporting stays disabled; isolated browser tests cannot upload',async t=>{
+test('legacy Action reporting migrates to automatic; isolated browser tests cannot upload',async t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'wh-stats-migration-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const file=path.join(root,'stats.sqlite3');
  const {DatabaseSync}=await import('node:sqlite');const db=new DatabaseSync(file);
  db.exec("CREATE TABLE installation(id TEXT PRIMARY KEY,enabled INTEGER NOT NULL DEFAULT 0,last_sync INTEGER NOT NULL DEFAULT 0); CREATE TABLE ad_consent(enabled INTEGER NOT NULL DEFAULT 0); INSERT INTO ad_consent VALUES(0);");
  db.prepare('INSERT INTO installation(id) VALUES(?)').run(randomUUID());db.close();
- const opts={fetcher:async()=>{throw Error('unexpected network')}};
- let s=new InstallationStats(file,opts);assert.equal(s.status().enabled,false);assert.equal(s.adIdentity(),null);assert.equal((await s.tick()).status,'skipped');s.close();
+ let uploads=0;const opts={fetcher:async()=>{uploads++;return Response.json({totalCalls:0,totalUsers:1})}};
+ let s=new InstallationStats(file,opts);assert.equal(s.status().enabled,true);assert.equal(s.adIdentity(),null);assert.equal((await s.tick()).status,'synced');assert.equal(uploads,1);s.close();
  s=new InstallationStats(path.join(root,'isolated.sqlite3'),{...opts,disabled:true});
- assert.equal(s.status().enabled,false);assert.equal(s.adIdentity(),null);assert.equal((await s.tick()).status,'skipped');s.close();
+ assert.equal(s.status().enabled,false);assert.equal(s.adIdentity(),null);assert.equal((await s.tick()).status,'skipped');assert.equal(uploads,1);s.close();
 });
 
 test('local day counts persist, reset on calendar rollover, and exclude historical heartbeat rows',t=>{
@@ -85,7 +85,7 @@ test('local day counts persist, reset on calendar rollover, and exclude historic
  assert.deepEqual(s.localUsage(),{todayCalls:1,totalCalls:13});
  now=new Date(2026,10,2,0,1,0).getTime();
  assert.deepEqual(s.localUsage(),{todayCalls:0,totalCalls:13});
- s.setEnabled(false);assert.equal(s.localUsage(),null);s.close();
+ s.close();s=new InstallationStats(file,{...opts,disabled:true});assert.deepEqual(s.localUsage(),{todayCalls:0,totalCalls:13});s.close();
 });
 
 test('automatic statistics scheduler uploads with ads disabled and retries independently of browser',async t=>{
@@ -110,7 +110,7 @@ test('automatic statistics scheduler uploads with ads disabled and retries indep
   assert.equal(store.status().lastSync,now);
   assert.deepEqual(reports.at(-1).calls,{'chatgpt.inspect':1});
   const n=reports.length;
-  store.setEnabled(false);now+=STATS_INTERVAL_MS;
-  await reporter.kick();assert.equal(reports.length,n);
+  now+=STATS_INTERVAL_MS;
+  await reporter.kick();assert.equal(reports.length,n+1);assert.equal(reports.at(-1).calls['chatgpt.inspect'],1);
  }finally{await reporter.stop();store.close()}
 });

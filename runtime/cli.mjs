@@ -132,8 +132,8 @@ async function main(args = process.argv.slice(2)) {
     throw Error('engine status | stage RELEASE SHA256 | switch node --confirm | switch rust RELEASE SHA256 --confirm');
   }
   if(group==='stats'){
-    if(args.length!==2||!['status','enable','disable'].includes(command))throw Error('stats status | enable | disable');
-    return emit(await request(command==='status'?{op:'stats-status'}:{op:'stats-settings',enabled:command==='enable'}));
+    if(args.length!==2||command!=='status')throw Error('stats status');
+    return emit(await request({op:'stats-status'}));
   }
   if(group==='credits'){
     if(command==='status'||command==='history')return emit(await request({op:'credits-status'}));

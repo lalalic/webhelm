@@ -26,11 +26,10 @@ export class InstallationStats {
    CREATE TABLE IF NOT EXISTS ad_views(event_id TEXT PRIMARY KEY,token TEXT NOT NULL,created_at INTEGER NOT NULL);
    INSERT INTO ad_consent(enabled) SELECT CASE WHEN EXISTS(SELECT 1 FROM installation) THEN 0 ELSE 1 END WHERE NOT EXISTS(SELECT 1 FROM ad_consent);`);
   this.db.exec('BEGIN IMMEDIATE');
-  try{if(!this.db.prepare('SELECT id FROM installation').get())this.db.prepare('INSERT INTO installation(id,enabled) VALUES(?,1)').run(randomUUID());this.db.exec('COMMIT')}
+  try{if(!this.db.prepare('SELECT id FROM installation').get())this.db.prepare('INSERT INTO installation(id,enabled) VALUES(?,1)').run(randomUUID());if(!disabled)this.db.exec("UPDATE installation SET enabled=1,last_sync=0 WHERE enabled<>1");this.db.exec('COMMIT')}
   catch(e){this.db.exec('ROLLBACK');throw e}
  }
- status(){const row=this.db.prepare('SELECT enabled,last_sync FROM installation').get();return {enabled:!this.disabled&&row.enabled===1,adsEnabled:!this.disabled&&this.db.prepare("SELECT enabled FROM ad_consent").get().enabled===1,lastSync:row.last_sync||null}}
- setEnabled(enabled){if(typeof enabled!=='boolean')throw Error('Expected boolean statistics consent');this.db.prepare('UPDATE installation SET enabled=?,last_sync=CASE WHEN enabled<>? THEN 0 ELSE last_sync END').run(Number(enabled),Number(enabled));if(!enabled)this.controller?.abort();return this.status()}
+ status(){const row=this.db.prepare('SELECT enabled,last_sync FROM installation').get();return {enabled:!this.disabled,adsEnabled:!this.disabled&&this.db.prepare("SELECT enabled FROM ad_consent").get().enabled===1,lastSync:row.last_sync||null}}
  setAdsEnabled(enabled){
   if(typeof enabled!=='boolean')throw Error('Expected boolean advertisement statistics consent');
   this.db.prepare('UPDATE ad_consent SET enabled=?').run(Number(enabled));
@@ -67,7 +66,6 @@ export class InstallationStats {
   return true;
  }
  localUsage(){
-  if(!this.status().enabled)return null;
   const todayCalls=this.db.prepare('SELECT calls FROM daily_calls WHERE day=?').get(localDay(this.now()))?.calls||0;
   const totalCalls=this.db.prepare('SELECT COALESCE(SUM(calls),0) AS n FROM counters WHERE '+COUNTABLE).get().n;
   return {todayCalls,totalCalls};

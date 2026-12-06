@@ -101,14 +101,10 @@ async function pollExtensionControl() {
       } else if (action === 'setup-healagent') {
         response={ok:true,data:setupView(writeHealagent(CONFIG_ROOT,pendingAction.healagent))};
       } else if (action === 'stats-status') {
-        response={ok:true,data:installationStats().status()};
+        response={ok:true,data:{...installationStats().status(),localUsage:installationStats().localUsage()}};
       } else if (action === 'stats-ads-enable' || action === 'stats-ads-disable') {
         response={ok:true,data:installationStats().setAdsEnabled(action==='stats-ads-enable')};
         if(action==='stats-ads-disable'){state.adViewAck=[];await extensionCall(null,'ads.collect',{installationId:null,ack:[],localUsage:installationStats().localUsage()}).catch(()=>{})}
-      } else if (action === 'stats-enable' || action === 'stats-disable') {
-        response={ok:true,data:installationStats().setEnabled(action==='stats-enable')};
-        if(action==='stats-enable')syncInstallationStats();
-        else await extensionCall(null,'ads.collect',{installationId:installationStats().adIdentity(),ack:state.adViewAck,localUsage:null}).catch(()=>{});
       } else if (action === 'credits-status') {
         response={ok:true,data:localCredits().status()};
       } else if (action === 'credits-topup') {
