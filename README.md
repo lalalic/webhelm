@@ -62,7 +62,7 @@ Then give it a mission:
 
 > Use WebHelm to research this topic while I continue browsing. Summarize the results.
 
-The default Runtime uses device Node.js with SQLite support, Google Chrome, Git and npm. No WebHelm native executable or Rust toolchain is required. Windows installation and full production parity remain under validation. The optional [Rust implementation](https://github.com/lalalic/webhelm/tree/rust) remains available.
+WebHelm uses Node.js with SQLite support, Google Chrome, Git and npm. No WebHelm native executable or compilation toolchain is required. Windows installation and full production parity remain under validation.
 
 Install the Skill using your agent's Skill installer. From the installed Skill directory:
 
@@ -73,7 +73,7 @@ webhelm setup
 webhelm status
 ```
 
-Setup installs the Runtime automatically; no manual repository checkout is needed. Sign in to your websites in the WebHelm Chrome profile. Existing Rust installations require a verified engine switch.
+Setup installs the Runtime automatically; no manual repository checkout is needed. Sign in to your websites in the WebHelm Chrome profile.
 
 ### Multiple Chrome profiles
 

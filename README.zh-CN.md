@@ -60,7 +60,7 @@ Official Actions 通过签名的单文件编译包分发；Runtime、Action SDK 
 
 > 使用 WebHelm 帮我研究这个主题，在我继续浏览网页的同时完成调研，并总结结果。
 
-默认 Runtime 使用设备已有的 Node.js（支持 SQLite）、Google Chrome、Git 和 npm，无需 WebHelm 原生可执行文件或 Rust 编译工具链。Windows 安装及完整生产环境对齐仍在验证中。也可选择 [Rust 实现](https://github.com/lalalic/webhelm/tree/rust)。
+WebHelm 使用设备已有的 Node.js（支持 SQLite）、Google Chrome、Git 和 npm，无需 WebHelm 原生可执行文件或编译工具链。Windows 安装及完整生产环境对齐仍在验证中。
 
 通过 Agent 的 Skill 安装功能安装 WebHelm Skill，然后在已安装的 Skill 目录中执行：
 
@@ -71,7 +71,7 @@ webhelm setup
 webhelm status
 ```
 
-Setup 自动安装 Runtime，无需手动克隆仓库。首次安装后，在 WebHelm Chrome Profile 中登录需要使用的网站。已有 Rust 安装时，必须通过经过验证的流程切换引擎。
+Setup 自动安装 Runtime，无需手动克隆仓库。首次安装后，在 WebHelm Chrome Profile 中登录需要使用的网站。
 
 ### 多个 Chrome Profile
 
