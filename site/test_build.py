@@ -34,5 +34,6 @@ for route in ("", "zh/", "browser-automation/", "self-healing-browser-automation
 assert "Browser Automation for AI Agents" in (root / "index.html").read_text()
 assert "HealAgent" in (root / "index.html").read_text()
 assert (root / "privacy/index.html").exists()
+assert ElementTree.parse(root / "BingSiteAuth.xml").getroot().find("user").text
 assert len(ElementTree.parse(root / "sitemap.xml").getroot()) == 5
 print("Pages SEO artifact checks passed")
