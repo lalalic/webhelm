@@ -224,6 +224,8 @@
   "waiting_user": {"message": "等待人工操作"},
   "setup_tab": {"message": "设置"},
   "setup_subtitle": {"message": "WebHelm 配置 · 仅本设备"},
+  "help_improve_actions": {"message": "帮助改进 Actions"},
+  "improve_description": {"message": "允许 HealAgent 在恢复后保存本地修复建议。不自动修改代码或上传。默认关闭。"},
   "settings_unavailable": {"message": "无法读取配置，请刷新确认。"},
   "settings_saved": {"message": "设置已保存。"},
   "global_healagent": {"message": "全局 HealAgent"},

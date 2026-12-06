@@ -14,7 +14,11 @@ export function rawSettings(root){
     return settings;
   }catch(e){if(e.code==='ENOENT')return {};throw e}
 }
-export function readSettings(root){const raw=rawSettings(root);return {healagent:healagentCommand(raw.healagent)}}
+export function readSettings(root){const raw=rawSettings(root);return {helpImproveActions:raw.helpImproveActions===true,healagent:healagentCommand(raw.healagent)}}
+export function writeSettings(root,enabled){
+  if(typeof enabled!=='boolean')throw Error('Expected boolean Help improve Actions setting');
+  return patchSettings(root,{helpImproveActions:enabled});
+}
 export function writeHealagent(root,argv){
   if(argv!==null&&!Array.isArray(argv))throw Error("Expected HealAgent JSON argv array or null");
   return patchSettings(root,{healagent:healagentCommand(argv)});
@@ -26,7 +30,6 @@ export function patchSettings(root,patch){
   try{
     const current=rawSettings(root);
     const settings={...current,...(typeof patch==='function'?patch(current):patch)};
-    delete settings.helpImproveActions;
     writeFileSync(temp,JSON.stringify(settings,null,2)+'\n',{mode:0o600,flag:'wx'});
     renameSync(temp,path);
   }finally{try{rmSync(temp,{force:true})}finally{closeSync(fd);rmSync(lock,{force:true})}}

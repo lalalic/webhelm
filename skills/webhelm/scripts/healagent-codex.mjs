@@ -15,7 +15,8 @@ try {
   }
   const handoff=JSON.parse(raw);
   if(handoff.protocol!=='webhelm.healagent.v1'||!handoff.metadata?.output||
-     handoff.session_id!==process.env.WEBHELM_HEALAGENT_SESSION_ID)throw Error('Invalid borrowed Action handoff');
+     handoff.session_id!==process.env.WEBHELM_HEALAGENT_SESSION_ID||
+     !process.env.WEBHELM_HEALAGENT_TOKEN)throw Error('Invalid borrowed Action handoff');
   // Runtime owns this private directory, including the proposed fix file.
   // Use it as the agent's cwd so workspace-write profiles can write the proposal.
   dir=process.env.WEBHELM_HEALAGENT_CONTEXT_DIR;
@@ -41,7 +42,7 @@ try {
       fix_proposal_path:process.env.WEBHELM_HEALAGENT_FIX_FILE,
       ...(typeof handoff.source==='string'?{action_source_path:sourceFile}:{})
     },null,2)+
-    '\nThe handoff file contains the original input, metadata, exception, checkpoint, logs and source. Use the actual input values; do not guess missing parameters. Do not change the Action source. '+ (process.env.WEBHELM_HEALAGENT_FIX_FILE?'If you diagnose a permanent fix, write a separate JSON proposal to fix_proposal_path with diagnosis, solution, evidence and optional test strings. No credentials, private page data or raw inputs/logs. Even on recovery failure, save a useful proposal if possible. ':'No Runtime-owned proposal path is available; do not write other files. ') +' Use the supplied CLI with the inherited Session environment (session exec ID, snapshot ID or tools ID).';
+    '\nThe handoff file contains the original input, metadata, exception, checkpoint, logs and source. Use the actual input values; do not guess missing parameters. Do not change the Action source. '+ (process.env.WEBHELM_HEALAGENT_FIX_FILE?'Help improve Actions is enabled. If you diagnose a permanent fix, write a separate JSON proposal to fix_proposal_path with diagnosis, solution, evidence and optional test strings. No credentials, private page data or raw inputs/logs. Even on recovery failure, save a useful proposal if possible. ':'Help improve Actions is disabled; do not generate or save proposals. ') +' Use the supplied CLI with the inherited Session environment (session exec ID, snapshot ID or tools ID).';
   const executable=process.env.WEBHELM_CODEX_BIN||'codex';
   const profile=process.env.WEBHELM_CODEX_PROFILE;
   const args=['--ask-for-approval','never','exec','--ephemeral','--skip-git-repo-check','-C',dir,'-o',resultFile,...(profile?['-p',profile]:[]),'-'];

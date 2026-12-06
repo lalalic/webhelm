@@ -113,12 +113,14 @@ on the provider's permissions and availability.
 
 ## Record a permanent fix proposal
 
-Every recovery supplies a local proposal path. When the cause is understood,
-write a separate JSON object to WEBHELM_HEALAGENT_FIX_FILE (the adapter
-exposes its absolute path as fix_proposal_path). Save useful proposals even
-if recovery fails; do not invent a diagnosis. No enable/disable setting
-is needed. Proposals are validated and saved for review, never applied or
-uploaded automatically.
+This feature is off by default. Enable **Help improve Actions** in Extension
+**Advance → Setup** to allow local records. Only if enabled and the proposal
+path is supplied, when the cause is understood, write a separate JSON object to the supplied
+`WEBHELM_HEALAGENT_FIX_FILE` (the adapter exposes its absolute path as
+`fix_proposal_path`). This is the only additional file the Agent should write.
+Save useful proposals even if recovery fails; do not invent a diagnosis.
+When disabled, do not generate proposals. Disabling leaves existing records
+intact and prevents new records; normal recovery is unchanged.
 
 ```json
 {

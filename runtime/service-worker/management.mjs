@@ -1,8 +1,8 @@
 // Policy-only management. All browser ownership remains in Rust.
-import {readSettings,writeHealagent,setupView} from '../webhelm-settings.mjs';
+import {readSettings,writeSettings,writeHealagent,setupView} from '../webhelm-settings.mjs';
 import {syncActions} from '../actions-repo.mjs';
 import {createOfficialActionsUpdater} from '../official-auto-update.mjs';
-import {installationStats} from '../installation-stats.mjs';
+import {installationStats,startStatsReporting} from '../installation-stats.mjs';
 import {listActionCatalog,localPlatformCatalog,removeLocalPlatform} from '../platforms.mjs';
 import {listRegistryCatalog,installMarketplacePack,installOfficialPlatform,removeRegistryPack,installedRegistryCatalog,installRegistryPack,rollbackRegistryPack,installAllOfficialActions} from '../registry-packs.mjs';
 import {listPublicCatalog,installPublicPack,removePublicPack,installedPublicCatalog} from '../public-packs.mjs';
@@ -10,6 +10,7 @@ import {listPublicCatalog,installPublicPack,removePublicPack,installedPublicCata
 export function createManagement({wallet,registry,core,managed,settingsRoot}){
  let adViewAck=[];
  const stats=installationStats();
+ const reporter=managed?startStatsReporting(()=>stats):null;
  const idle=()=>!registry.activeCount()&&!registry.list().items.length;
  const updater=createOfficialActionsUpdater({canActivate:idle,endActivation:()=>registry.refresh()});
  async function mutate(args){
@@ -66,6 +67,7 @@ export function createManagement({wallet,registry,core,managed,settingsRoot}){
    adViewAck=[];
    if(managed)await core('ads-collect',{installationId:null,ack:[],localUsage:stats.localUsage()}).catch(()=>{});
   }
+  if(enabled)void reporter?.kick();
   return result;
  }
  async function handle(op,args){
@@ -81,11 +83,12 @@ export function createManagement({wallet,registry,core,managed,settingsRoot}){
     let data;
     switch(args.action){
      case 'setup-status':data=setupView(readSettings(settingsRoot));break;
+     case 'setup-improve-enable':case 'setup-improve-disable':data=setupView(writeSettings(settingsRoot,args.action==='setup-improve-enable'));break;
      case 'setup-healagent':data=setupView(writeHealagent(settingsRoot,args.healagent));break;
      case 'actions-catalog':data=await catalog();break;
      case 'pack-install':case 'pack-remove':data=await packMutation(args.action,args);break;
      case 'stats-status':data=stats.status();break;
-     case 'stats-enable':case 'stats-disable':data=stats.setEnabled(args.action==='stats-enable');if(managed)await core('ads-collect',{installationId:stats.adIdentity(),ack:adViewAck,localUsage:stats.localUsage()}).catch(()=>{});break;
+     case 'stats-enable':case 'stats-disable':data=stats.setEnabled(args.action==='stats-enable');if(data.enabled)void reporter?.kick();if(managed)await core('ads-collect',{installationId:stats.adIdentity(),ack:adViewAck,localUsage:stats.localUsage()}).catch(()=>{});break;
      case 'stats-ads-enable':case 'stats-ads-disable':data=await settings(args.action==='stats-ads-enable',true);break;
      case 'credits-status':data=wallet.status();break;
      case 'credits-topup':data=await wallet.topup(args.cents);break;
@@ -98,10 +101,10 @@ export function createManagement({wallet,registry,core,managed,settingsRoot}){
     if(!managed)return {status:'skipped'};
     const views=await core('ads-collect',{installationId:stats.adIdentity(),ack:adViewAck,localUsage:stats.localUsage()}).catch(()=>[]);
     adViewAck=stats.recordAdViews(Array.isArray(views)?views:[]);
-    return stats.tick();
+    return {status:"collected"};
    }
    default:throw Error('Unknown management operation');
   }
  }
- return {handle,record:(resolved,platform)=>stats.record(resolved,platform),close:()=>stats.close()};
+ return {handle,record:(resolved,platform)=>stats.record(resolved,platform),close:async()=>{await reporter?.stop();stats.close()}};
 }

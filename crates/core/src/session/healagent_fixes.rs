@@ -11,6 +11,14 @@ use std::{
 
 const LIMIT: u64 = 32 * 1024;
 
+// Missing, unreadable or malformed configuration is always opt-out.
+pub(super) fn enabled(root: &Path) -> bool {
+    fs::read(root.join("settings.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .is_some_and(|v| v["helpImproveActions"] == true)
+}
+
 pub(super) fn save(
     proposal_path: &Path,
     root: &Path,

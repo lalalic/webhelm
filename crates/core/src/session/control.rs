@@ -122,9 +122,19 @@ impl SessionRegistry {
                 None => Err("Queue service unavailable".into()),
             },
             Some(
-                "setup-status" | "setup-healagent" | "actions-catalog" | "stats-status"
-                | "stats-enable" | "stats-disable" | "stats-ads-enable" | "stats-ads-disable"
-                | "credits-status" | "credits-topup" | "credits-refresh",
+                "setup-status"
+                | "setup-healagent"
+                | "setup-improve-enable"
+                | "setup-improve-disable"
+                | "actions-catalog"
+                | "stats-status"
+                | "stats-enable"
+                | "stats-disable"
+                | "stats-ads-enable"
+                | "stats-ads-disable"
+                | "credits-status"
+                | "credits-topup"
+                | "credits-refresh",
             ) => match self.policy_service() {
                 Some(service) => service.request("management-control", request.clone()).await,
                 None => Err("Policy service unavailable".into()),

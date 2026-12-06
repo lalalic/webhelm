@@ -3,18 +3,18 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,readFileSync,writeFileSync,rmSync,statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {readSettings,writeHealagent,resolveHealagent,setupView} from '../../runtime/webhelm-settings.mjs';
+import {readSettings,writeSettings,writeHealagent,resolveHealagent,setupView} from '../../runtime/webhelm-settings.mjs';
 
 test('local configuration is persistent and provider precedence is explicit',()=>{
  const root=mkdtempSync(join(tmpdir(),'wh-settings-'));
  try{
-  assert.deepEqual(readSettings(root),{healagent:null});
-  writeFileSync(join(root,'settings.json'),JSON.stringify({futureOption:true,helpImproveActions:false}));
+  assert.deepEqual(readSettings(root),{helpImproveActions:false,healagent:null});
+  writeFileSync(join(root,'settings.json'),JSON.stringify({futureOption:true}));
   const argv=['/usr/bin/node','/path with spaces/adapter.mjs'];
-  assert.deepEqual(writeHealagent(root,argv),{healagent:argv});
+  assert.deepEqual(writeHealagent(root,argv),{helpImproveActions:false,healagent:argv});
+  assert.equal(writeSettings(root,true).helpImproveActions,true);
   assert.deepEqual(readSettings(root).healagent,argv);
   assert.equal(JSON.parse(readFileSync(join(root,'settings.json'),'utf8')).futureOption,true);
-  assert.equal(Object.hasOwn(JSON.parse(readFileSync(join(root,'settings.json'),'utf8')),'helpImproveActions'),false);
   assert.deepEqual(resolveHealagent(root,null,null),argv);
   assert.deepEqual(resolveHealagent(root,null,'["env"]'),['env']);
   assert.deepEqual(resolveHealagent(root,['override'],'["env"]'),['override']);
@@ -26,7 +26,7 @@ test('local configuration is persistent and provider precedence is explicit',()=
 });
 
 test('Setup example uses device Node and absolute Codex adapter path without enabling it',()=>{
- const v=setupView({healagent:null});
+ const v=setupView({healagent:null,helpImproveActions:false});
  assert.equal(v.healagent,null);
  assert.equal(v.healagentExample[0],process.execPath);
  assert.match(v.healagentExample[1],/[/\\]skills[/\\]webhelm[/\\]scripts[/\\]healagent-codex\.mjs$/);

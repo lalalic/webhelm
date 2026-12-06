@@ -193,7 +193,7 @@ async function handle(op,args){
   case 'shutdown':
    closing=true;
    if(reservations.size)throw Error('Queue claims not drained');
-   await registry.shutdown();await demo.close();await Promise.all([...localFiles.keys()].map(closeLocal));wallet.close();management.close();return {ok:true};
+   await registry.shutdown();await demo.close();await Promise.all([...localFiles.keys()].map(closeLocal));wallet.close();await management.close();return {ok:true};
   default:throw Error('Unknown service operation: '+op);
  }
 }

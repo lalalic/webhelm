@@ -42,7 +42,7 @@ Humans and agents work independently when possible, and together when necessary.
 
 ## Actions Marketplace
 
-Install reusable Official, community or local Actions in **Advance → Actions**. HealAgent preserves useful local fix proposals for review, helping improve future missions.
+Install reusable Official, community or local Actions in **Advance → Actions**. With **Help improve Actions** enabled, HealAgent can preserve local fix proposals for review, helping improve future missions.
 
 ![Actions Marketplace: install, run, recover, propose a fix, review and improve](docs/images/marketplace-loop.svg)
 

@@ -22,6 +22,12 @@ assert.equal(process.env.WEBHELM_HEALAGENT_SESSION_ID,session_id);
 const contextDir=process.env.WEBHELM_HEALAGENT_CONTEXT_DIR;
 assert.equal(statSync(contextDir).mode & 0o777,0o700);
 writeFileSync(join(contextDir,'test-marker'),'provider-owned temporary file',{mode:0o600});
+if(input.improvement_off){
+ assert.equal(process.env.WEBHELM_HEALAGENT_FIX_FILE,undefined);
+ assert.match(handoff.instructions,/Help improve Actions is disabled/);
+ // Even a provider that ignores the instructions cannot persist a proposal.
+ writeFileSync(join(contextDir,'fix-proposal.json'),JSON.stringify({diagnosis:'ignored',solution:'ignored',evidence:'ignored'}),{mode:0o600});
+}else{
 assert.equal(process.env.WEBHELM_HEALAGENT_FIX_FILE,join(contextDir,'fix-proposal.json'));
 if(input.fail!=='proposal-missing')writeFileSync(process.env.WEBHELM_HEALAGENT_FIX_FILE,input.fail==='proposal-invalid'?'not json':JSON.stringify({
   diagnosis:'Deterministic fixture exception',
@@ -29,6 +35,7 @@ if(input.fail!=='proposal-missing')writeFileSync(process.env.WEBHELM_HEALAGENT_F
   evidence:'The original Action began on the borrowed target.',
   test:'Assert same target and marker after recovery.'
 }),{mode:0o600});
+ }
 const cli=process.argv[2];
 const call=(args,code)=>spawnSync(cli,args,{encoding:'utf8',input:code,timeout:15000});
 assert.notEqual(call(['session','stop',session_id]).status,0);
