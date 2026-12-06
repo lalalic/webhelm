@@ -99,5 +99,6 @@ test('Idle usage displays both ratios, preserves zero and retries unavailable gl
  assert.match(sponsor,/idleMessage\("stats.local"\)/);
  assert.match(sponsor,/Number.isSafeInteger\(value\)&&value>=0/);
  assert.match(sponsor,/stats\?60000:15000/);
- assert.doesNotMatch(sponsor,/hidden=!stats/);
+ assert.doesNotMatch(sponsor,/hidden=!stats|hidden=!visible\(\)/);
+ assert.match(sponsor,/stopRefresh\(\);void refreshStats\(\);\s*if\(!visible\(\)\)/);
 });

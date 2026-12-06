@@ -42,12 +42,12 @@ if(params.get("role")==="idle"&&params.get("workspace")){
   clearImage();link.dataset.empty="false";link.dataset.preview="true";link.href="#preview";image.src=draft.url;image.alt=t("ad_preview","Advertisement preview");area.hidden=link.hidden=panel.hidden=false;
  }
  function renderStats(){
-  $("global-stats").hidden=!visible();
+  $("global-stats").hidden=false;
   for(const [id,value] of [["local-today",localStats?.todayCalls],["local-total",localStats?.totalCalls],["total-calls",stats?.totalCalls],["total-users",stats?.totalUsers]])
    $(id).textContent=Number.isSafeInteger(value)&&value>=0?value.toLocaleString():"—";
  }
  async function refreshLocalStats(){
-  if(!visible()||localStatsPending)return;
+  if(localStatsPending)return;
   localStatsPending=(async()=>{
    try{
     const r=await idleMessage("stats.local");
@@ -67,8 +67,9 @@ if(params.get("role")==="idle"&&params.get("workspace")){
   renderStats();
  }
  async function load(){
-  stopRefresh();if(!visible()){area.hidden=panel.hidden=$("global-stats").hidden=true;return}
-  const request=generation;void refreshStats();
+  stopRefresh();void refreshStats();
+  if(!visible()){area.hidden=panel.hidden=true;return}
+  const request=generation;
   if(draft){showDraft();void refreshPricing();return}
   if(previewing){area.hidden=link.hidden=false;return}
   panel.hidden=true;showPlaceholder();
