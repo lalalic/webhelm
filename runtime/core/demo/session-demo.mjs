@@ -1,3 +1,4 @@
+import {CLI_WORKSPACE} from '../../config-paths.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {DemoCapture,requireMediaCommands} from '../../demo-capture.mjs';
@@ -75,7 +76,7 @@ function requiredPathOption(value, name) {
 async function demoRequest(req) {
   const s = sessions.get(req.session_id);
   if (!s || s.closing || s.poisoned) throw Error(`unknown session_id: ${req.session_id} (missing or closing)`);
-  if (s.workspace !== 'WebHelm') throw Error('Demo Engine supports WebHelm CLI-owned Sessions only');
+  if (s.workspace !== CLI_WORKSPACE) throw Error('Demo Engine supports WebHelm CLI-owned Sessions only');
   s.inFlight++;
   try {
     return await s.mutex.run(async() => {

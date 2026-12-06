@@ -1,3 +1,4 @@
+import {CLI_WORKSPACE} from '../../config-paths.mjs';
 import crypto from 'node:crypto';
 import {startLocalFileServer} from '../../local-file-server.mjs';
 import {sameIdleUrl,staleSession,withinDeadline,SessionDeadlineError} from '../../session-lifecycle.mjs';
@@ -65,7 +66,7 @@ async function enableDesignMode(s) {
 
 function requireCliDesignSession(id) {
   const s=sessions.get(id);
-  if(!s || s.workspace!=='WebHelm' || s.closing || s.poisoned)
+  if(!s || s.workspace!==CLI_WORKSPACE || s.closing || s.poisoned)
     throw Error('No active WebHelm Session: '+id);
   return s;
 }
@@ -80,7 +81,7 @@ async function startDesignMode(req) {
         ['localhost','127.0.0.1','[::1]'].includes(url.hostname)))
       throw Error('Design Mode requires HTTPS (or local HTTP)');
   }
-  const started=await createSession({workspace:'WebHelm',...(req.file!==undefined?{file:req.file}:{url:url.href})});
+  const started=await createSession({workspace:CLI_WORKSPACE,...(req.file!==undefined?{file:req.file}:{url:url.href})});
   const s=requireCliDesignSession(started.session_id);
   s.designOwned=true;
   s.designUrl=started.url;
@@ -111,7 +112,7 @@ async function stopDesignMode(id) {
 async function designStatus() {
   const ids=await extensionCall(null,'workspace.control.design.sessions');
   const active=new Set(Array.isArray(ids)?ids:[]);
-  return {sessions:[...sessions.values()].filter(s=>s.workspace==='WebHelm'&&active.has(s.session_id))
+  return {sessions:[...sessions.values()].filter(s=>s.workspace===CLI_WORKSPACE&&active.has(s.session_id))
     .map(s=>({session_id:s.session_id,url:s.designUrl||null,created_by_design:!!s.designOwned,
       last_used_at:s.last_used_at}))};
 }

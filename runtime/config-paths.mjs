@@ -2,7 +2,9 @@ import path from 'node:path';
 import fs from 'node:fs';
 
 import {DEFAULT_PROFILE,profileName,requireProfile,sharedConfigRoot,sharedLocalRoot} from './profile-selection.mjs';
+import {cliWorkspaceName} from './extension/workspace-names.mjs';
 export const PROFILE_NAME=profileName(process.env.WEBHELM_PROFILE||DEFAULT_PROFILE);
+export const CLI_WORKSPACE=cliWorkspaceName(PROFILE_NAME);
 export const SHARED_CONFIG_ROOT=sharedConfigRoot();
 export const SHARED_LOCAL_ROOT=sharedLocalRoot();
 const layout=requireProfile(PROFILE_NAME);

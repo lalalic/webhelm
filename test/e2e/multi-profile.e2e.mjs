@@ -14,8 +14,8 @@ const root=fs.mkdtempSync('/tmp/whp-e2e-');
 const cfg=path.join(root,'cfg'),local=path.join(root,'local'),packs=path.join(root,'packs');
 const env={...process.env,WEBHELM_CONFIG_ROOT:cfg,WEBHELM_LOCAL_ROOT:local,WEBHELM_PROFILE:'default',
  WEBHELM_ACTIONS_HOME:path.join(root,'actions'),WEBHELM_PACKS_HOME:packs,WEBHELM_SOURCE_MODE:'0',
- WEBHELM_MANAGED_BOOTSTRAP:'1',WEBHELM_MANAGED_HEADLESS:'1',WEBHELM_QUEUE_PAUSED:'1',
- WEBHELM_STATS_DISABLED:'1',WEBHELM_SITE_HEARTBEAT_POLL_MS:'600000',BROWSER_WORKSPACE_CDP_PORT:'24100'};
+ WEBHELM_MANAGED_BOOTSTRAP:'1',WEBHELM_MANAGED_HEADLESS:process.env.WEBHELM_TEST_VISIBLE==='1'?'0':'1',WEBHELM_QUEUE_PAUSED:'1',
+ WEBHELM_STATS_DISABLED:'1',WEBHELM_SITE_HEARTBEAT_POLL_MS:'600000',WEBHELM_CHROME_GUARD_INTERVAL_MS:'1000',BROWSER_WORKSPACE_CDP_PORT:'24100'};
 for(const key of ['WEBHELM_CDP_URL','BU_CDP_URL','WEBHELM_SOCKET','WEBHELM_LOCK','WEBHELM_RUNTIME_DIR','WEBHELM_EXTENSION_HOME','WEBHELM_PLATFORM_DIR','WEBHELM_NO_PROFILE_EXTENSION_PROBE'])delete env[key];
 const site=path.join(env.WEBHELM_ACTIONS_HOME,'platforms','proof');
 fs.mkdirSync(path.join(site,'actions'),{recursive:true});fs.mkdirSync(path.join(site,'queues'));
@@ -59,6 +59,8 @@ try{
  assert.equal((await call('profile','status','work')).running,false);
  const a=await call('session','start','--url',url);
  const b=await call('session','start','--profile','work','--url',url);
+ assert.equal(a.workspace,'WebHelm');assert.equal(b.workspace,'WebHelm - work');
+ assert.equal((await call('--profile','work','capacity')).name,'WebHelm - work');
  const [da,db]=await Promise.all([call('profile','status'),call('profile','status','work')]);
  assert.notEqual(da.daemon_pid,db.daemon_pid);
  assert.notEqual(da.managed_chrome.pid,db.managed_chrome.pid);
@@ -78,6 +80,7 @@ try{
  assert.equal(x.result.value,'identity=work');
  const [wa,wb]=await Promise.all([call('credits','status'),call('credits','status','--profile','work')]);
  assert.equal(wa.id,wb.id);assert.equal(wa.balance,wb.balance);
+ assert.equal(wa.history.length,0);assert.equal(wb.history.length,1);
  const payload={op:'queue-enqueue',platform:'proof',queue:'new-turn',config:{idempotency_key:'same-key'}};
  const qa=await ipc('default',payload),qb=await ipc('work',payload);
  assert.notEqual(qa.queue_id,qb.queue_id);
@@ -98,6 +101,24 @@ try{
  assert.equal((await call('profile','status','work')).managed_chrome.pid,db.managed_chrome.pid);
  assert.equal((await call('profile','status')).managed_chrome.pid,da.managed_chrome.pid);
  await call('session','stop',resumed.session_id,'--profile','work');
+ // Chrome's CDP-loaded unpacked extension may disappear on process exit.
+ // Verify unattended recovery, not a new CLI start which masks the bug.
+ const meta=await (await fetch('http://127.0.0.1:'+before.cdp_port+'/json/version')).json();
+ const ws=new WebSocket(meta.webSocketDebuggerUrl);
+ await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject});
+ ws.send(JSON.stringify({id:1,method:'Browser.close'}));await sleep(500);ws.close();
+ await wait(async()=>{
+  const state=JSON.parse(fs.readFileSync(path.join(config('work'),'managed-chrome.json'),'utf8'));
+  if(state.pid===db.managed_chrome.pid||state.port!==before.cdp_port)return false;
+  const tabs=await (await fetch('http://127.0.0.1:'+state.port+'/json/list',{signal:AbortSignal.timeout(1000)})).json();
+  return tabs.some(t=>t.url?.startsWith('http://127.0.0.1:'+before.idle_port+'/helm.html?')&&new URL(t.url).searchParams.get('workspace')==='WebHelm - work');
+ },160);
+ const restored=await call('profile','start','work');
+ assert.equal(restored.chrome_guard.status,'healthy');
+ assert.notEqual(restored.managed_chrome.pid,db.managed_chrome.pid);
+ assert.equal((await call('profile','status')).managed_chrome.pid,da.managed_chrome.pid);
+ assert.equal((await call('profile','list')).profiles.find(p=>p.name==='work').idle_port,before.idle_port);
+ console.log('PASS: browser process exit automatically restores Extension and named Group with persistent ports');
  await call('session','stop',a.session_id);
  console.log('PASS: automatic Profile startup, independent browser cookies, Sessions and durable Queues, shared Actions and wallet, persistent ports and Chrome reuse; default unchanged');
 }catch(error){

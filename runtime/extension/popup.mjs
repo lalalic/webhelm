@@ -1,3 +1,4 @@
+import {isCliWorkspaceName} from './workspace-names.mjs';
 import {t, localizePage, localizeError} from "./i18n.mjs";
 import {readKeptSites, keptSitesWithTitles, keepAliveAddCandidate, setStoredSite, readMenuWorkspaces, formatQueueElapsed} from './popup-data.mjs';
 import {siteIsOffline} from './site-registry.mjs';
@@ -223,7 +224,7 @@ function renderWorkspaces(workspaces, busy, connected) {
           } catch(error) { el('message').textContent=localizeError(error.message); }
         }, t("resume_agent","Resume agent")));
       }
-      if (workspace.name === 'WebHelm' && siteId) {
+      if (isCliWorkspaceName(workspace.name) && siteId) {
         const registered=currentSites.find(site=>site.id===siteId);
         const enabled=Boolean(registered);
         const toggle=iconButton('keepalive',busy||!connected||!canControlSites,async()=>{

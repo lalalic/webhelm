@@ -1,3 +1,4 @@
+import {CLI_WORKSPACE} from './config-paths.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
@@ -217,7 +218,7 @@ export class PlatformDeliveryQueue extends DurableQueueCore {
     },Math.min(30000,Math.max(1000,this.leaseSeconds*250)));
     heartbeat.unref?.();
     try {
-      const started=await this.startSession({url:item.url||'about:blank',workspace:'WebHelm'});
+      const started=await this.startSession({url:item.url||'about:blank',workspace:CLI_WORKSPACE});
       sid=started.session_id??started.sessionId;
       if (!sid) throw Error('queue Session creation did not return session_id');
       const checked=await this.runAction({platform:this.platform,action:definition.validate,config,session_id:sid});

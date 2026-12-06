@@ -1,3 +1,4 @@
+import {isCliWorkspaceName} from './workspace-names.mjs';
 import {showSessionTab} from './workspace-summary.mjs';
 import {activeChatThread} from './design-mode.mjs';
 import {sitePage, activeKeepAliveTab, setKeptSite, listKeptSites, sitesWithStatus, reportKeptSite, rememberKeptSiteTitles} from "./site-registry.mjs";
@@ -95,7 +96,7 @@ export function createControlRpc({control, manager, design=null, summarizeWorksp
         if (!state.connected) throw Error('WebHelm daemon is not responding');
         const session = state.sessions.find(s => s.session_id === args.sessionId);
         if (!session || !validTabId(session.tabId)) throw Error('Session tab is no longer leased');
-        if (session.workspace !== 'WebHelm')
+        if (!isCliWorkspaceName(session.workspace))
           throw Error('Keep Alive can be enabled only from a WebHelm Session');
         const tab = await chromeApi.tabs.get(session.tabId);
         const result = await setKeptSite(chromeApi,tab.url || '',Boolean(args.enabled),tab.title);

@@ -1,3 +1,4 @@
+import {cliWorkspaceName} from './workspace-names.mjs';
 import {WorkspaceAdoption} from './workspace-adoption.mjs';
 import {normalizeWorkspaceName,normalizePoolSize} from './workspace-state.mjs';
 export {normalizeWorkspaceName,normalizePoolSize} from './workspace-state.mjs';
@@ -181,8 +182,8 @@ export class WorkspaceManager extends WorkspaceAdoption {
 
   // The legacy default group is only renamed after all its tabs return idle.
   // Preserve configured custom workspaces, old leased tabs and Chrome tab IDs.
-  async migrateDefaultWorkspace(activeLegacySessions = 0) {
-    const oldName = "Harness", newName = "WebHelm";
+  async migrateDefaultWorkspace(activeLegacySessions = 0, profile = "default") {
+    const oldName = profile === "default" ? "Harness" : "WebHelm", newName = cliWorkspaceName(profile);
     const config = await this.loadConfig();
     if (!config.workspaces[oldName]) return {name: newName, migrated: false};
     if (config.workspaces[newName]) return {name: newName, migrated: false, legacyPreserved: true};
@@ -441,7 +442,7 @@ export class WorkspaceManager extends WorkspaceAdoption {
     if (method === "workspace.idle.status") return {origin:this.persistentIdleOrigin,dynamic:true};
     if (method === "workspace.idle.configure") return this.configureIdleOrigin(args.origin);
     if (method === "workspace.list") return await this.list();
-    if (method === "workspace.migrateDefault") return await this.migrateDefaultWorkspace(Number(args.activeLegacySessions || 0));
+    if (method === "workspace.migrateDefault") return await this.migrateDefaultWorkspace(Number(args.activeLegacySessions || 0), args.profile || "default");
     if (method === "workspace.acquire") return await this.acquire(args.name, args.url, args.excludedTabIds || []);
     if (method === "workspace.acquireIdentity") return await this.acquireIdentity(args.name, args.excludedTabIds || []);
     if (method === "workspace.release") return await this.release(args.name, args.tabId);

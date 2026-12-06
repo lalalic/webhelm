@@ -30,9 +30,10 @@ async function idleStatus(c){
   let last;
   for(let attempt=0;attempt<3;attempt++){
     try{return await c.evaluate(IDLE_STATUS_EXPRESSION)}
-    catch(error){last=error;if(!/CDP timeout: Runtime.evaluate|Extension worker unavailable/.test(error.message))throw error}
+    catch(error){last=error;if(!/CDP timeout: Runtime.evaluate|Extension worker unavailable|browserWorkspaceManagerRpc is not a function/.test(error.message))throw error}
     await new Promise(r=>setTimeout(r,250));
   }
+  last.idleReadinessFailure=true;
   throw last;
 }
 export async function configureIdleHost(endpoint,{config=CONFIG_ROOT,existing=null,open=connect,listen=startIdleHost}={}){

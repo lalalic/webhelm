@@ -8,7 +8,7 @@ import {restartPlan,writeHandoff,readHandoff,restoreStartupHandoff} from './core
 import {verifyPreparedChrome} from './core/control/prepared-chrome.mjs';
 import {connectInstalledExtension,updateInstalledExtension} from './core/control/extension-release.mjs';
 import {acquireMaintenanceLock} from './maintenance-lock.mjs';
-import {configureIdleHost} from './idle-host.mjs';
+import {initializeProfileIdle} from './core/control/profile-startup.mjs';
 import {workspaceOperation} from './core/control/workspace-operation.mjs';
 import {createSessionManager} from './core/session/manager.mjs';
 import {createUserActions,userActionView} from './core/session/user-action.mjs';
@@ -33,7 +33,7 @@ import { idleUrlFromIdentity } from './session-lifecycle.mjs';
 import { stopMatchingSessions,stopNamedProfile } from './session-control.mjs';
 import { ensureManagedChrome } from './chrome.mjs';
 import { createManagedChromeGuard } from './managed-chrome-guard.mjs';
-import { PROFILE_DIR, PROFILE_NAME } from './config-paths.mjs';
+import { PROFILE_DIR, PROFILE_NAME, CLI_WORKSPACE } from './config-paths.mjs';
 import {DEFAULT_PROFILE,namedProfilesRunning,lockSharedMaintenance,assertSharedMaintenanceAllowed} from './profile-selection.mjs';
 const PACKAGE_VERSION=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
 export { PROFILE_DIR };
@@ -121,12 +121,12 @@ async function acquireIdentityLease(session) {
     return {lease,targetId};
   });
 }
-async function connectBrowser() {
+async function connectBrowser(launchReceipt=null) {
   // Never expose a CDP connection before Extension initialization finishes.
   if(connectingBrowser)return connectingBrowser;
   if(browserWs && !browserWs.closed)return browserWs;
   connectingBrowser=(async()=>{
-    const chrome=await ensureManagedChrome({requireExisting:!!startupHandoff||startupPrepared});
+    const chrome=launchReceipt||await ensureManagedChrome({requireExisting:!!startupHandoff||startupPrepared});
     managedChrome=chrome;
     if(startupHandoff&&(chrome.endpoint!==startupHandoff.chrome.endpoint||(startupHandoff.chrome.pid&&chrome.pid!==startupHandoff.chrome.pid)))throw Error('Chrome identity changed during handoff');
     const endpoint=chrome.endpoint;
@@ -156,8 +156,8 @@ async function connectBrowser() {
       }
     });
     await browser.send('Target.setDiscoverTargets',{discover:true});
-    try{await connectInstalledExtension(browser,chrome,{skip:process.env.WEBHELM_NO_PROFILE_EXTENSION_PROBE==='1'});
-      if(process.env.WEBHELM_NO_PROFILE_EXTENSION_PROBE!=='1')idleHost=await configureIdleHost(endpoint,{existing:idleHost});
+    try{const installed=await connectInstalledExtension(browser,chrome,{skip:process.env.WEBHELM_NO_PROFILE_EXTENSION_PROBE==='1',allowMissing:PROFILE_NAME!==DEFAULT_PROFILE&&chrome.mode==='managed'&&!startupHandoff&&!startupPrepared&&!sessions.size});
+      if(process.env.WEBHELM_NO_PROFILE_EXTENSION_PROBE!=='1')idleHost=await initializeProfileIdle(browser,{...chrome,extensionRestored:['initial-install','restore-missing'].includes(installed.method)},{existing:idleHost,allowRecovery:!startupHandoff&&!startupPrepared&&!sessions.size});
     }
     catch(error){browserWs=null;browser.ws?.close();throw error;}
     if(!reconnecting){
@@ -183,10 +183,10 @@ async function connectBrowser() {
 // survives; an RPC-only health check cannot recover that loss.
 const defaultWorkspaceMutex=new Mutex();
 async function defaultWorkspaceName() {
-  if (process.env.WEBHELM_NO_PROFILE_EXTENSION_PROBE === '1') return 'WebHelm';
+  if (process.env.WEBHELM_NO_PROFILE_EXTENSION_PROBE === '1') return CLI_WORKSPACE;
   return defaultWorkspaceMutex.run(async()=>{
-    const activeLegacySessions=[...sessions.values()].filter(s=>s.workspace==='Harness').length;
-    const result=await extensionCall(null,'workspace.migrateDefault',{activeLegacySessions});
+    const activeLegacySessions=[...sessions.values()].filter(s=>s.workspace===(PROFILE_NAME===DEFAULT_PROFILE?'Harness':'WebHelm')).length;
+    const result=await extensionCall(null,'workspace.migrateDefault',{activeLegacySessions,profile:PROFILE_NAME});
     return result.name;
   });
 }
@@ -200,7 +200,7 @@ async function guardManagedChrome(){
     const old=browserWs;
     browserWs=null;debuggerSession=null;
     if(old && !old.closed)old.ws?.close();
-    await connectBrowser();
+    await connectBrowser(actual);
   }
   managedChrome=actual;
   // Session leasing also creates missing workspaces. Serialize this short
@@ -325,7 +325,7 @@ async function extensionSupported() {
   if(!installed)return false;
   let error;
   for(let attempt=0;attempt<3;attempt++){
-    try{await extensionCall({workspace:'WebHelm'},'workspace.list');return true;}
+    try{await extensionCall({workspace:CLI_WORKSPACE},'workspace.list');return true;}
     catch(e){error=e;if(attempt<2)await delay(150);}
   }
   throw Error(`WebHelm extension installed but RPC unavailable: ${error?.message||'unknown'}`);

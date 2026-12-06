@@ -2,7 +2,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {randomUUID} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import {SHARED_CONFIG_ROOT} from './config-paths.mjs';
+import {SHARED_CONFIG_ROOT,PROFILE_NAME} from './config-paths.mjs';
 
 export const STATS_INTERVAL_MS=15*60*1000;
 const BASE='https://webhelm-commerce-v2-staging.lalalic-48f.workers.dev/api/v3/apps/webhelm/stats';
@@ -14,8 +14,8 @@ const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}
 function localDay(ms){const d=new Date(ms);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
 const COUNTABLE="lower(substr(action,instr(action,'.')+1)) <> 'heartbeat'";
 export class InstallationStats {
- constructor(file=path.join(SHARED_CONFIG_ROOT,'installation-stats.sqlite3'),{fetcher=fetch,now=Date.now,disabled=false}={}){
-  this.fetcher=fetcher;this.now=now;this.disabled=disabled;this.running=false;this.controller=null;
+ constructor(file=path.join(SHARED_CONFIG_ROOT,'installation-stats.sqlite3'),{fetcher=fetch,now=Date.now,disabled=false,profile=PROFILE_NAME}={}){
+  this.profile=profile;this.fetcher=fetcher;this.now=now;this.disabled=disabled;this.running=false;this.controller=null;
   fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
   if(fs.existsSync(file)&&!fs.lstatSync(file).isFile())throw Error('Invalid installation stats database');
   this.db=new DatabaseSync(file);fs.chmodSync(file,0o600);
@@ -23,6 +23,7 @@ export class InstallationStats {
    CREATE TABLE IF NOT EXISTS installation(id TEXT PRIMARY KEY,enabled INTEGER NOT NULL DEFAULT 1,last_sync INTEGER NOT NULL DEFAULT 0);
    CREATE TABLE IF NOT EXISTS counters(action TEXT PRIMARY KEY,calls INTEGER NOT NULL CHECK(calls>=0));
    CREATE TABLE IF NOT EXISTS daily_calls(day TEXT PRIMARY KEY,calls INTEGER NOT NULL CHECK(calls>=0));
+   CREATE TABLE IF NOT EXISTS profile_daily_calls(profile TEXT NOT NULL,day TEXT NOT NULL,calls INTEGER NOT NULL CHECK(calls>=0),PRIMARY KEY(profile,day));
    CREATE TABLE IF NOT EXISTS ad_consent(enabled INTEGER NOT NULL DEFAULT 1);
    CREATE TABLE IF NOT EXISTS ad_views(event_id TEXT PRIMARY KEY,token TEXT NOT NULL,created_at INTEGER NOT NULL);
    INSERT INTO ad_consent(enabled) SELECT CASE WHEN EXISTS(SELECT 1 FROM installation) THEN 0 ELSE 1 END WHERE NOT EXISTS(SELECT 1 FROM ad_consent);`);
@@ -69,15 +70,22 @@ export class InstallationStats {
    }
    this.db.prepare('INSERT INTO counters(action,calls) VALUES(?,1) ON CONFLICT(action) DO UPDATE SET calls=calls+1').run(key);
    this.db.prepare('INSERT INTO daily_calls(day,calls) VALUES(?,1) ON CONFLICT(day) DO UPDATE SET calls=calls+1').run(localDay(this.now()));
+   if(this.profile!=='default')this.db.prepare('INSERT INTO profile_daily_calls(profile,day,calls) VALUES(?,?,1) ON CONFLICT(profile,day) DO UPDATE SET calls=calls+1').run(this.profile,localDay(this.now()));
    if(keys===0)this.db.exec('UPDATE installation SET last_sync=0');
    this.db.exec('COMMIT');
   }catch(e){this.db.exec('ROLLBACK');throw e}
   return true;
  }
  localUsage(){
-  const todayCalls=this.db.prepare('SELECT calls FROM daily_calls WHERE day=?').get(localDay(this.now()))?.calls||0;
-  const totalCalls=this.db.prepare('SELECT COALESCE(SUM(calls),0) AS n FROM counters WHERE '+COUNTABLE).get().n;
-  return {todayCalls,totalCalls};
+  const day=localDay(this.now());
+  const local=this.db.prepare('SELECT COALESCE(SUM(CASE WHEN day=? THEN calls ELSE 0 END),0) AS todayCalls,COALESCE(SUM(calls),0) AS totalCalls FROM profile_daily_calls WHERE (?=\'default\' OR profile=?)').get(day,this.profile,this.profile);
+  if(this.profile!=='default')return {...local};
+  // Existing installation totals predate profiles and belong to default.
+  // Subtract all explicitly attributed named-profile activity; uploads still
+  // use the original aggregate counters and never contain profile names.
+  const todayCalls=this.db.prepare('SELECT calls FROM daily_calls WHERE day=?').get(day)?.calls||0;
+  const totalCalls=this.db.prepare('SELECT COALESCE(SUM(counters.calls),0) AS n FROM counters WHERE '+COUNTABLE).get().n;
+  return {todayCalls:Math.max(0,todayCalls-local.todayCalls),totalCalls:Math.max(0,totalCalls-local.totalCalls)};
  }
  snapshot(){return {installationId:this.db.prepare('SELECT id FROM installation').get().id,calls:Object.fromEntries(this.db.prepare('SELECT action,calls FROM counters WHERE '+COUNTABLE+' ORDER BY action').all().map(r=>[r.action,r.calls]))}}
  async tick(){

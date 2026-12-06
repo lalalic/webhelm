@@ -44,3 +44,31 @@ test('persistent Idle server exposes only the public asset allowlist',async t=>{
  assert.equal((await fetch(origin+'/health',{method:'POST'})).status,403);
  assert.equal((await fetch(origin+'/helm.html',{method:'HEAD'})).status,200);
 });
+
+test('first named Profile recovers a nonstarting worker exactly once; default and initialized profiles are never reloaded',async()=>{
+ const {initializeProfileIdle}=await import('../../runtime/core/control/profile-startup.mjs');
+ const failure=Object.assign(Error('Extension worker unavailable'),{idleReadinessFailure:true});
+ const dir='/fixture/extension',calls=[];
+ const browser={send:async(method,args)=>{calls.push(method);return method==='Extensions.getExtensions'?{extensions:[{id:EXTENSION_ID,enabled:true,path:dir}]}:{id:EXTENSION_ID}}};
+ let tries=0;
+ const opts={profile:'work',allowRecovery:true,dir,readPort:()=>null,configure:async()=>{if(++tries===1)throw failure;return 'idle-host'}};
+ assert.equal(await initializeProfileIdle(browser,{endpoint:'fixture'},opts),'idle-host');
+ assert.deepEqual(calls,['Extensions.getExtensions','Extensions.loadUnpacked']);
+ for(const extra of [{profile:'default'},{readPort:()=>12345},{allowRecovery:false},{existing:{}},{configure:async()=>{throw Error('port occupied')}}]){
+  calls.length=0;tries=0;
+  await assert.rejects(initializeProfileIdle(browser,{endpoint:'fixture'},{...opts,...extra}));
+  assert.deepEqual(calls,[]);
+ }
+});
+
+
+test('missing unpacked extension is restored on a proven fresh managed Chrome or authorized idle named reconnect',async t=>{
+ const {dir}=fixture(t),calls=[];
+ const browser={send:async(method,args)=>{calls.push(method);return method==='Extensions.getExtensions'?{extensions:[]}:{id:EXTENSION_ID}}};
+ assert.equal((await connectInstalledExtension(browser,{reused:false},{dir})).method,'initial-install');
+ assert.equal((await connectInstalledExtension(browser,{reused:true},{dir,allowMissing:true})).method,'restore-missing');
+ await assert.rejects(connectInstalledExtension(browser,{reused:true},{dir}),/mismatch/);
+ const disabled={send:async(method)=>{assert.equal(method,'Extensions.getExtensions');return {extensions:[{id:EXTENSION_ID,enabled:false,version:'3.0.13',path:dir}]}}};
+ await assert.rejects(connectInstalledExtension(disabled,{reused:false},{dir,allowMissing:true}),/mismatch/);
+ assert.deepEqual(calls,['Extensions.getExtensions','Extensions.loadUnpacked','Extensions.getExtensions','Extensions.loadUnpacked','Extensions.getExtensions']);
+});

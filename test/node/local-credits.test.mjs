@@ -99,3 +99,18 @@ test('shared wallet prevents oversubscription by independent Profile workers',t=
   assert.equal(b.status().balance,0);
  }finally{a.close();b.close()}
 });
+
+test('shared wallet has Profile-specific history and usage',t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'wh-profile-credits-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const file=path.join(root,'credits.sqlite3'),a=new LocalCredits(file,{profile:'default'}),b=new LocalCredits(file,{profile:'work'});
+ try{
+  a.db.prepare('UPDATE wallet SET balance=10').run();
+  a.settle(a.reserve('test','a',2),true);
+  b.settle(b.reserve('test','b',3),true);
+  assert.equal(a.status().balance,5);assert.equal(b.status().balance,5);
+  assert.deepEqual(a.status().history.map(r=>r.action),['a']);
+  assert.deepEqual(b.status().history.map(r=>r.action),['b']);
+  assert.equal(a.status().usage.reduce((n,r)=>n+r.credits,0),2);
+  assert.equal(b.status().usage.reduce((n,r)=>n+r.credits,0),3);
+ }finally{a.close();b.close()}
+});

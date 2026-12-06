@@ -11,7 +11,7 @@ function readInstalled(dir){
   if(id!==EXTENSION_ID||m.manifest_version!==3||!/^\d+\.\d+\.\d+$/.test(m.version))throw Error('Invalid installed Extension identity');
   return m.version;
 }
-export async function connectInstalledExtension(browser,chrome,{skip=false,dir=EXTENSION_HOME}={}){
+export async function connectInstalledExtension(browser,chrome,{skip=false,dir=EXTENSION_HOME,allowMissing=false}={}){
   if(skip)return {skipped:true};
   // The initial installation is separate from subsequent Runtime starts.
   if(!fs.existsSync(path.join(dir,'manifest.json'))){
@@ -25,10 +25,10 @@ export async function connectInstalledExtension(browser,chrome,{skip=false,dir=E
   if(state){
     const entry=state.extensions?.find(e=>e.id===EXTENSION_ID);
     if(entry?.enabled&&entry.version===version&&fs.realpathSync(entry.path)===fs.realpathSync(dir))return {version,path:dir,method:'existing'};
-    if(!entry&&!chrome.reused){
+    if(!entry&&(!chrome.reused||allowMissing)){
       const loaded=await browser.send('Extensions.loadUnpacked',{path:dir});
       if(loaded.id!==EXTENSION_ID)throw Error('Unexpected Extension ID');
-      return {version,path:dir,method:'initial-install'};
+      return {version,path:dir,method:chrome.reused?'restore-missing':'initial-install'};
     }
     throw Error('Existing Chrome Extension mismatch; explicit maintenance required');
   }

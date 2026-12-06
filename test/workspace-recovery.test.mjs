@@ -284,3 +284,17 @@ test('orphan recovery protects blank popup ancestry only while its same-workspac
  now+=60_001;
  assert.deepEqual((await manager.recoverConfiguredOrphans()).map(r=>r.tabId).sort(),[child.id,grandchild.id].sort());
 });
+
+test('named Profile migrates only its idle WebHelm group; default title is unchanged',async()=>{
+ const chrome=fakeChrome(),manager=new WorkspaceManager(chrome);
+ const before=await manager.create('WebHelm',3);
+ const lease=await manager.acquireIdentity('WebHelm');
+ assert.equal((await manager.migrateDefaultWorkspace(1,'work')).deferred,'active-sessions');
+ await manager.release('WebHelm',lease.tabId);
+ const r=await manager.migrateDefaultWorkspace(0,'work');
+ assert.equal(r.name,'WebHelm - work');
+ const after=await manager.status('WebHelm - work');
+ assert.equal(after.groupId,before.groupId);
+ assert.deepEqual(after.tabIds,before.tabIds);
+ assert.equal((await manager.status('WebHelm')).initialized,false);
+});

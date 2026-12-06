@@ -2,7 +2,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {createPublicKey,verify,randomUUID} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import {SHARED_CONFIG_ROOT} from './config-paths.mjs';
+import {SHARED_CONFIG_ROOT,PROFILE_NAME} from './config-paths.mjs';
 export const CREDIT_DB=path.join(SHARED_CONFIG_ROOT,'credits.sqlite3');
 const ID=/^[a-f0-9-]{36}$/;
 export const COMMERCE_BASE='https://webhelm-commerce-v2-staging.lalalic-48f.workers.dev';
@@ -16,8 +16,8 @@ export function actionSucceeded(value,predicate,credits){
  return true;
 }
 export class LocalCredits {
- constructor(file=CREDIT_DB,{publicKey=RECEIPT_PUBLIC_KEY}={}){
-  this.publicKey=publicKey;
+ constructor(file=CREDIT_DB,{publicKey=RECEIPT_PUBLIC_KEY,profile=PROFILE_NAME}={}){
+  this.publicKey=publicKey;this.profile=profile;
   // All profile workers use the same wallet. Reservation rows are not usage
   // or a debit; they coordinate independent processes transactionally.
   this.owner=randomUUID();
@@ -33,12 +33,16 @@ export class LocalCredits {
    CREATE TABLE IF NOT EXISTS credit_holds(id TEXT PRIMARY KEY,owner TEXT NOT NULL,pid INTEGER NOT NULL,platform TEXT NOT NULL,action TEXT NOT NULL,credits INTEGER NOT NULL,created_at TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS pending_topups(id TEXT PRIMARY KEY,cents INTEGER NOT NULL,state TEXT NOT NULL DEFAULT 'pending');
   `);
-  this.transaction(()=>{if(!this.db.prepare('SELECT id FROM wallet').get())this.db.prepare('INSERT INTO wallet VALUES(?,0)').run(randomUUID())});
+  this.transaction(()=>{
+   if(!this.db.prepare('PRAGMA table_info(usage)').all().some(c=>c.name==='profile'))
+    this.db.exec("ALTER TABLE usage ADD COLUMN profile TEXT NOT NULL DEFAULT 'default'");
+   if(!this.db.prepare('SELECT id FROM wallet').get())this.db.prepare('INSERT INTO wallet VALUES(?,0)').run(randomUUID());
+  });
  }
  transaction(fn){this.db.exec('BEGIN IMMEDIATE');try{const v=fn();this.db.exec('COMMIT');return v}catch(e){this.db.exec('ROLLBACK');throw e}}
  status(){const w=this.db.prepare('SELECT id,balance FROM wallet').get();
-  const usage=this.db.prepare("SELECT date(COALESCE(finished_at,created_at),'localtime') AS day,COUNT(*) AS runs,COALESCE(SUM(credits),0) AS credits FROM usage WHERE state='completed' AND date(COALESCE(finished_at,created_at),'localtime')>=date('now','localtime','-29 days') GROUP BY day ORDER BY day").all();
-  return {...w,usage,history:this.db.prepare('SELECT id,platform,action,credits,state,created_at,finished_at FROM usage ORDER BY created_at DESC,rowid DESC LIMIT 100').all(),pending:this.db.prepare("SELECT id,cents FROM pending_topups WHERE state='pending' ORDER BY rowid DESC").all()}}
+  const usage=this.db.prepare("SELECT date(COALESCE(finished_at,created_at),'localtime') AS day,COUNT(*) AS runs,COALESCE(SUM(credits),0) AS credits FROM usage WHERE profile=? AND state='completed' AND date(COALESCE(finished_at,created_at),'localtime')>=date('now','localtime','-29 days') GROUP BY day ORDER BY day").all(this.profile);
+  return {...w,usage,history:this.db.prepare('SELECT id,platform,action,credits,state,created_at,finished_at FROM usage WHERE profile=? ORDER BY created_at DESC,rowid DESC LIMIT 100').all(this.profile),pending:this.db.prepare("SELECT id,cents FROM pending_topups WHERE state='pending' ORDER BY rowid DESC").all()}}
  reserve(platform,action,credits,id=randomUUID()){
   if(!Number.isSafeInteger(credits)||credits<0||credits>100000||!ID.test(id))throw Error('Invalid credits reservation');
   return this.transaction(()=>{
@@ -69,7 +73,7 @@ export class LocalCredits {
    const hold=this.db.prepare('SELECT * FROM credit_holds WHERE id=? AND owner=?').get(id,this.owner);
    if(!hold)throw Error('Unknown local reservation');
    if(success&&!this.db.prepare('UPDATE wallet SET balance=balance-? WHERE balance>=? RETURNING balance').get(hold.credits,hold.credits))throw Error('Insufficient local credits at settlement');
-   this.db.prepare("INSERT INTO usage(id,platform,action,credits,state,created_at,finished_at) VALUES(?,?,?,?,?,?,CURRENT_TIMESTAMP)").run(id,hold.platform,hold.action,hold.credits,next,hold.created_at);
+   this.db.prepare("INSERT INTO usage(id,platform,action,credits,state,created_at,finished_at,profile) VALUES(?,?,?,?,?,?,CURRENT_TIMESTAMP,?)").run(id,hold.platform,hold.action,hold.credits,next,hold.created_at,this.profile);
    this.db.prepare('DELETE FROM credit_holds WHERE id=? AND owner=?').run(id,this.owner);
    return {charged:success?hold.credits:0,balance:this.db.prepare('SELECT balance FROM wallet').get().balance};
   });

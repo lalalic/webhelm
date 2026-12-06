@@ -18,12 +18,11 @@ import { cliHelp } from './cli-help.mjs';
 import { installRegistryPack, rollbackRegistryPack, installAllOfficialActions, defaultRoot } from './registry-packs.mjs';
 import { installPublicPack } from './public-packs.mjs';
 import {linkOfficialCheckout,unlinkOfficialCheckout} from './official-dev-link.mjs';
-import {PROFILE_NAME,PROFILE_DIR} from './config-paths.mjs';
+import {PROFILE_NAME,PROFILE_DIR,CLI_WORKSPACE} from './config-paths.mjs';
 import {DEFAULT_PROFILE,createProfile,listProfiles,withSharedMaintenance} from './profile-selection.mjs';
 import {setTimeout as sleep} from 'node:timers/promises';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const CLI_WORKSPACE = 'WebHelm';
 const emit = value => console.log(JSON.stringify(value));
 const arg = (items, name) => {
   const i = items.indexOf(name);

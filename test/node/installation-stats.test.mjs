@@ -136,3 +136,22 @@ test('all Action sources are counted without exposing private or nonconforming n
   assert.ok(!JSON.stringify(reports[1]).includes('private'));
  }finally{store.close()}
 });
+
+test('local Profile counts remain separate; upload aggregates with one installation ID',async t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'wh-profile-stats-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const file=path.join(root,'stats.sqlite3'),reports=[],now=()=>new Date(2026,11,6,12).getTime();
+ const a=new InstallationStats(file,{profile:'default',now,fetcher:async(_,opt)=>{reports.push(JSON.parse(opt.body));return Response.json({totalUsers:1,totalCalls:4})}});
+ a.record({name:'inspect',source:'Official'},'chatgpt');
+ const b=new InstallationStats(file,{profile:'work',now});
+ try{
+  b.record({name:'inspect',source:'Official'},'chatgpt');
+  b.record({name:'private',source:'Local'},'personal');
+  a.record({name:'inspect',source:'Official'},'chatgpt');
+  assert.deepEqual(a.localUsage(),{todayCalls:2,totalCalls:2});
+  assert.deepEqual(b.localUsage(),{todayCalls:2,totalCalls:2});
+  assert.equal(a.snapshot().installationId,b.snapshot().installationId);
+  await a.tick();
+  assert.deepEqual(reports[0].calls,{'chatgpt.inspect':3,'local.calls':1});
+  assert.ok(!JSON.stringify(reports[0]).includes('work'));
+ }finally{a.close();b.close()}
+});
