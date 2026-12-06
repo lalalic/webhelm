@@ -15,7 +15,9 @@ async function bytes(url,max,{fetch:download=fetch,signal}={}){
 }
 export async function fetchOfficialManifest(version,options={}){
  if(version!==undefined&&!/^[a-f0-9]{40}$/.test(version))throw Error('Invalid Official release version');
- const envelope=JSON.parse((await bytes(BASE+tag(version)+'/signed-manifest.json',3_000_000,options)).toString());
+ // The current pointer is mutable; GitHub's CDN can serve the previous asset.
+ const url=BASE+tag(version)+'/signed-manifest.json'+(version?'':'?refresh='+Date.now());
+ const envelope=JSON.parse((await bytes(url,3_000_000,options)).toString());
  const metadata=verifySignedManifest(envelope.receipt,envelope.signature,options.publicKey);
  if(version&&version!==metadata.version)throw Error('Official release version mismatch');
  return {...envelope,metadata};

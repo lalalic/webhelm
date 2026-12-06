@@ -15,13 +15,13 @@ function fixture(){
  m.version=sha(JSON.stringify(m)).slice(0,40);
  const receipt=JSON.stringify(m)+'\n',signature=sign(null,Buffer.from(receipt),privateKey).toString('base64');
  const envelope={receipt,signature};
- const fetch=async url=>url.endsWith('/signed-manifest.json')?Response.json(envelope):url.endsWith('/official-actions.mjs')?new Response(code):new Response('',{status:404});
+ const fetch=async url=>new URL(url).pathname.endsWith('/signed-manifest.json')?Response.json(envelope):new URL(url).pathname.endsWith('/official-actions.mjs')?new Response(code):new Response('',{status:404});
  return {m,code,envelope,publicKey,fetch};
 }
 test('compiled release verifies signed catalog, exact version and one executable payload',async t=>{
  const f=fixture(),root=fs.mkdtempSync(path.join(os.tmpdir(),'wh-bundle-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const options={fetch:f.fetch,publicKey:f.publicKey};
- const {metadata}=await fetchOfficialManifest(undefined,options);assert.deepEqual(metadata,f.m);
+ const {metadata}=await fetchOfficialManifest(undefined,{...options,fetch:async url=>{assert.ok(new URL(url).searchParams.has('refresh'));return f.fetch(url)}});assert.deepEqual(metadata,f.m);
  assert.equal(releaseCatalog(metadata).fixture.actions[0].output.type,'number');
  await assert.rejects(fetchOfficialManifest('0'.repeat(40),options),/version mismatch/);
  await downloadOfficialBundle(f.m.version,root,options);
