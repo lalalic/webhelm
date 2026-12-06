@@ -176,6 +176,10 @@
   "ui_language": {"message": "en"},
   "stats_error": {"message": "Statistics: $DETAIL$", "placeholders": {"detail": {"content": "$1"}}},
   "community_stats": {"message": "WebHelm community statistics"},
+  "local_usage": {"message": "Local"},
+  "global_usage": {"message": "Global"},
+  "local_usage_hint": {"message": "Local calls today / local lifetime calls"},
+  "global_usage_hint": {"message": "All reported calls / unique reporting installations, not individual people"},
   "total_calls": {"message": "Total calls"},
   "total_users": {"message": "Total users"},
   "total_users_hint": {"message": "Unique reporting installations, not individual people"},
@@ -225,7 +229,7 @@
   "settings_unavailable": {"message": "Configuration unavailable. Refresh to verify."},
   "settings_saved": {"message": "Settings saved."},
   "global_healagent": {"message": "Global HealAgent"},
-  "agent_description": {"message": "Default trusted non-interactive provider, as a JSON argv array. Per-call and environment settings override it. Leave empty to use environment only."},
+  "agent_description": {"message": "Default trusted non-interactive provider, as a JSON argv array. Per-call and environment settings override it. Leave empty to skip recovery unless a per-call or environment provider is configured."},
   "save_healagent": {"message": "Save"},
   "invalid_healagent": {"message": "Enter a JSON array of executable and arguments, or leave empty."}
 }

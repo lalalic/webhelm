@@ -3,7 +3,7 @@ import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {validateOutput} from '../../action-output.mjs';
-import {resolveHealagent,readSettings} from '../../webhelm-settings.mjs';
+import {readSettings} from '../../webhelm-settings.mjs';
 import {CONFIG_ROOT,RUNTIME_DIR} from '../../config-paths.mjs';
 import {ipcEndpoint} from '../ipc/transport.mjs';
 import {saveFixProposal} from './healagent-fixes.mjs';
@@ -50,10 +50,10 @@ function assertReady(session,lease){
     session.targetId!==lease.target||session.targets.size!==lease.tabs.length||lease.tabs.some(t=>!session.targets.has(t)))
     throw Error('HealAgent changed the target or left concurrent operations/effects');
 }
-export async function recoverAction({session,lease,req,resolved,metadata,logs,error,helpers,workerSupervisor,provider=invokeProvider,root=CONFIG_ROOT,runtime=process.env.WEBHELM_RUNTIME_DIR||RUNTIME_DIR}){
+export async function recoverAction({session,lease,req,providerArgv,resolved,metadata,logs,error,helpers,workerSupervisor,provider=invokeProvider,root=CONFIG_ROOT,runtime=process.env.WEBHELM_RUNTIME_DIR||RUNTIME_DIR}){
   let dir,source,verified=false,improve=false;
   try{
-    const argv=resolveHealagent(root,req.healagent);
+    const argv=providerArgv;
     if(!argv)throw Error('HealAgent is not configured');
     if(!metadata.output)throw Error('HealAgent requires an Action output contract');
     const handoff=JSON.parse(error.message);

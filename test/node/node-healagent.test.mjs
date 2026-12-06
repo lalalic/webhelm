@@ -71,6 +71,15 @@ test('original Action hands off to a real provider and existing CLI, verifies on
  const {runPlatform}=createActionRunner({sessions,createSession:()=>{throw Error('must reuse Session')},stopSession:()=>{stopped++},makeExtendedHelpers:async()=>helpers,workerSupervisor:supervisor});
  writeSettings(process.env.WEBHELM_CONFIG_ROOT,true);
  const req={platform:'fixture',action:'read',session_id:'original',healagent:[process.execPath,provider]};
+ const previous=process.env.WEBHELM_HEALAGENT;
+ delete process.env.WEBHELM_HEALAGENT;
+ try{
+  const skipped=await runPlatform({...req,healagent:undefined});
+  assert.equal(skipped.result.ok,false);
+  assert.equal(skipped.result.error,'Error: fixture failure');
+  assert.ok(!session.healing);
+  assert.equal(stopped,0);
+ }finally{if(previous!==undefined)process.env.WEBHELM_HEALAGENT=previous;}
  const good=await runPlatform(req);
  assert.equal(good.result.ok,true,JSON.stringify(good));
  assert.equal(good.result.healed,true);
@@ -88,7 +97,7 @@ test('original Action hands off to a real provider and existing CLI, verifies on
  const records=fs.readdirSync(path.join(process.env.WEBHELM_CONFIG_ROOT,'healagent-fixes')).map(f=>JSON.parse(fs.readFileSync(path.join(process.env.WEBHELM_CONFIG_ROOT,'healagent-fixes',f))));
  assert.deepEqual(records.map(r=>r.recovery_verified).sort(),[false,true]);
  assert.equal(fs.readdirSync(process.env.WEBHELM_RUNTIME_DIR).some(f=>f.startsWith('healagent-')),false);
- assert.deepEqual(localCredits().status().history.map(x=>x.state).sort(),['completed','released']);
+ assert.deepEqual(localCredits().status().history.map(x=>x.state).sort(),['completed','released','released']);
 });
 test('competing activity or pending effects refuse recovery',()=>{
  assert.throws(()=>prepareHeal({inFlight:2,pendingEffects:0,targetId:'x'}),/competing/);

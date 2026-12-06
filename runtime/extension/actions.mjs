@@ -262,6 +262,7 @@ async function setupRequest(action,args={}){
  try{
   const data=await request(action,args);
   if(typeof data?.helpImproveActions!=="boolean")throw Error(t("settings_unavailable","Configuration unavailable. Refresh to verify."));
+  if(Array.isArray(data.healagentExample)&&data.healagentExample.length===2&&data.healagentExample.every(v=>typeof v==="string"))$("global-healagent").placeholder=JSON.stringify(data.healagentExample);
   setupValue=data.helpImproveActions;setupAgent=data.healagent??null;setupLoaded=true;
   if(action==="setup-status"||action==="setup-healagent")$("global-healagent").value=setupAgent?JSON.stringify(setupAgent):"";
   $("setup-status").textContent=action==="setup-status"?"":t("settings_saved","Settings saved.");

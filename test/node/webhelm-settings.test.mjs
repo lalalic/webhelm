@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,readFileSync,writeFileSync,rmSync,statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {readSettings,writeSettings,writeHealagent,resolveHealagent} from '../../runtime/webhelm-settings.mjs';
+import {readSettings,writeSettings,writeHealagent,resolveHealagent,setupView} from '../../runtime/webhelm-settings.mjs';
 
 test('local configuration is persistent and provider precedence is explicit',()=>{
  const root=mkdtempSync(join(tmpdir(),'wh-settings-'));
@@ -23,4 +23,11 @@ test('local configuration is persistent and provider precedence is explicit',()=
   assert.equal(writeHealagent(root,null).healagent,null);
   assert.equal(resolveHealagent(root,null,null),null);
  }finally{rmSync(root,{recursive:true,force:true})}
+});
+
+test('Setup example uses device Node and absolute Codex adapter path without enabling it',()=>{
+ const v=setupView({healagent:null,helpImproveActions:false});
+ assert.equal(v.healagent,null);
+ assert.equal(v.healagentExample[0],process.execPath);
+ assert.match(v.healagentExample[1],/[/\\]skills[/\\]webhelm[/\\]scripts[/\\]healagent-codex\.mjs$/);
 });

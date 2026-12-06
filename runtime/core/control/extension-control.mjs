@@ -1,5 +1,5 @@
 import {CONFIG_ROOT} from '../../config-paths.mjs';
-import {readSettings,writeSettings,writeHealagent} from '../../webhelm-settings.mjs';
+import {readSettings,writeSettings,writeHealagent,setupView} from '../../webhelm-settings.mjs';
 import {endedDesignSessions} from '../../session-lifecycle.mjs';
 import {listActionCatalog,localPlatformCatalog,removeLocalPlatform} from '../../platforms.mjs';
 import {listRegistryCatalog,installMarketplacePack,installOfficialPlatform,removeRegistryPack,installedRegistryCatalog} from '../../registry-packs.mjs';
@@ -29,7 +29,7 @@ async function pollExtensionControl() {
     const pendingAction = await extensionCall(null,'workspace.control.poll',{sessions:visibleSessions(),queue:(await getQueueRegistry()).list().items});
     try{
       const stats=installationStats();
-      const events=await extensionCall(null,'ads.collect',{installationId:stats.adIdentity(),ack:state.adViewAck});
+      const events=await extensionCall(null,'ads.collect',{installationId:stats.adIdentity(),ack:state.adViewAck,localUsage:stats.localUsage()});
       state.adViewAck=stats.recordAdViews(Array.isArray(events)?events:[]);
     }catch{/* Local ad analytics cannot interfere with control. */}
     if (!pendingAction) return;
@@ -95,19 +95,20 @@ async function pollExtensionControl() {
           response={ok:true,data};
         }finally{state.actionsActivating=false;if(!state.shuttingDown&&!state.upgradePending&&process.env.WEBHELM_QUEUE_PAUSED!=='1')state.queueRegistry?.setPaused(false)}
       } else if (action === 'setup-status') {
-        response={ok:true,data:readSettings(CONFIG_ROOT)};
+        response={ok:true,data:setupView(readSettings(CONFIG_ROOT))};
       } else if (action === 'setup-improve-enable' || action === 'setup-improve-disable') {
-        response={ok:true,data:writeSettings(CONFIG_ROOT,action==='setup-improve-enable')};
+        response={ok:true,data:setupView(writeSettings(CONFIG_ROOT,action==='setup-improve-enable'))};
       } else if (action === 'setup-healagent') {
-        response={ok:true,data:writeHealagent(CONFIG_ROOT,pendingAction.healagent)};
+        response={ok:true,data:setupView(writeHealagent(CONFIG_ROOT,pendingAction.healagent))};
       } else if (action === 'stats-status') {
         response={ok:true,data:installationStats().status()};
       } else if (action === 'stats-ads-enable' || action === 'stats-ads-disable') {
         response={ok:true,data:installationStats().setAdsEnabled(action==='stats-ads-enable')};
-        if(action==='stats-ads-disable'){state.adViewAck=[];await extensionCall(null,'ads.collect',{installationId:null,ack:[]}).catch(()=>{})}
+        if(action==='stats-ads-disable'){state.adViewAck=[];await extensionCall(null,'ads.collect',{installationId:null,ack:[],localUsage:installationStats().localUsage()}).catch(()=>{})}
       } else if (action === 'stats-enable' || action === 'stats-disable') {
         response={ok:true,data:installationStats().setEnabled(action==='stats-enable')};
         if(action==='stats-enable')syncInstallationStats();
+        else await extensionCall(null,'ads.collect',{installationId:installationStats().adIdentity(),ack:state.adViewAck,localUsage:null}).catch(()=>{});
       } else if (action === 'credits-status') {
         response={ok:true,data:localCredits().status()};
       } else if (action === 'credits-topup') {

@@ -68,3 +68,22 @@ test('legacy disabled reporting stays disabled; isolated browser tests cannot up
  s=new InstallationStats(path.join(root,'isolated.sqlite3'),{...opts,disabled:true});
  assert.equal(s.status().enabled,false);assert.equal(s.adIdentity(),null);assert.equal((await s.tick()).status,'skipped');s.close();
 });
+
+test('local day counts persist, reset on calendar rollover, and exclude historical heartbeat rows',t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'wh-stats-day-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ let now=new Date(2026,10,1,23,59,0).getTime();
+ const file=path.join(root,'stats.sqlite3'),opts={now:()=>now};
+ let s=new InstallationStats(file,opts);
+ s.db.prepare('INSERT INTO counters(action,calls) VALUES(?,?)').run('chatgpt.heartbeat',99);
+ s.db.prepare('INSERT INTO counters(action,calls) VALUES(?,?)').run('chatgpt.inspect',12);
+ assert.deepEqual(s.localUsage(),{todayCalls:0,totalCalls:12});
+ assert.equal(s.record({name:'heartbeat',source:'Official'},'chatgpt'),false);
+ assert.equal(s.record({name:'inspect',source:'Official'},'chatgpt'),true);
+ assert.deepEqual(s.localUsage(),{todayCalls:1,totalCalls:13});
+ assert.deepEqual(s.snapshot().calls,{'chatgpt.inspect':13});
+ s.close();s=new InstallationStats(file,opts);
+ assert.deepEqual(s.localUsage(),{todayCalls:1,totalCalls:13});
+ now=new Date(2026,10,2,0,1,0).getTime();
+ assert.deepEqual(s.localUsage(),{todayCalls:0,totalCalls:13});
+ s.setEnabled(false);assert.equal(s.localUsage(),null);s.close();
+});

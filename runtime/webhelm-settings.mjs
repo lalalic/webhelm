@@ -2,6 +2,7 @@
 import {healagentCommand} from "./action-output.mjs";
 import {readFileSync,writeFileSync,renameSync,rmSync,mkdirSync,openSync,closeSync,lstatSync} from 'node:fs';
 import {join} from 'node:path';
+import {homedir} from 'node:os';
 import {randomUUID} from 'node:crypto';
 export function rawSettings(root){
   try{
@@ -36,3 +37,7 @@ export function patchSettings(root,patch){
 }
 
 export function resolveHealagent(root,override,environment=process.env.WEBHELM_HEALAGENT){return healagentCommand(override??environment??rawSettings(root).healagent)}
+
+export function setupView(settings){
+ return {...settings,healagentExample:[process.execPath,join(homedir(),'.agents','skills','webhelm','scripts','healagent-codex.mjs')]};
+}

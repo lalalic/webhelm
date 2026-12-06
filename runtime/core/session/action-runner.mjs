@@ -1,3 +1,5 @@
+import {CONFIG_ROOT} from '../../config-paths.mjs';
+import {resolveHealagent} from '../../webhelm-settings.mjs';
 import {prepareHeal,recoverAction} from './healagent.mjs';
 import {validateOutputSchema,validateOutput} from '../../action-output.mjs';
 import {resolveAction,resolveAutomaticAction,validateConfig,contractFor} from '../../platforms.mjs';
@@ -27,7 +29,7 @@ async function runPlatform(req,automatic=false,onResult=null,keepAlive=false) {
     const logs=[];
     let reservation;
     try{
-      let resolved,metadata,helpers,credits,heartbeat,value,handoff,lease;
+      let resolved,metadata,helpers,credits,heartbeat,value,handoff,lease,providerArgv;
       await session.mutex.run(async()=>{
         if(session.poisoned||session.closing||session.healing)throw Error('Session expired or healing');
         resolved=automatic?resolveAutomaticAction(platform,action):resolveAction(platform,action);
@@ -35,6 +37,7 @@ async function runPlatform(req,automatic=false,onResult=null,keepAlive=false) {
         metadata=contractFor(resolved.manifest,resolved.name);
         if(metadata.output!==undefined)validateOutputSchema(metadata.output);
         credits=resolved.credits;heartbeat=keepAlive||resolved.name.toLowerCase()==='heartbeat';
+        providerArgv=heartbeat?null:resolveHealagent(CONFIG_ROOT,req.healagent);
         if(heartbeat&&credits!==0)throw Error('Heartbeat Actions must be free');
         if(!heartbeat)reservation=localCredits().reserve(platform,resolved.name,credits);
         helpers=await makeExtendedHelpers(session);
@@ -42,7 +45,8 @@ async function runPlatform(req,automatic=false,onResult=null,keepAlive=false) {
         if(!heartbeat)try{installationStats().record(resolved,platform)}catch{}
         try{value=await workerSupervisor.run(session,{kind:'action',platform,action,config,resolved:{file:resolved.file}},helpers,logs,timeout);}
         catch(error){
-          if(error.name!=='HealAgentRequested'||heartbeat)throw error;
+          if(error.name!=='HealAgentRequested')throw error;
+          if(!providerArgv){throw Error(JSON.parse(error.message).error);}
           lease=prepareHeal(session);handoff=error;
         }
         if(!handoff){
@@ -51,7 +55,7 @@ async function runPlatform(req,automatic=false,onResult=null,keepAlive=false) {
         }
       });
       if(handoff){
-        value=await recoverAction({session,lease,req,resolved,metadata,logs,error:handoff,helpers,workerSupervisor});
+        value=await recoverAction({session,lease,req,providerArgv,resolved,metadata,logs,error:handoff,helpers,workerSupervisor});
         healed=true;
         if(onResult)try{await onResult(helpers,value)}catch{}
       }

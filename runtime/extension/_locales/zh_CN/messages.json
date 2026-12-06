@@ -176,6 +176,10 @@
   "ui_language": {"message": "zh-CN"},
   "stats_error": {"message": "统计：$DETAIL$", "placeholders": {"detail": {"content": "$1"}}},
   "community_stats": {"message": "WebHelm 社区统计"},
+  "local_usage": {"message": "本机"},
+  "global_usage": {"message": "全站"},
+  "local_usage_hint": {"message": "本机今日调用次数 / 本机累计调用次数"},
+  "global_usage_hint": {"message": "全站累计调用次数 / 参与统计的唯一安装实例数，并非实际人数"},
   "total_calls": {"message": "总调用次数"},
   "total_users": {"message": "总用户数"},
   "total_users_hint": {"message": "参与统计的唯一安装实例数，并非实际人数"},
@@ -225,7 +229,7 @@
   "settings_unavailable": {"message": "无法读取配置，请刷新确认。"},
   "settings_saved": {"message": "设置已保存。"},
   "global_healagent": {"message": "全局 HealAgent"},
-  "agent_description": {"message": "默认受信任的非交互 Provider，使用 JSON 参数数组。单次调用和环境变量优先。留空则仅使用环境变量。"},
+  "agent_description": {"message": "默认受信任的非交互 Provider，使用 JSON 参数数组。单次调用和环境变量优先。留空且没有单次调用或环境变量配置时，跳过自愈，直接返回原始错误。"},
   "save_healagent": {"message": "保存"},
   "invalid_healagent": {"message": "请输入包含可执行文件及参数的 JSON 数组，或留空。"}
 }
