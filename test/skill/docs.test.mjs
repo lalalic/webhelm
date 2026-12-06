@@ -14,6 +14,11 @@ test('WebHelm Skill is a concise browser-use interface, not a maintenance guide'
   assert.match(text,/webhelm platform run --help/);
   assert.match(text,/--help/);
   assert.match(text,/description:.*Chrome.*platform Actions/i);
+  const description=text.match(/^description: (.+)$/m)?.[1];
+  for(const capability of ['AI conversations','create threads','send turns','upload files','ChatGPT','Claude','DeepSeek','Z.ai','content publishing','YouTube','TikTok','Xiaohongshu','WeChat Channels','self-healing']){
+    assert.ok(description?.includes(capability),`missing discovery keyword: ${capability}`);
+  }
+  assert.match(text,/ChatGPT uses the official `new-thread` and `new-turn` Actions/);
   assert.match(text,/Initial setup.*webhelm setup/s);
   assert.match(text,/webhelm session start.*trap .*webhelm session stop "\$SESSION_ID"/s);
   assert.match(text,/page_info.*snapshot.*click/s);

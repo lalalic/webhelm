@@ -1,11 +1,11 @@
 ---
 name: webhelm
-description: Use when a task needs real Google Chrome browser control (websites, logged-in pages, tabs, navigation, clicks, forms, uploads, screenshots) or installed WebHelm site/platform Actions such as ChatGPT, Z.ai, DeepSeek, or Xiaohongshu. Provides persistent JavaScript browser Sessions and reusable site-specific Actions in managed Chrome.
+description: Mission-first Chrome browser automation and official platform Actions for AI conversations (create threads, send turns, upload files and continue chats on ChatGPT, Claude, DeepSeek and Z.ai), content publishing and management (YouTube, TikTok, Xiaohongshu and WeChat Channels), and logged-in websites, research, navigation, forms, screenshots and persistent JavaScript Sessions. Discover installed Actions first; supports self-healing and human-in-the-loop.
 ---
 
 # WebHelm
 
-Use WebHelm to work in the user's managed Chrome, including already signed-in sites. For native-site visual collaboration on web, iPhone/app UI or video, read [Design Mode](references/design-mode.md) before opening a Session. Choose an installed platform Action when it supports the user goal; otherwise use a browser Session. Do not create a Session just because a platform exists. **CLI `--help` is authoritative**. **HealAgent:** follow the [borrowed Session contract](references/healagent.md) first.
+Use WebHelm to work in the user's managed Chrome, including already signed-in sites. For native-site visual collaboration on web, iPhone/app UI or video, read [Design Mode](references/design-mode.md) before opening a Session. Choose an installed platform Action when it supports the user goal; otherwise use a browser Session. For AI conversations and publishing, discover the platform and Action contracts before writing custom browser code. ChatGPT uses the official `new-thread` and `new-turn` Actions; no Neo-specific conversation submission tool is required. Do not create a Session just because a platform exists. **CLI `--help` is authoritative**. **HealAgent:** follow the [borrowed Session contract](references/healagent.md) first.
 
 ## Initial setup (one time)
 
