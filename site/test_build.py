@@ -35,5 +35,6 @@ assert "Browser Automation for AI Agents" in (root / "index.html").read_text()
 assert "HealAgent" in (root / "index.html").read_text()
 assert (root / "privacy/index.html").exists()
 assert ElementTree.parse(root / "BingSiteAuth.xml").getroot().find("user").text
+assert (root / "google4cec20da2667b7c8.html").read_text().strip() == "google-site-verification: google4cec20da2667b7c8.html"
 assert len(ElementTree.parse(root / "sitemap.xml").getroot()) == 5
 print("Pages SEO artifact checks passed")

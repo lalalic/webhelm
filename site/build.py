@@ -80,6 +80,7 @@ def build(out):
     shutil.copytree(ROOT / "site/privacy", out / "privacy", dirs_exist_ok=True)
     shutil.copyfile(ROOT / "site/style.css", out / "style.css")
     shutil.copyfile(ROOT / "site/BingSiteAuth.xml", out / "BingSiteAuth.xml")
+    shutil.copyfile(ROOT / "site/google4cec20da2667b7c8.html", out / "google4cec20da2667b7c8.html")
     shutil.copyfile(ROOT / "runtime/extension/icons/webhelm-128.png", out / "webhelm.png")
     pages = [
         ("", TITLE, DESCRIPTION, render(ROOT / "README.md", home=True), "en"),

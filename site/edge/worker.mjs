@@ -1,7 +1,7 @@
 import {INDEXNOW_KEY} from "./indexnow-key.mjs";
 const ORIGIN = "https://lalalic.github.io/webhelm/";
 const PAGES = new Set(["/", "/zh/", "/browser-automation/", "/self-healing-browser-automation/", "/webhelm-privacy/",
-  "/sitemap.xml", "/style.css", "/webhelm.png", "/BingSiteAuth.xml"]);
+  "/sitemap.xml", "/style.css", "/webhelm.png", "/BingSiteAuth.xml", "/google4cec20da2667b7c8.html"]);
 const RETIRED = new Set(["/actions", "/pricing", "/sponsor", "/account", "/idle",
   "/catalog.js", "/account.js", "/idle.js"]);
 export default {
