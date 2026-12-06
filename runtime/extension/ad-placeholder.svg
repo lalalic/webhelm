@@ -1,6 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 340" role="img" aria-label="Advertise here">
- <rect x="1" y="1" width="838" height="338" rx="16" fill="#f5f6f8" stroke="#a9aeb8" stroke-width="2" stroke-dasharray="7 6"/>
- <g fill="#727986" stroke="#727986" stroke-width="2" transform="translate(390 100)"><rect width="60" height="44" rx="6" fill="none"/><circle cx="16" cy="13" r="4"/><path d="m5 37 15-14 10 9 14-17 11 12" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>
- <text x="420" y="191" fill="#24272f" font-family="system-ui,sans-serif" font-size="27" font-weight="600" text-anchor="middle">Advertise here</text>
- <text x="420" y="222" fill="#646b77" font-family="system-ui,sans-serif" font-size="15" text-anchor="middle">Reserve this space</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 340" role="img" aria-labelledby="title desc">
+ <title id="title">You browse. Mission-first agents work.</title>
+ <desc id="desc">Use this Chrome profile every day. Sign in normally and let agents work in their own tab groups.</desc>
+ <rect width="840" height="340" rx="16" fill="#f5f7fb"/>
+ <g fill="none" stroke="#cbd3df" stroke-width="2">
+  <rect x="42" y="34" width="756" height="272" rx="12" fill="#fff"/>
+  <path d="M42 83h756"/>
+  <circle cx="62" cy="59" r="4" fill="#d0d6df"/><circle cx="77" cy="59" r="4" fill="#d0d6df"/><circle cx="92" cy="59" r="4" fill="#d0d6df"/>
+  <rect x="109" y="48" width="145" height="23" rx="5" fill="#f1f3f7" stroke="none"/>
+  <rect x="651" y="48" width="128" height="23" rx="5" fill="#e3eafc" stroke="none"/>
+ </g>
+ <g font-family="system-ui,sans-serif">
+  <text x="420" y="132" text-anchor="middle" fill="#4263ac" font-size="17" font-weight="650" letter-spacing="2">WEBHELM</text>
+  <text x="420" y="181" text-anchor="middle" fill="#202b40" font-size="31" font-weight="700">You browse. Mission-first agents work.</text>
+  <text x="420" y="217" text-anchor="middle" fill="#465770" font-size="19" font-weight="550">Make this your everyday Chrome profile.</text>
+  <text x="420" y="248" text-anchor="middle" fill="#65728a" font-size="16">Sign in normally. Agents work in their own tab groups.</text>
+  <text x="420" y="278" text-anchor="middle" fill="#4263ac" font-size="14" font-weight="600">webhelm.qili2.com</text>
+ </g>
 </svg>

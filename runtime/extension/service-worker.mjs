@@ -1,4 +1,3 @@
-import {showFirstWelcome} from "./welcome-on-install.mjs";
 import { WorkspaceManager } from "./workspace-manager.mjs";
 import { ControlChannel } from "./control-channel.mjs";
 import { summarizeWorkspaces } from "./workspace-summary.mjs";
@@ -89,8 +88,7 @@ idleReady.then(() => design.reconcile()).then(() => manager.restoreConfiguredWor
   .then(scheduleBadge)
   .catch(error => console.warn("WebHelm failed to restore configured workspaces", error));
 removeLegacyContextMenu().catch(() => {});
-chrome.runtime.onInstalled.addListener(details => {
-  showFirstWelcome(chrome,details).catch(error=>console.warn("WebHelm welcome:",error));
+chrome.runtime.onInstalled.addListener(() => {
   removeLegacyContextMenu().catch(() => {});
   scheduleBadge();
 });

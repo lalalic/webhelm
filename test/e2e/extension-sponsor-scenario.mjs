@@ -4,15 +4,16 @@ import assert from 'node:assert/strict';
 
 export async function runSponsorScenario({attach, cdp, evaluate, first, request, waitFor, ws}) {
     const sid=await attach(first.target_id),base='https://webhelm-commerce-v2-staging.lalalic-48f.workers.dev';
-    const statsUrl=base+'/api/v3/apps/webhelm/stats',slotUrl=base+'/api/v2/slot',imageUrl='https://ad-fixture.example.test/banner.png',destination='https://example.com/';
+    const statsUrl=base+'/api/v3/apps/webhelm/stats',slotUrl=base+'/api/v2/slot',imageUrl=base+'/fixture/banner.png',destination='https://example.com/';
     const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1WcAAAAASUVORK5CYII=';
-    let hits=0,interceptionError,fixture=false,checkoutCalls=0;
+    let hits=0,interceptionError,fixture=false,checkoutCalls=0,workerSid;
     const checkoutUrl=base+"/api/v3/apps/webhelm/ads/checkout";
     const listener=event=>{
-      const msg=JSON.parse(event.data);if(msg.method!=='Fetch.requestPaused'||msg.sessionId!==sid)return;
+      const msg=JSON.parse(event.data);if(msg.method!=='Fetch.requestPaused'||![sid,workerSid].includes(msg.sessionId))return;
       const {requestId,request:r}=msg.params;
-      const respond=(type,body)=>cdp('Fetch.fulfillRequest',{requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:type},{name:'Access-Control-Allow-Origin',value:'*'}],body},sid);
+      const respond=(type,body)=>cdp('Fetch.fulfillRequest',{requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:type},{name:'Access-Control-Allow-Origin',value:'*'}],body},msg.sessionId);
       try{
+        if(r.url.endsWith('/ads/assign')){respond('application/json',Buffer.from(JSON.stringify({sponsor:null})).toString('base64')).catch(e=>{interceptionError=e});return}
         if(r.url===checkoutUrl){checkoutCalls++;respond("application/json",Buffer.from(JSON.stringify({error:"test_no_checkout"})).toString("base64")).catch(e=>{interceptionError=e});return}
         if(r.url===statsUrl){
           assert.equal(r.method,'GET');assert.ok(!Object.keys(r.headers).some(k=>['cookie','authorization','referer'].includes(k.toLowerCase())));
@@ -22,18 +23,27 @@ export async function runSponsorScenario({attach, cdp, evaluate, first, request,
           respond('application/json',Buffer.from(JSON.stringify({unitCents:2,minBudgetCents:500,maxBudgetCents:100000,billingEnabled:true,today:new Date().toISOString().slice(0,10)})).toString('base64')).catch(e=>{interceptionError=e});return
         }
         if(r.url===slotUrl){hits++;assert.ok(!Object.keys(r.headers).some(k=>['cookie','authorization','referer'].includes(k.toLowerCase())),'anonymous sponsor request');
-          if(fixture){respond('application/json',Buffer.from(JSON.stringify({endsAt:new Date(Date.now()+3600000).toISOString(),sponsor:{imageUrl,destination}})).toString('base64')).catch(e=>{interceptionError=e});return}
+          respond('application/json',Buffer.from(JSON.stringify({endsAt:new Date(Date.now()+3600000).toISOString(),sponsor:fixture?{imageUrl,destination}:null})).toString('base64')).catch(e=>{interceptionError=e});return
         }
         if(r.url===imageUrl){assert.ok(!Object.keys(r.headers).some(k=>['cookie','authorization','referer'].includes(k.toLowerCase())),'anonymous creative');respond('image/png',png).catch(e=>{interceptionError=e});return}
       }catch(e){interceptionError=e}
-      cdp('Fetch.continueRequest',{requestId},sid).catch(e=>{interceptionError=e});
+      cdp('Fetch.continueRequest',{requestId},msg.sessionId).catch(e=>{interceptionError=e});
     };
     ws.addEventListener('message',listener);
     await cdp('Fetch.enable',{patterns:[{urlPattern:checkoutUrl},{urlPattern:slotUrl},{urlPattern:imageUrl},{urlPattern:statsUrl},{urlPattern:slotUrl.replace('/api/v2/slot','/api/v3/apps/webhelm/ads/catalog')}]},sid);
+    const worker=await waitFor(async()=>(await cdp('Target.getTargets')).targetInfos.find(t=>t.type==='service_worker'&&t.url.endsWith('/service-worker.mjs')),'Extension worker for Idle proxy');
+    workerSid=await attach(worker.targetId);
+    await cdp('Fetch.enable',{patterns:[{urlPattern:checkoutUrl},{urlPattern:slotUrl},{urlPattern:statsUrl},{urlPattern:slotUrl.replace('/api/v2/slot','/api/v3/apps/webhelm/ads/*')}]},workerSid);
     const stopped=await request({op:'stop',session_id:first.session_id});assert.equal(stopped.returned_to_idle,true);
     await cdp('Target.activateTarget',{targetId:first.target_id});
     await waitFor(()=>evaluate(sid,"document.title==='WebHelm · Idle' && !document.getElementById('sponsor-link')?.hidden && document.getElementById('sponsor-image').complete"),'visible placeholder image',150);
-    await waitFor(()=>hits>0,'real anonymous staging slot request',100);
+    await waitFor(()=>hits>0,'anonymous staging slot request (fixture)',100);
+    assert.equal(await evaluate(sid,"document.getElementById('sponsor-link').dataset.empty"),'true');
+    assert.equal(await evaluate(sid,"document.getElementById('sponsor-link').href"),'https://webhelm.qili2.com/');
+    assert.equal(await evaluate(sid,"document.getElementById('sponsor-link').target"),'_blank');
+    assert.match(await evaluate(sid,"document.getElementById('sponsor-image').alt"),/Mission-first agents work/);
+    console.log('PROMOTION PASS: default Idle placement promotes everyday Chrome use; no welcome tab or forced navigation.');
+
     await waitFor(()=>evaluate(sid,"!document.getElementById('global-stats').hidden && Number(document.getElementById('total-calls').textContent.replace(/[^0-9]/g,''))===12345 && document.getElementById('total-users').textContent==='87'"),'app-scoped public statistics fixture in Idle',150);
     console.log('STATS UI PASS: shared app endpoint, anonymous GET, formatted totals, real Chrome fixture.');
     assert.equal(await evaluate(sid,"!!document.getElementById('sponsor-title')||!!document.getElementById('sponsor-body')"),false);
@@ -83,7 +93,7 @@ export async function runSponsorScenario({attach, cdp, evaluate, first, request,
     await waitFor(()=>evaluate(sid,"document.getElementById('preview-status').textContent.includes('5 MB')"),'reject one byte over limit',150);
     assert.equal(await evaluate(sid,"document.getElementById('sponsor-image').src"),validSrc,'invalid replacement preserves valid draft');
     await evaluate(sid,`(()=>{document.getElementById("use-url").click();document.getElementById("image-url").value=${JSON.stringify(imageUrl)};document.getElementById("preview-url").click()})()`);
-    await waitFor(()=>evaluate(sid,`document.getElementById('sponsor-image').src!==${JSON.stringify(validSrc)} && document.getElementById('sponsor-image').complete && document.getElementById('url-entry').hidden && !document.getElementById('pay').disabled`),'HTTPS image URL preview',100);
+    try{await waitFor(()=>evaluate(sid,`document.getElementById('sponsor-image').src!==${JSON.stringify(validSrc)} && document.getElementById('sponsor-image').complete && document.getElementById('url-entry').hidden && !document.getElementById('pay').disabled`),'HTTPS image URL preview',100)}catch(e){console.error('preview state',await evaluate(sid,"({status:document.getElementById('preview-status').textContent,slot:document.getElementById('slot-status').textContent,hidden:document.getElementById('url-entry').hidden,pay:document.getElementById('pay').disabled,src:document.getElementById('sponsor-image').src})"),interceptionError);throw e}
     await evaluate(sid,"document.getElementById('close-reserve').click()");
     await waitFor(()=>evaluate(sid,"document.getElementById('reserve-panel').hidden && document.getElementById('sponsor-link').dataset.preview==='false'"),'cancel restores placement',100);
     console.log('AD CREATIVE PASS: replacement and oversize handling, URL preview, cancel, no checkout sent.');
@@ -105,7 +115,7 @@ export async function runSponsorScenario({attach, cdp, evaluate, first, request,
     const lease=await request({op:'start'});const leasedSid=await attach(lease.target_id);
     assert.equal(await evaluate(leasedSid,"!!document.getElementById('sponsor-link')&&!document.getElementById('sponsor-link').hidden"),false);
     await request({op:'stop',session_id:lease.session_id});
-    await cdp('Fetch.disable',{},sid);ws.removeEventListener('message',listener);
+    await cdp('Fetch.disable',{},sid);await cdp('Fetch.disable',{},workerSid);ws.removeEventListener('message',listener);
     if(interceptionError)throw interceptionError;assert.equal(checkoutCalls,0);
-    console.log('IMAGE SPONSOR PASS: real staging request, inline reservation, synthetic approved image in real Chrome, anonymous raster fetch, direct link, lease hidden.');
+    console.log('IMAGE SPONSOR PASS: staging slot fixture, inline reservation, synthetic approved image in real Chrome, anonymous raster fetch, direct link, lease hidden.');
   }

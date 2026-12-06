@@ -1,5 +1,5 @@
 import {t,localizeError,initializeIdleLocale} from "./i18n.mjs";
-void initializeIdleLocale();
+const localeReady=initializeIdleLocale();
 import {idleMessage} from "./idle-bridge.mjs";
 import {api,ads,publicStats} from "./commerce-config.mjs";
 import {httpsUrl,loadAdImage,validateAdUpload,encodeAdUpload,decodeAdPreview,campaignQuote} from "./ad-creative.mjs";
@@ -33,13 +33,13 @@ if(params.get("role")==="idle"&&params.get("workspace")){
  function clearImage(){if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null}}
  function stopRefresh(){generation++;clearTimeout(timer);clearTimeout(viewTimer)}
  function showPlaceholder(){
-  clearImage();link.dataset.empty="true";link.dataset.preview="false";link.href="#upload";image.src=new URL(t("placeholder_asset","ad-placeholder.svg"),import.meta.url).href;image.alt=t("reserve_ad_alt","Reserve advertising space");area.hidden=link.hidden=false;
+  clearImage();link.dataset.empty="true";link.dataset.preview="false";link.href="https://webhelm.qili2.com/";link.target="_blank";image.src=new URL(t("placeholder_asset","ad-placeholder.svg"),import.meta.url).href;image.alt=t("promote_alt","WebHelm — You browse. Mission-first agents work. Use this Chrome profile for your everyday browsing.");area.hidden=link.hidden=false;
  }
  function showSponsor(url,destination){
-  clearImage();objectUrl=url;link.dataset.empty="false";link.dataset.preview="false";link.href=destination;image.src=url;image.alt=t("sponsor_alt","Sponsored advertisement");area.hidden=link.hidden=false;
+  clearImage();objectUrl=url;link.dataset.empty="false";link.dataset.preview="false";link.href=destination;link.removeAttribute("target");image.src=url;image.alt=t("sponsor_alt","Sponsored advertisement");area.hidden=link.hidden=false;
  }
  function showDraft(){
-  clearImage();link.dataset.empty="false";link.dataset.preview="true";link.href="#preview";image.src=draft.url;image.alt=t("ad_preview","Advertisement preview");area.hidden=link.hidden=panel.hidden=false;
+  clearImage();link.dataset.empty="false";link.dataset.preview="true";link.href="#preview";link.removeAttribute("target");image.src=draft.url;image.alt=t("ad_preview","Advertisement preview");area.hidden=link.hidden=panel.hidden=false;
  }
  function renderStats(){
   $("global-stats").hidden=false;
@@ -139,7 +139,6 @@ if(params.get("role")==="idle"&&params.get("workspace")){
  $("preview-url").onclick=()=>{try{void preview({imageUrl:httpsUrl($("image-url").value)})}catch(e){$("preview-status").textContent=localizeError(e.message)}};
  link.addEventListener("click",e=>{
   if(draft||link.dataset.preview==="true"){e.preventDefault();return}
-  if(link.dataset.empty==="true"){e.preventDefault();$("upload-ad").click()}
  });
  $("close-reserve").onclick=()=>{if(!submitting)clearDraft()};
  $("reserve-form").onsubmit=async e=>{
@@ -158,5 +157,5 @@ if(params.get("role")==="idle"&&params.get("workspace")){
  document.addEventListener("visibilitychange",()=>{if(!visible())visibleEvents.clear();void load()});
  const usageTimer=setInterval(()=>{if(visible())void refreshStats()},10000);
  window.addEventListener("pagehide",()=>{clearInterval(usageTimer);stopRefresh();previewGeneration++;priceGeneration++;clearImage();if(draft)URL.revokeObjectURL(draft.url);draft=null});
- updateBudget();void load();
+ updateBudget();void localeReady.then(load);
 }
