@@ -193,15 +193,13 @@ function renderWorkspaces(workspaces, busy, connected) {
     const heading = document.createElement('strong');
     heading.textContent = workspace.name;
     header.append(heading);
-    if (workspace.showInMenu !== false) header.append(iconButton("clear", busy || !connected || !workspace.sessions.length,
+    if (workspace.showInMenu !== false && workspace.sessions.length) header.append(iconButton("clear", busy || !connected,
       () => showConfirmation("stop-workspace", {workspace:workspace.name}), t("clear_sessions","Clear sessions")));
     const info = document.createElement('div');
     info.className = 'workspace-details';
-    const count = workspace.sessions.length;
-    const sessions = count === 1 ? t("one_session","$1 session",count) : t("many_sessions","$1 sessions",count);
     info.textContent = workspace.initialized
-      ? t("workspace_stats","$1/$2 available · $3 idle · $4",workspace.available,workspace.poolSize,workspace.idleTabs,sessions)
-      : t("workspace_unavailable","Unavailable · $1",sessions);
+      ? t("workspace_idle","$1 idle",workspace.idleTabs)
+      : t("workspace_unavailable","Unavailable");
     row.append(header);
     if (workspace.showInMenu !== false) row.append(info);
     for (const session of workspace.sessions) {
@@ -388,8 +386,8 @@ async function refresh() {
       el('message').textContent = t("applying_action","Applying WebHelm action…");
     } else if (state.lastResult) {
       el('message').textContent = state.lastResult.ok
-        ? (state.lastResult.deleting ? t('deleting_profile','Deleting Profile…') : state.lastResult.resumed ? t('agent_resumed','User action acknowledged') : state.lastResult.queue_id ? '' : t("last_stopped","Last action: stopped $1 session(s).",state.lastResult.stoppedCount))
-        : t("last_failed","Last action failed: $1",localizeError(state.lastResult.error));
+        ? (state.lastResult.deleting ? t('deleting_profile','Deleting Profile…') : '')
+        : localizeError(state.lastResult.error);
     }
   } catch (error) {
     renderAddCandidate(null);

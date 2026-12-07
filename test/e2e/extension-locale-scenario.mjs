@@ -14,7 +14,7 @@ export async function runLocaleScenario({attach, cdp, evaluate, first, locale, r
     assert.equal(state.lang,zh?'zh-CN':'en');
     assert.equal(state.clear,zh?'清理会话':'Clear sessions');
     assert.equal(state.text,'');assert.equal(state.icon,true);
-    assert.match(state.stats,zh?/1 个会话/:/1 session/);
+    assert.match(state.stats,zh?/^\d+ 空闲$/:/^\d+ idle$/);
     await evaluate(sid,"document.querySelector('.workspace-title button').click()");
     assert.match(await evaluate(sid,"document.querySelector('#confirm-text').textContent"),zh?/停止“WebHelm”中的所有会话/:/Stop all sessions in "WebHelm"/);
     await evaluate(sid,"document.getElementById('cancel').click()");
@@ -56,7 +56,21 @@ export async function runLocaleScenario({attach, cdp, evaluate, first, locale, r
     console.log('EDITABLE HEALAGENT PRESETS PASS',zh?'zh-CN':'en');
     console.log('OFFICIAL TOPUP LABEL PASS',zh?'zh-CN':'en');
     if(process.env.WEBHELM_I18N_ADVANCE_ONLY==='1'){
-      await request({op:'stop',session_id:first.session_id});
+      await waitFor(()=>evaluate(sid,"!!document.querySelector('.workspace-title button:not(:disabled)')"),'clear button enabled');
+      await evaluate(sid,"document.querySelector('.workspace-title button').click()");
+      await waitFor(()=>evaluate(sid,"!document.getElementById('confirmation').hidden && !document.getElementById('confirm').disabled"),'clear confirmation enabled');
+      await evaluate(sid,"document.getElementById('confirm').click()");
+      try{
+        await waitFor(async()=> (await request({op:'list'})).session_count===0,'clear action stops final Session');
+        await waitFor(()=>evaluate(sid,"!!document.querySelector('.workspace-row') && !document.querySelector('.workspace-title button') && !document.querySelector('.session-row') && document.getElementById('message').textContent===''"),'empty workspace menu without clear button or last-action row');
+      }catch(e){
+        console.log('COMPACT MENU DIAGNOSTIC',await evaluate(sid,"document.body.innerText"));
+        console.log('SESSION COUNT',(await request({op:'list'})).session_count);
+        throw e;
+      }
+      const idle=await evaluate(sid,"document.querySelector('.workspace-details').textContent");
+      assert.match(idle,zh?/^\d+ 空闲$/:/^\d+ idle$/);
+      console.log('COMPACT EMPTY WORKSPACE PASS',zh?'zh-CN':'en',idle);
       return;
     }
     const idle=await cdp('Target.createTarget',{url:`chrome-extension://${EXTENSION_ID}/helm.html?workspace=I18n&role=idle`});

@@ -133,7 +133,7 @@ export async function runWorkspaceScenario({RUNTIME_VERSION, attach, beforeMigra
       hasEmptyQueueText:document.body.innerText.includes('No queue entries'),
       height:document.body.scrollHeight,
     })`);
-    return v?.daemon==='Online' && v.groups.length===2 && v.groups.every(group=>/1 session$/.test(group.stats))?v:null;
+    return v?.daemon==='Online' && v.groups.length===2 && v.groups.every(group=>/^\d+ idle$/.test(group.stats))?v:null;
   },'two-group popup');
   assert.equal(displayed.shownVersion,`v${RUNTIME_VERSION}`,'popup must show the published Runtime version');
   assert.equal(displayed.manifestVersion,RUNTIME_VERSION,'Extension must match the published Runtime version');
@@ -144,7 +144,7 @@ export async function runWorkspaceScenario({RUNTIME_VERSION, attach, beforeMigra
   assert.equal(displayed.hasGeneralQueueHeading,false,'no redundant global Queue heading');
   assert.equal(displayed.hasEmptyQueueText,false,'no empty queue placeholder');
   assert.ok(displayed.groups.every(group=>group.action==='Clear sessions'&&group.iconOnly));
-  assert.ok(displayed.groups.every(group=>/1 session$/.test(group.stats)));
+  assert.ok(displayed.groups.every(group=>/^\d+ idle$/.test(group.stats)));
   assert.ok(displayed.height<450,'popup remains compact with two active workspaces');
   console.log('COMPACT WORKSPACE UI',JSON.stringify({groups:displayed.groups,height:displayed.height}));
   // A hidden group is presentation-only: it remains a real Chrome group,
@@ -384,11 +384,8 @@ export async function runWorkspaceScenario({RUNTIME_VERSION, attach, beforeMigra
   assert.equal(customIdle.url,`chrome-extension://${EXTENSION_ID}/helm.html?workspace=Custom&role=idle`);
   console.log('GROUP CLEAN PASS: Custom session stopped; WebHelm session preserved');
 
-  const status=await waitFor(async()=>{
-    const v=await evaluate(popupSid,`document.querySelector('#message').textContent`);
-    return v.includes('stopped 1')?v:null;
-  },'UI status');
-  console.log('POPUP RESULT:',status);
+  await waitFor(async()=>evaluate(popupSid,`(()=>{const row=[...document.querySelectorAll('.workspace-row')].find(r=>r.querySelector('.workspace-title strong')?.textContent==='Custom');return !!row&&!row.querySelector('.workspace-title button')&&document.querySelector('#message').textContent==='';})()`),'empty workspace hides clear control and success message');
+  console.log('COMPACT EMPTY WORKSPACE PASS');
   const stopMain=await request({op:'stop',session_id:main.session_id});
   assert.equal(stopMain.returned_to_idle,true);
   assert.equal(await waitFor(async()=>await badgeText()==='0'?'0':null,'badge final zero'),'0');
@@ -405,8 +402,8 @@ export async function runWorkspaceScenario({RUNTIME_VERSION, attach, beforeMigra
     return !state.keptSites.length;
   },'Keep Alive site removed');
   console.log('KEEP ALIVE RESTORE PASS: saved site survives Session stop, opens for login, and removes cleanly');
-  const buttonsDisabled=await waitFor(async()=>await evaluate(popupSid,`[...document.querySelectorAll('.workspace-title button')].length>0 && [...document.querySelectorAll('.workspace-title button')].every(button=>button.disabled)`)?true:null,'disabled clear-session buttons at zero');
-  assert.equal(buttonsDisabled,true);
+  const buttonsHidden=await waitFor(async()=>await evaluate(popupSid,`document.querySelectorAll('.workspace-row').length>0 && document.querySelectorAll('.workspace-title button').length===0`)?true:null,'clear-session buttons absent at zero');
+  assert.equal(buttonsHidden,true);
   console.log('BADGE PASS: 1 → 0 → 2 → 1 → 0 across real daemon sessions');
   const appOwned=await request({op:'start',workspace:'Custom'});
   const cliOwned=await request({op:'start',workspace:'WebHelm'});
