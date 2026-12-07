@@ -274,7 +274,7 @@ function renderSetup(){
  $("global-healagent").disabled=setupBusy||!setupLoaded;
  $("healagent-preset").disabled=setupBusy||!setupLoaded||!Object.keys(healagentPresets).length;
  $("save-healagent").disabled=setupBusy||!setupLoaded;
- for(const id of ["healagent-system-prompt","healagent-user-prompt"])$(id).disabled=setupBusy||!setupLoaded;
+ $("healagent-instructions").disabled=setupBusy||!setupLoaded;
 }
 async function setupRequest(action,args={}){
  if(setupBusy)return;
@@ -290,8 +290,7 @@ async function setupRequest(action,args={}){
    $("global-healagent").value=data.healagentDisplay??(Array.isArray(setupAgent)?JSON.stringify(setupAgent):setupAgent?.template??"");
    $("healagent-preset").value=Object.keys(healagentPresets).find(k=>healagentPresets[k]===$("global-healagent").value)??"";
    $("global-healagent").dataset.original=$("global-healagent").value;
-   $("healagent-system-prompt").value=setupAgent?.system_prompt??"";
-   $("healagent-user-prompt").value=setupAgent?.user_prompt??"";
+   $("healagent-instructions").value=setupAgent?.instructions??[setupAgent?.system_prompt,setupAgent?.user_prompt].filter(Boolean).join("\n\n");
    $("healagent-legacy").hidden=!Array.isArray(setupAgent);
   }
   $("setup-status").textContent=action==="setup-status"?"":t("settings_saved","Settings saved.");
@@ -324,11 +323,11 @@ $("global-healagent").oninput=()=>{
 };
 $("save-healagent").onclick=()=>{
  try{
-  const template=$("global-healagent").value.trim(),system_prompt=$("healagent-system-prompt").value,user_prompt=$("healagent-user-prompt").value;
-  const legacy=Array.isArray(setupAgent)&&template===$("global-healagent").dataset.original&&!system_prompt&&!user_prompt;
+  const template=$("global-healagent").value.trim(),instructions=$("healagent-instructions").value;
+  const legacy=Array.isArray(setupAgent)&&template===$("global-healagent").dataset.original&&!instructions;
   if(template&&!legacy&&(!template.includes("{system_prompt}")||!template.includes("{user_prompt}")))throw Error();
-  setupRequest("setup-healagent",{healagent:template?(legacy?setupAgent:{template,system_prompt,user_prompt}):null});
- }catch{$("setup-status").textContent=t("invalid_healagent","Enter a CLI template containing {system_prompt} and {user_prompt}, or leave empty.");}
+  setupRequest("setup-healagent",{healagent:template?(legacy?setupAgent:{template,instructions}):null});
+ }catch{$("setup-status").textContent=t("invalid_healagent","Choose a starter template or include both prompt placeholders in your command. Leave empty to turn off.");}
 };
 $("search").addEventListener("input",render);$("reload").onclick=()=>work(async()=>{await refresh();await refreshWallet(true)});
 $("usage-refresh").onclick=()=>work(async()=>{try{await refreshWallet(true)}finally{await refreshStats()}});

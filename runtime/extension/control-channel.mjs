@@ -132,7 +132,7 @@ export class ControlChannel {
       if(action==='setup-healagent'&&healagent!==null){
         const validString=v=>typeof v==='string'&&v.length<=8192&&!v.includes('\0');
         const legacy=Array.isArray(healagent)&&healagent.length>0&&healagent.length<=64&&healagent.every(v=>validString(v)&&v.length>0);
-        const template=healagent&&typeof healagent==='object'&&!Array.isArray(healagent)&&Object.keys(healagent).every(k=>['template','system_prompt','user_prompt'].includes(k))&&validString(healagent.template)&&healagent.template.includes('{system_prompt}')&&healagent.template.includes('{user_prompt}')&&validString(healagent.system_prompt??'')&&validString(healagent.user_prompt??'');
+        const template=healagent&&typeof healagent==='object'&&!Array.isArray(healagent)&&Object.keys(healagent).every(k=>['template','instructions','system_prompt','user_prompt'].includes(k))&&validString(healagent.template)&&healagent.template.includes('{system_prompt}')&&healagent.template.includes('{user_prompt}')&&[healagent.instructions??'',healagent.system_prompt??'',healagent.user_prompt??''].every(v=>typeof v==='string'&&v.length<=16386&&!v.includes('\0'));
         if(!legacy&&!template)throw Error('Invalid HealAgent command');
       }
       if(action==='credits-topup'&&![500,1000,2000].includes(cents))throw Error('Invalid topup amount');

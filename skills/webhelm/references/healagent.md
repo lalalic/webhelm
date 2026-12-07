@@ -25,8 +25,7 @@ webhelm platform run PLATFORM ACTION --session-id SESSION_ID --config input.json
 ```
 
 Both settings also accept a CLI template containing `{system_prompt}` and
-`{user_prompt}`, or a JSON object with `template`, `system_prompt` and
-`user_prompt` fields. In Advance → Setup, select an editable Codex, Claude
+`{user_prompt}`, or a JSON object with `template` and optional `instructions` fields. In Advance → Setup, select an editable Codex, Claude
 Code or Pi starter template, or enter a custom command. User prompts
 supplement the mandatory contract; WebHelm fills the current Action context
 and output schema. Template substitution occurs after argument tokenization,
@@ -34,7 +33,7 @@ without invoking a shell. Do not embed untrusted prompt variables in shell
 programs or executable code. The CLI must return exactly one JSON value
 (or a single JSON code fence) on stdout. CLI templates receive closed stdin;
 existing JSON argv adapters continue to receive the JSON handoff on stdin. The invocation flag overrides the environment. Configure a persistent default
-in Advance → Setup → Global HealAgent. The daemon environment overrides
+in Advance → Setup → Heal Agent. The daemon environment overrides
 that saved default; queued Actions use the daemon environment or saved default.
 Unset everywhere means no provider.
 
@@ -147,3 +146,9 @@ automatically applied or published. Do not include credentials, private page
 data, raw inputs or raw logs. A later maintenance Agent should inspect matching
 records, compare the source hash, review the proposed fix and run tests before
 changing any Action. A verified recovery does not prove the proposed code fix.
+
+Prefer restricting the agent to the WebHelm Skill with read access to its
+documentation and a single WebHelm code execution tool. Neo.app provides
+such a scoped adapter. Implementations should bind execution to the borrowed
+Session in the runtime; never let the model choose another Session. The
+existing Session execution API is the common implementation boundary.

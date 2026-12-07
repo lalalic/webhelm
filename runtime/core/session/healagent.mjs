@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
-import {composePrompts,expandTemplate} from '../../healagent-template.mjs';
+import {composePrompts,expandTemplate,recoveryInstructions} from '../../healagent-template.mjs';
 import {fileURLToPath} from 'node:url';
 import {validateOutput} from '../../action-output.mjs';
 import {readSettings} from '../../webhelm-settings.mjs';
@@ -70,7 +70,7 @@ export async function recoverAction({session,lease,req,providerArgv,resolved,met
     dir=await fs.mkdtemp(path.join(runtime,'healagent-'));
     improve=readSettings(root).helpImproveActions;
     const payload={protocol:'webhelm.healagent.v1',cli:CLI,
-      instructions:'Use the WebHelm Skill and references/healagent.md. Reuse the existing Session ID and current Tab. Only session exec, snapshot and tools are allowed. Do not create, switch, activate or close Tabs or Sessions, invoke other Actions, change source or repeat uncertain writes. Work non-interactively; return exactly the Action output JSON. The original caller owns cleanup. '+(improve?'Optional separate fix proposal at WEBHELM_HEALAGENT_FIX_FILE; never apply it.':'Do not create fix proposals.'),
+      instructions:recoveryInstructions(improve),allow_fix_proposal:improve,
       platform:req.platform,action:req.action,metadata,input:req.config||{},source,...(resolved.bundle?{compiled:true,source_kind:'public_contract'}:{}),session_id:session.session_id,target_id:lease.target,exception:handoff.error,context:handoff.context,logs:[...logs]};
     const candidate=await provider(argv,payload,dir,improve);
     session.healing='verify';

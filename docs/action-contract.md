@@ -72,7 +72,7 @@ are mandatory for recovery. Do not hand off invalid inputs or ambiguous
 irreversible writes unless the verifier and checkpoint make recovery safe.
 
 Provider selection for a direct Action: `--healagent JSON_ARGV` overrides the
-invoking CLI's `WEBHELM_HEALAGENT`, then the daemon's environment, then the saved Global HealAgent in Advance → Setup.
+invoking CLI's `WEBHELM_HEALAGENT`, then the daemon's environment, then the saved Heal Agent in Advance → Setup.
 Durable Queue runs use the daemon environment or saved default. Commands are trusted
 local executable argv arrays, never shell strings or manifest-provided
 executables. No provider is launched when unset or when normal code succeeds.
@@ -150,8 +150,14 @@ ChatGPT delivery gates still apply.
 Use the Advance → Setup starter templates (Codex, Claude Code, Pi) or enter
 a custom command with `{system_prompt}` and `{user_prompt}`. The runtime
 adds the mandatory recovery contract to the system prompt and Action
-context to the user prompt. Save optional prompt preferences separately.
+context to the user prompt. The optional extra instructions are prepended to the user prompt; the system contract is runtime-owned. Legacy prompt preferences are preserved as user-level instructions.
 Commands execute as argv, without a shell; the CLI returns one JSON result
 or a single JSON code fence. Existing JSON argv/stdin adapters stay supported.
 For per-Action overrides, pass a template string or a JSON object with
-`template`, `system_prompt`, and `user_prompt` to `--healagent`.
+`template` and `instructions` to `--healagent`.
+
+Prefer restricting the agent to the WebHelm Skill with read access to its
+documentation and a single WebHelm code execution tool. Neo.app provides
+such a scoped adapter. Implementations should bind execution to the borrowed
+Session in the runtime; never let the model choose another Session. The
+existing Session execution API is the common implementation boundary.

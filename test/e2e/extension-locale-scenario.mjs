@@ -44,13 +44,14 @@ export async function runLocaleScenario({attach, cdp, evaluate, first, locale, r
     await waitFor(()=>evaluate(advanceSid,"!document.getElementById('healagent-preset').disabled"),'HealAgent presets loaded');
     await evaluate(advanceSid,`(()=>{const p=document.getElementById('healagent-preset');p.value='claude';p.dispatchEvent(new Event('change'));})()`);
     assert.match(await evaluate(advanceSid,"document.getElementById('global-healagent').value"),/^claude .*system_prompt.*user_prompt/);
-    await evaluate(advanceSid,`(()=>{const e=document.getElementById('global-healagent');e.value+=' --model test';e.dispatchEvent(new Event('input'));document.getElementById('healagent-system-prompt').value='fixture system';document.getElementById('healagent-user-prompt').value='fixture user';document.getElementById('save-healagent').click();})()`);
+    await evaluate(advanceSid,`(()=>{const e=document.getElementById('global-healagent');e.value+=' --model test';e.dispatchEvent(new Event('input'));document.getElementById('healagent-instructions').value='fixture instructions';document.getElementById('save-healagent').click();})()`);
     await waitFor(()=>evaluate(advanceSid,"!document.getElementById('save-healagent').disabled"),'HealAgent template saved');
     await evaluate(advanceSid,"document.getElementById('setup-refresh').click()");
     await waitFor(()=>evaluate(advanceSid,"!document.getElementById('save-healagent').disabled"),'HealAgent template reloaded');
     assert.match(await evaluate(advanceSid,"document.getElementById('global-healagent').value"),/--model test$/);
-    assert.equal(await evaluate(advanceSid,"document.getElementById('healagent-system-prompt').value"),'fixture system');
-    assert.equal(await evaluate(advanceSid,"document.getElementById('healagent-user-prompt').value"),'fixture user');
+    assert.equal(await evaluate(advanceSid,"document.getElementById('healagent-instructions').value"),'fixture instructions');
+    assert.equal(await evaluate(advanceSid,"document.getElementById('healagent-system-prompt')===null"),true);
+    assert.equal(await evaluate(advanceSid,"document.querySelector('[data-i18n=global_healagent]').textContent"),'Heal Agent');
     assert.equal(await evaluate(advanceSid,"document.getElementById('healagent-preset').value"),'');
     console.log('EDITABLE HEALAGENT PRESETS PASS',zh?'zh-CN':'en');
     console.log('OFFICIAL TOPUP LABEL PASS',zh?'zh-CN':'en');
