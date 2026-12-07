@@ -289,7 +289,7 @@ test('resume request is bound to current request id and dispatched only once',as
 test('Global HealAgent configuration preserves argv across the control mailbox',async()=>{
  const {channel}=build();await channel.poll([]);
  await assert.rejects(channel.requestCommerce('setup-healagent',undefined,undefined,undefined,undefined,undefined,'codex exec'),/Invalid HealAgent/);
- for(const argv of [['/usr/bin/node','/path with spaces/provider.mjs'],null]){
+ for(const argv of [['/usr/bin/node','/path with spaces/provider.mjs'],{template:'agent --system "{system_prompt}" "{user_prompt}"',system_prompt:'custom system',user_prompt:'custom user'},null]){
   const cmd=await channel.requestCommerce('setup-healagent',undefined,undefined,undefined,undefined,undefined,argv);
   assert.deepEqual(await channel.poll([]),{id:cmd.id,action:'setup-healagent',healagent:argv});
   await channel.complete(cmd.id,{ok:true,data:{healagent:argv}});

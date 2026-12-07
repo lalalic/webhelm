@@ -37,8 +37,8 @@ Example:
   'platform run': `webhelm platform run — execute an installed site Action
 
 Usage:
-  webhelm platform run PLATFORM ACTION --session-id SESSION_ID [--config FILE] [--url URL] [--healagent JSON_ARGV]
-  webhelm platform run PLATFORM ACTION --auto-session [--config FILE] [--url URL] [--healagent JSON_ARGV]
+  webhelm platform run PLATFORM ACTION --session-id SESSION_ID [--config FILE] [--url URL] [--healagent TEMPLATE_OR_JSON]
+  webhelm platform run PLATFORM ACTION --auto-session [--config FILE] [--url URL] [--healagent TEMPLATE_OR_JSON]
   webhelm platform run PLATFORM QUEUED_ACTION [--config FILE]
 
 Arguments:
@@ -49,7 +49,7 @@ Options:
   --session-id ID Reuse a caller-owned Session (normal interactive mode)
   --auto-session  Create and release a Session for one self-contained Action
   --config FILE   Read a JSON object of Action-specific inputs (default: {})
-  --healagent JSON_ARGV  Trusted recovery CLI for this direct invocation; overrides WEBHELM_HEALAGENT
+  --healagent TEMPLATE_OR_JSON  Trusted recovery CLI for this direct invocation; overrides WEBHELM_HEALAGENT
   --url URL       Optional initial URL for a browser Action
   -h, --help     Show help without executing an Action
 

@@ -218,10 +218,9 @@ function renderWorkspaces(workspaces, busy, connected) {
       const siteId=originForTab(session.tab_url);
       sessionRow.append(details);
       if (session.user_action) {
-        const message = document.createElement('span');
-        message.className = 'user-action-message';
-        message.textContent = t('waiting_user','Waiting for user') + ': ' + session.user_action.message;
-        details.append(message);
+        title.classList.add('waiting-user');
+        title.setAttribute('aria-label', title.textContent + ' · ' + t('waiting_user','Waiting for user'));
+        title.title = title.textContent + ' · ' + t('waiting_user','Waiting for user') + ': ' + session.user_action.message;
         sessionRow.append(iconButton('resume', busy || !connected, async () => {
           try {
             await rpc('workspace.control.resumeUser', {sessionId:session.session_id, requestId:session.user_action.request_id});

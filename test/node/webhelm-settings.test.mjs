@@ -31,3 +31,16 @@ test('Setup example uses device Node and absolute Codex adapter path without ena
  assert.equal(v.healagentExample[0],process.execPath);
  assert.match(v.healagentExample[1],/[/\\]skills[/\\]webhelm[/\\]scripts[/\\]healagent-codex\.mjs$/);
 });
+
+test('editable template settings preserve prompts and override precedence',()=>{
+ const root=mkdtempSync(join(tmpdir(),'wh-template-settings-'));
+ try{
+  const cfg={template:'agent --system "{system_prompt}" "{user_prompt}"',system_prompt:'custom system',user_prompt:'custom user'};
+  assert.deepEqual(writeHealagent(root,cfg).healagent,cfg);
+  assert.deepEqual(resolveHealagent(root,null,null),cfg);
+  assert.deepEqual(resolveHealagent(root,null,JSON.stringify(cfg)),cfg);
+  assert.deepEqual(resolveHealagent(root,cfg,'["legacy"]'),cfg);
+  assert.equal(setupView(readSettings(root)).healagentDisplay,cfg.template);
+  assert.ok(setupView(readSettings(root)).healagentPresets.pi);
+ }finally{rmSync(root,{recursive:true,force:true})}
+});

@@ -41,7 +41,19 @@
 </div></section>
 <section id="setup-panel" role="tabpanel" aria-labelledby="setup-tab" hidden>
 <div class="usage-heading"><div><p data-i18n="setup_subtitle">WebHelm configuration · This device</p></div><button id="setup-refresh" data-i18n="refresh">Refresh</button></div>
-<div class="setting-row agent-setting"><div><label for="global-healagent" data-i18n="global_healagent">Global HealAgent</label><p id="agent-description" data-i18n="agent_description">Default trusted non-interactive provider, as a JSON argv array. Per-call and environment settings override it. Leave empty to skip recovery unless a per-call or environment provider is configured.</p><div class="agent-command"><input id="global-healagent" type="text" spellcheck="false" placeholder='["/usr/local/bin/node","/Users/your-name/.agents/skills/webhelm/scripts/healagent-codex.mjs"]' aria-describedby="agent-description" disabled><button id="save-healagent" data-i18n="save_healagent" disabled>Save</button></div></div></div>
+<div class="setting-row agent-setting"><div>
+<label for="global-healagent" data-i18n="global_healagent">Global HealAgent</label>
+<p id="agent-description" data-i18n="agent_description">Trusted CLI template. Leave empty to disable the default. WebHelm inserts the mandatory recovery contract and Action context.</p>
+<label class="agent-prompt-label" for="healagent-preset" data-i18n="healagent_preset">CLI template</label>
+<select id="healagent-preset" disabled><option value="" data-i18n="healagent_custom">Custom / existing</option><option value="codex">Codex</option><option value="claude">Claude Code</option><option value="pi">Pi</option></select>
+<div class="agent-command"><input id="global-healagent" type="text" spellcheck="false" placeholder='my-agent --system-prompt "{system_prompt}" --prompt "{user_prompt}"' aria-describedby="agent-description" disabled></div>
+<label class="agent-prompt-label" for="healagent-system-prompt" data-i18n="healagent_system_prompt">Custom system prompt</label>
+<textarea id="healagent-system-prompt" rows="3" maxlength="8192" disabled></textarea>
+<label class="agent-prompt-label" for="healagent-user-prompt" data-i18n="healagent_user_prompt">Custom user prompt</label>
+<textarea id="healagent-user-prompt" rows="3" maxlength="8192" disabled></textarea>
+<p id="healagent-legacy" data-i18n="healagent_legacy" hidden>Existing stdin adapter is preserved. To use custom prompts, supply a template with both prompt variables.</p>
+<div class="agent-command"><button id="save-healagent" data-i18n="save_healagent" disabled>Save</button></div>
+</div></div>
 <div class="setting-row"><div><label for="help-improve-actions" data-i18n="help_improve_actions">Help improve Actions</label><p id="improve-description" data-i18n="improve_description">Let HealAgent save local fix suggestions after recovery. No automatic code changes or uploads. Off by default.</p></div><input id="help-improve-actions" type="checkbox" role="switch" aria-describedby="improve-description" disabled></div>
 <p id="setup-status" role="status" aria-live="polite"></p>
 </section>

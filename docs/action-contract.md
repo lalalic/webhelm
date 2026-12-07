@@ -144,3 +144,14 @@ Actions. Platform sync/publish resolve the linked checkout and use its
 actual Git origin. To publish from the Official developer checkout explicitly,
 set WEBHELM_ACTIONS_HOME to that checkout; the existing review and real
 ChatGPT delivery gates still apply.
+
+### Editable HealAgent CLI templates
+
+Use the Advance → Setup starter templates (Codex, Claude Code, Pi) or enter
+a custom command with `{system_prompt}` and `{user_prompt}`. The runtime
+adds the mandatory recovery contract to the system prompt and Action
+context to the user prompt. Save optional prompt preferences separately.
+Commands execute as argv, without a shell; the CLI returns one JSON result
+or a single JSON code fence. Existing JSON argv/stdin adapters stay supported.
+For per-Action overrides, pass a template string or a JSON object with
+`template`, `system_prompt`, and `user_prompt` to `--healagent`.

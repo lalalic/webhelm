@@ -129,7 +129,12 @@ export class ControlChannel {
       if(['pack-install','pack-remove'].includes(action)&&(!['Official','Public','Local'].includes(registry)||typeof slug!=='string'||!(registry!=='Public'?/^[a-z0-9][a-z0-9-]*$/:/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/).test(slug)||(action==='pack-install'&&(typeof version!=='string'||!(registry==="Local"?/^local$/:registry==="Official"?/^[a-f0-9]{40}$/:/^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/).test(version)))))throw Error('Invalid pack identifier');
       if(platform!==undefined&&(!['Official','Public','Local'].includes(registry)||typeof platform!=='string'||!/^[a-z0-9][a-z0-9-]*$/.test(platform)))throw Error('Invalid platform');
       if(registry==='Local'&&(action!=='pack-remove'||!platform||slug!==platform))throw Error('Invalid local platform');
-      if(action==='setup-healagent'&&healagent!==null&&(!Array.isArray(healagent)||healagent.length===0||healagent.length>64||healagent.some(v=>typeof v!=='string'||!v.length||v.length>8192||v.includes('\0'))))throw Error('Invalid HealAgent command');
+      if(action==='setup-healagent'&&healagent!==null){
+        const validString=v=>typeof v==='string'&&v.length<=8192&&!v.includes('\0');
+        const legacy=Array.isArray(healagent)&&healagent.length>0&&healagent.length<=64&&healagent.every(v=>validString(v)&&v.length>0);
+        const template=healagent&&typeof healagent==='object'&&!Array.isArray(healagent)&&Object.keys(healagent).every(k=>['template','system_prompt','user_prompt'].includes(k))&&validString(healagent.template)&&healagent.template.includes('{system_prompt}')&&healagent.template.includes('{user_prompt}')&&validString(healagent.system_prompt??'')&&validString(healagent.user_prompt??'');
+        if(!legacy&&!template)throw Error('Invalid HealAgent command');
+      }
       if(action==='credits-topup'&&![500,1000,2000].includes(cents))throw Error('Invalid topup amount');
       const state=this.normalize(await this.read());
       if(state.request)throw Error('Another WebHelm operation is already running');

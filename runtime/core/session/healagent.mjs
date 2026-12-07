@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
+import {composePrompts,expandTemplate} from '../../healagent-template.mjs';
 import {fileURLToPath} from 'node:url';
 import {validateOutput} from '../../action-output.mjs';
 import {readSettings} from '../../webhelm-settings.mjs';
@@ -11,7 +12,9 @@ import {saveFixProposal} from './healagent-fixes.mjs';
 const CLI=fileURLToPath(new URL('../../../bin/webhelm.mjs',import.meta.url));
 const LIMIT=1_000_000;
 export async function invokeProvider(argv,payload,dir,improve,timeout=150000){
+  const template=!Array.isArray(argv);
   const input=JSON.stringify(payload);
+  if(template)argv=expandTemplate(argv,composePrompts(argv,payload));
   if(Buffer.byteLength(input)>LIMIT)throw Error('HealAgent context too large');
   const env={...process.env,WEBHELM_HEALAGENT_CONTEXT_DIR:dir,WEBHELM_HEALAGENT_SESSION_ID:payload.session_id,
     WEBHELM_HEALAGENT_CLI:CLI,WEBHELM_SOCKET:ipcEndpoint(process.env.WEBHELM_RUNTIME_DIR||RUNTIME_DIR)};
@@ -30,13 +33,17 @@ export async function invokeProvider(argv,payload,dir,improve,timeout=150000){
     child.on('error',e=>finish(Error('HealAgent launch: '+e.message)));
     child.stdout.on('data',chunk=>{size+=chunk.length;if(size>LIMIT)finish(Error('HealAgent output too large'));else chunks.push(chunk);});
     child.stderr.resume();
-    child.stdin.on('error',e=>finish(Error('HealAgent input failed: '+e.message)));
+    child.stdin.on('error',e=>{if(!template||e.code!=='EPIPE')finish(Error('HealAgent input failed: '+e.message));});
     child.on('close',code=>{
       if(code!==0)return finish(Error('HealAgent exited '+code));
-      try{finish(null,JSON.parse(Buffer.concat(chunks).toString('utf8')));}
+      try{
+        const text=Buffer.concat(chunks).toString('utf8').trim();
+        const fenced=template&&text.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+        finish(null,JSON.parse(fenced?fenced[1]:text));
+      }
       catch{finish(Error('HealAgent must return a single JSON result'));}
     });
-    child.stdin.end(input);
+    child.stdin.end(template?undefined:input);
   });
 }
 export function prepareHeal(session){

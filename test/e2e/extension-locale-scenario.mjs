@@ -19,6 +19,18 @@ export async function runLocaleScenario({attach, cdp, evaluate, first, locale, r
     assert.match(await evaluate(sid,"document.querySelector('#confirm-text').textContent"),zh?/停止“WebHelm”中的所有会话/:/Stop all sessions in "WebHelm"/);
     await evaluate(sid,"document.getElementById('cancel').click()");
     assert.equal((await request({op:'list'})).session_count,1);
+    const asked=await request({op:'ask-user',session_id:first.session_id,message:'Long handoff detail that must not appear in popup'});
+    assert.equal(asked.status,'waiting_user');
+    await waitFor(()=>evaluate(sid,"!!document.querySelector('.tab-title.waiting-user')"),'red waiting-user title');
+    assert.equal(await evaluate(sid,"document.querySelector('.tab-title.waiting-user').textContent"),'Locale test');
+    assert.equal(await evaluate(sid,"!!document.querySelector('.user-action-message')"),false);
+    assert.match(await evaluate(sid,"document.querySelector('.tab-title.waiting-user').title"),/Long handoff detail/);
+    assert.equal(await evaluate(sid,"document.body.innerText.includes('Long handoff detail')"),false);
+    assert.match(await evaluate(sid,"getComputedStyle(document.querySelector('.tab-title.waiting-user')).color"),/^rgb\((196, 43, 60|255, 156, 168)\)$/);
+    // The localized button's accessible name is the actual catalog value.
+    await evaluate(sid,"document.querySelector('.session-row button[aria-label='+JSON.stringify(chrome.i18n.getMessage('resume_agent'))+']')?.click()");
+    await waitFor(()=>evaluate(sid,"!document.querySelector('.tab-title.waiting-user')"),'waiting title cleared on resume');
+    console.log('WAITING USER TITLE PASS',zh?'zh-CN':'en');
     const advance=await cdp('Target.createTarget',{url:`chrome-extension://${EXTENSION_ID}/actions.html`});
     const advanceSid=await attach(advance.targetId);
     await waitFor(()=>evaluate(advanceSid,`document.readyState==='complete' && document.getElementById('usage-tab')?.textContent===${JSON.stringify(zh?'用量':'Usage')}`),'localized Advance loaded');
@@ -28,6 +40,19 @@ export async function runLocaleScenario({attach, cdp, evaluate, first, locale, r
     assert.equal(await evaluate(advanceSid,"document.querySelector('.wallet-label').textContent"),zh?'官方 Actions：':'Official Actions:');
     assert.match(await evaluate(advanceSid,"document.querySelector('[data-i18n=payment_note]').textContent"),zh?/仅限官方 Actions/:/^Official Actions only:/);
     assert.equal(await evaluate(advanceSid,"document.getElementById('search').placeholder"),zh?'搜索平台和操作':'Search platforms and actions');
+    await evaluate(advanceSid,"document.getElementById('setup-tab').click()");
+    await waitFor(()=>evaluate(advanceSid,"!document.getElementById('healagent-preset').disabled"),'HealAgent presets loaded');
+    await evaluate(advanceSid,`(()=>{const p=document.getElementById('healagent-preset');p.value='claude';p.dispatchEvent(new Event('change'));})()`);
+    assert.match(await evaluate(advanceSid,"document.getElementById('global-healagent').value"),/^claude .*system_prompt.*user_prompt/);
+    await evaluate(advanceSid,`(()=>{const e=document.getElementById('global-healagent');e.value+=' --model test';e.dispatchEvent(new Event('input'));document.getElementById('healagent-system-prompt').value='fixture system';document.getElementById('healagent-user-prompt').value='fixture user';document.getElementById('save-healagent').click();})()`);
+    await waitFor(()=>evaluate(advanceSid,"!document.getElementById('save-healagent').disabled"),'HealAgent template saved');
+    await evaluate(advanceSid,"document.getElementById('setup-refresh').click()");
+    await waitFor(()=>evaluate(advanceSid,"!document.getElementById('save-healagent').disabled"),'HealAgent template reloaded');
+    assert.match(await evaluate(advanceSid,"document.getElementById('global-healagent').value"),/--model test$/);
+    assert.equal(await evaluate(advanceSid,"document.getElementById('healagent-system-prompt').value"),'fixture system');
+    assert.equal(await evaluate(advanceSid,"document.getElementById('healagent-user-prompt').value"),'fixture user');
+    assert.equal(await evaluate(advanceSid,"document.getElementById('healagent-preset').value"),'');
+    console.log('EDITABLE HEALAGENT PRESETS PASS',zh?'zh-CN':'en');
     console.log('OFFICIAL TOPUP LABEL PASS',zh?'zh-CN':'en');
     if(process.env.WEBHELM_I18N_ADVANCE_ONLY==='1'){
       await request({op:'stop',session_id:first.session_id});

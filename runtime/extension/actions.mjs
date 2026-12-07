@@ -266,12 +266,15 @@ async function refreshStats(){
  $("usage-local-calls").textContent=usageRatio(data.localUsage);
  $("statistics-note").textContent=t("statistics_notice","Anonymous Action statistics are uploaded automatically every 15 minutes.");
 }
+let healagentPresets={};
 function renderSetup(){
  $("help-improve-actions").checked=setupValue;
  $("help-improve-actions").disabled=setupBusy||!setupLoaded;
  $("setup-refresh").disabled=setupBusy;
  $("global-healagent").disabled=setupBusy||!setupLoaded;
+ $("healagent-preset").disabled=setupBusy||!setupLoaded||!Object.keys(healagentPresets).length;
  $("save-healagent").disabled=setupBusy||!setupLoaded;
+ for(const id of ["healagent-system-prompt","healagent-user-prompt"])$(id).disabled=setupBusy||!setupLoaded;
 }
 async function setupRequest(action,args={}){
  if(setupBusy)return;
@@ -280,9 +283,17 @@ async function setupRequest(action,args={}){
  try{
   const data=await request(action,args);
   if(typeof data?.helpImproveActions!=="boolean")throw Error(t("settings_unavailable","Configuration unavailable. Refresh to verify."));
-  if(Array.isArray(data.healagentExample)&&data.healagentExample.length===2&&data.healagentExample.every(v=>typeof v==="string"))$("global-healagent").placeholder=JSON.stringify(data.healagentExample);
+  if(typeof data.healagentTemplateExample==="string")$("global-healagent").placeholder=data.healagentTemplateExample;
+  healagentPresets=data.healagentPresets??{};
   setupValue=data.helpImproveActions;setupAgent=data.healagent??null;setupLoaded=true;
-  if(action==="setup-status"||action==="setup-healagent")$("global-healagent").value=setupAgent?JSON.stringify(setupAgent):"";
+  if(action==="setup-status"||action==="setup-healagent"){
+   $("global-healagent").value=data.healagentDisplay??(Array.isArray(setupAgent)?JSON.stringify(setupAgent):setupAgent?.template??"");
+   $("healagent-preset").value=Object.keys(healagentPresets).find(k=>healagentPresets[k]===$("global-healagent").value)??"";
+   $("global-healagent").dataset.original=$("global-healagent").value;
+   $("healagent-system-prompt").value=setupAgent?.system_prompt??"";
+   $("healagent-user-prompt").value=setupAgent?.user_prompt??"";
+   $("healagent-legacy").hidden=!Array.isArray(setupAgent);
+  }
   $("setup-status").textContent=action==="setup-status"?"":t("settings_saved","Settings saved.");
  }catch(e){
   setupLoaded=false;
@@ -304,12 +315,20 @@ $("sponsor-tab").onclick=()=>selectTab("sponsor");
 $("setup-tab").onclick=()=>selectTab("setup");
 $("setup-refresh").onclick=()=>setupRequest("setup-status");
 $("help-improve-actions").onchange=e=>setupRequest(e.target.checked?"setup-improve-enable":"setup-improve-disable");
+$("healagent-preset").onchange=()=>{
+ const value=healagentPresets[$("healagent-preset").value];
+ if(typeof value==="string")$("global-healagent").value=value;
+};
+$("global-healagent").oninput=()=>{
+ $("healagent-preset").value=Object.keys(healagentPresets).find(k=>healagentPresets[k]===$("global-healagent").value)??"";
+};
 $("save-healagent").onclick=()=>{
  try{
-  const raw=$("global-healagent").value.trim(),argv=raw?JSON.parse(raw):null;
-  if(raw&&(!Array.isArray(argv)||!argv.length||argv.length>64||argv.some(v=>typeof v!=="string"||!v.length||v.length>8192||v.includes("\0"))))throw Error();
-  setupRequest("setup-healagent",{healagent:argv});
- }catch{$("setup-status").textContent=t("invalid_healagent","Enter a JSON array of executable and arguments, or leave empty.");}
+  const template=$("global-healagent").value.trim(),system_prompt=$("healagent-system-prompt").value,user_prompt=$("healagent-user-prompt").value;
+  const legacy=Array.isArray(setupAgent)&&template===$("global-healagent").dataset.original&&!system_prompt&&!user_prompt;
+  if(template&&!legacy&&(!template.includes("{system_prompt}")||!template.includes("{user_prompt}")))throw Error();
+  setupRequest("setup-healagent",{healagent:template?(legacy?setupAgent:{template,system_prompt,user_prompt}):null});
+ }catch{$("setup-status").textContent=t("invalid_healagent","Enter a CLI template containing {system_prompt} and {user_prompt}, or leave empty.");}
 };
 $("search").addEventListener("input",render);$("reload").onclick=()=>work(async()=>{await refresh();await refreshWallet(true)});
 $("usage-refresh").onclick=()=>work(async()=>{try{await refreshWallet(true)}finally{await refreshStats()}});

@@ -1,4 +1,5 @@
 // Local runtime preferences. Only trusted local configuration selects providers.
+import {displayCommand,healagentPresets} from "./healagent-template.mjs";
 import {healagentCommand} from "./action-output.mjs";
 import {readFileSync,writeFileSync,renameSync,rmSync,mkdirSync,openSync,closeSync,lstatSync} from 'node:fs';
 import {join} from 'node:path';
@@ -20,7 +21,7 @@ export function writeSettings(root,enabled){
   return patchSettings(root,{helpImproveActions:enabled});
 }
 export function writeHealagent(root,argv){
-  if(argv!==null&&!Array.isArray(argv))throw Error("Expected HealAgent JSON argv array or null");
+  if(argv!==null&&!Array.isArray(argv)&&(typeof argv!=="object"||argv===undefined))throw Error("Expected HealAgent template configuration, argv array or null");
   return patchSettings(root,{healagent:healagentCommand(argv)});
 }
 export function patchSettings(root,patch){
@@ -39,5 +40,5 @@ export function patchSettings(root,patch){
 export function resolveHealagent(root,override,environment=process.env.WEBHELM_HEALAGENT){return healagentCommand(override??environment??rawSettings(root).healagent)}
 
 export function setupView(settings){
- return {...settings,healagentExample:[process.execPath,join(homedir(),'.agents','skills','webhelm','scripts','healagent-codex.mjs')]};
+ return {...settings,healagentPresets,healagentTemplateExample:'my-agent --system-prompt "{system_prompt}" --prompt "{user_prompt}"',healagentDisplay:Array.isArray(settings.healagent)?displayCommand(settings.healagent):settings.healagent?.template??"",healagentExample:[process.execPath,join(homedir(),'.agents','skills','webhelm','scripts','healagent-codex.mjs')]};
 }

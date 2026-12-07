@@ -1,3 +1,4 @@
+import {templateConfig} from "./healagent-template.mjs";
 // JSON Schema subset: deliberately reject unsupported keywords, rather than
 // silently accepting a contract whose assertions we do not implement.
 const kinds=new Set(['object','array','string','number','integer','boolean','null']);
@@ -57,7 +58,13 @@ export function validateOutput(schema,value,path='output'){
 }
 export function healagentCommand(value){
   if(value===undefined||value===null||value==='')return null;
-  const argv=typeof value==='string'?JSON.parse(value):value;
+  let argv=value;
+  if(typeof value==='string'){
+    const trimmed=value.trim();
+    if(!trimmed)return null;
+    argv=/^[\[{]/.test(trimmed)?JSON.parse(trimmed):{template:trimmed};
+  }
+  if(argv&&typeof argv==='object'&&!Array.isArray(argv))return templateConfig(argv);
   if(!Array.isArray(argv)||!argv.length||argv.length>64||argv.some(s=>typeof s!=='string'||!s.length||s.length>8192||s.includes('\0')))
     throw Error('HealAgent command must be a nonempty JSON argv array');
   return argv;

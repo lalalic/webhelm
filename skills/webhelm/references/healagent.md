@@ -24,15 +24,23 @@ webhelm platform run PLATFORM ACTION --session-id SESSION_ID --config input.json
   --healagent '["/absolute/path/to/provider"]'
 ```
 
-Both settings take a JSON argv array (executable followed by arguments),
-not shell syntax. The invocation flag overrides the environment. Configure a persistent default
+Both settings also accept a CLI template containing `{system_prompt}` and
+`{user_prompt}`, or a JSON object with `template`, `system_prompt` and
+`user_prompt` fields. In Advance → Setup, select an editable Codex, Claude
+Code or Pi starter template, or enter a custom command. User prompts
+supplement the mandatory contract; WebHelm fills the current Action context
+and output schema. Template substitution occurs after argument tokenization,
+without invoking a shell. Do not embed untrusted prompt variables in shell
+programs or executable code. The CLI must return exactly one JSON value
+(or a single JSON code fence) on stdout. CLI templates receive closed stdin;
+existing JSON argv adapters continue to receive the JSON handoff on stdin. The invocation flag overrides the environment. Configure a persistent default
 in Advance → Setup → Global HealAgent. The daemon environment overrides
 that saved default; queued Actions use the daemon environment or saved default.
 Unset everywhere means no provider.
 
 ## Provider protocol: webhelm.healagent.v1
 
-Read one UTF-8 JSON document from stdin until EOF. Example handoff:
+Legacy argv adapters read one UTF-8 JSON document from stdin until EOF. Template CLIs receive the same document in the composed user prompt. Example handoff:
 
 ```json
 {

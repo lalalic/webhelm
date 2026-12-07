@@ -31,7 +31,6 @@
     .workspace-details { color:light-dark(var(--muted),#acb8c9); font-size:11px; margin:2px 0 0; white-space:nowrap; }
     .session-row { display:flex; align-items:center; gap:8px; padding:5px 0 0; }
     .session-info { min-width:0; flex:1; }
-    .session-info span.user-action-message { color:light-dark(#c42b3c,#ff9ca8); overflow-wrap:anywhere; white-space:pre-wrap; }
     .session-info strong { display:block; font-size:12px; }
     .session-info span { display:block; color:light-dark(var(--muted),#acb8c9); font-size:11px; }
     .session-row button { width:auto; padding:5px 9px; font-size:11px; }
@@ -65,6 +64,7 @@
     .queue-row button.queue-remove { flex:0 0 20px; width:20px; height:20px; padding:0; border:0; background:transparent; color:light-dark(var(--muted),#acb8c9); font-size:16px; font-weight:400; line-height:18px; }
     button.tab-title { flex:1; min-width:0; width:100%; padding:0; border:0; border-radius:2px; background:transparent; color:inherit; text-align:left; font-size:12px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:pointer; }
     .queue-title { flex:1; min-width:0; font-size:10px; font-weight:400; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    button.tab-title.waiting-user { color:light-dark(#c42b3c,#ff9ca8); }
     button.tab-title:hover { text-decoration:underline; }
     button.tab-title:disabled { cursor:default; text-decoration:none; }
     .session-info, .queue-info { overflow:hidden; }
