@@ -5,31 +5,11 @@ import {setTimeout as sleep} from 'node:timers/promises';
 import {stageExtension,EXTENSION_ID} from '../../runtime/extension-manager.mjs';
 
 export async function runCreditsScenario({attach, cdp, env, evaluate, first, mockPlatform, mockPlatforms, request, waitFor}) {
-    const {LocalCredits}=await import('../../runtime/local-credits.mjs');
-    const local=new LocalCredits(path.join(env.WEBHELM_CONFIG_ROOT,'credits.sqlite3'));
+    const fixtureBundle=process.env.WEBHELM_TEST_BILLING_BUNDLE;
     const paidFixture=process.env.WEBHELM_TEST_PAID_ORDER_FILE;
-    const initial=paidFixture?1500:20;
-    if(paidFixture){
-      const fixture=JSON.parse(fs.readFileSync(paidFixture,'utf8'));
-      assert.equal(local.status().balance,1000);
-      // Transfer only an isolated pending payment identity, not a balance.
-      local.db.prepare('UPDATE wallet SET id=?').run(fixture.walletId);
-      local.db.prepare('INSERT INTO pending_topups(id,cents) VALUES(?,500)').run(fixture.id);
-      local.close();
-      const target=await cdp('Target.createTarget',{url:`chrome-extension://${EXTENSION_ID}/actions.html`});
-      const sid=await attach(target.targetId);
-      await waitFor(()=>evaluate(sid,"document.getElementById('balance')?.textContent==='1500' && !document.getElementById('reload').disabled"),'actual signed receipt automatically imported via Advance',250);
-      const dir=process.env.WEBHELM_USER_EVIDENCE_DIR;
-      if(dir){fs.mkdirSync(dir,{recursive:true});const image=await cdp('Page.captureScreenshot',{format:'png'},sid);fs.writeFileSync(path.join(dir,'stripe-topup-neo-master.png'),Buffer.from(image.data,'base64'));}
-      await evaluate(sid,"document.getElementById('usage-tab').click()");
-      await waitFor(()=>evaluate(sid,"!document.getElementById('usage-panel').hidden && !document.getElementById('usage-refresh').disabled"),'receipt recheck via Usage',200);
-      assert.equal((await request({op:'credits-status'})).balance,1500);
-      await cdp('Target.closeTarget',{targetId:target.targetId});
-    }else{
-      // Isolated local regression fixture only, no real user balance or payment.
-      local.db.prepare('UPDATE wallet SET balance=20').run();
-      local.close();
-    }
+    const dir=process.env.WEBHELM_USER_EVIDENCE_DIR;
+    assert.equal((await request({op:'credits-status'})).available,false);
+    assert.equal(fs.existsSync(path.join(env.WEBHELM_CONFIG_ROOT,'credits.sqlite3')),false);
     fs.writeFileSync(path.join(mockPlatform,'manifest.yaml'),`platform: e2e-platform
 display_name: E2E Platform
 description: Inspect and read fixture pages.
@@ -62,44 +42,71 @@ actions:
     fs.writeFileSync(path.join(mockPlatform,'actions','failure.mjs'),"export async function run(){throw Error('synthetic failure')}");
     const run=action=>request({op:'platform-run',platform:'e2e-platform',action,auto_session:true,url:'https://webhelm.qili2.com/docs',config:{}});
     await request({op:'stop',session_id:first.session_id});
-    const free=await run('free');assert.equal(free.result.ok,true);assert.equal(free.result.credits.charged,0);
-    const three=run('three');
-    await sleep(500);
-    assert.equal((await request({op:'credits-status'})).balance,initial,'wallet balance must remain unchanged during execution');
-    assert.equal((await three).result.credits.charged,3);
-    assert.equal((await run('seven')).result.credits.charged,7);
+    for(const action of ['free','three','seven','expensive']){
+      const result=await run(action);assert.equal(result.result.ok,true,JSON.stringify(result));
+      assert.equal(result.result.credits.charged,0,'Local Actions are always free');
+    }
     assert.equal((await run('failure')).result.ok,false);
-    assert.equal((await run('expensive')).result.ok,false);
-    const manifestFile=path.join(mockPlatform,'manifest.yaml'),originalManifest=fs.readFileSync(manifestFile,'utf8');
-    fs.writeFileSync(path.join(mockPlatform,'actions','ambiguous.mjs'),"export async function run(){return {status:'login_required'}}");
-    fs.writeFileSync(path.join(mockPlatform,'actions','heartbeat-test.mjs'),"export async function run(){return {status:'alive'}}");
-    fs.writeFileSync(manifestFile,originalManifest+"\n  ambiguous:\n    path: actions/ambiguous.mjs\n    credits: 4\n  heartbeat: actions/heartbeat-test.mjs\n");
-    const ambiguous=await run('ambiguous');assert.equal(ambiguous.result.credits.charged,0);
-    const heartbeat=await run('heartbeat');assert.equal(heartbeat.result.credits.charged,0);
-    fs.writeFileSync(manifestFile,originalManifest);
-    const wallet=await request({op:'credits-status'});
-    assert.equal(wallet.balance,initial-10);
-    assert.ok(!wallet.history.some(x=>x.action==='heartbeat'));
-    assert.equal(wallet.history.find(x=>x.action==='ambiguous').state,'released');
-    assert.equal(wallet.history.filter(x=>x.state==='completed').reduce((n,x)=>n+x.credits,0),10);
-    assert.equal(wallet.history.find(x=>x.action==='failure').state,'released');
-    assert.ok(!wallet.history.some(x=>x.action==='expensive'));
-    assert.equal((await request({op:'list'})).sessions.length,0);
+    assert.equal((await request({op:'credits-status'})).available,false);
+    assert.equal(fs.existsSync(path.join(env.WEBHELM_CONFIG_ROOT,'credits.sqlite3')),false);
     const target=await cdp('Target.createTarget',{url:`chrome-extension://${EXTENSION_ID}/actions.html`});
     const sid=await attach(target.targetId);
-    await waitFor(()=>evaluate(sid,`document.getElementById("balance")?.textContent===${JSON.stringify(String(initial-10))}`) ,'local wallet UI readback',100);
-    await waitFor(()=>evaluate(sid,"!document.getElementById('reload').disabled"),'Advance initial load finished',180);
+    await waitFor(()=>evaluate(sid,"document.getElementById('balance')?.textContent==='—' && !document.getElementById('reload').disabled"),'wallet absent without Official pack',180);
     await evaluate(sid,"document.getElementById('usage-tab').click()");
-    await waitFor(()=>evaluate(sid,"!document.getElementById('usage-panel').hidden && document.getElementById('usage-credits').textContent==='10' && document.getElementById('usage-runs').textContent==='3'"),'real usage chart',150);
-    assert.equal(await evaluate(sid,"document.querySelectorAll('#usage-chart .chart-column').length"),30);
-    assert.equal(await evaluate(sid,"document.querySelectorAll('#usage-chart .chart-bar').length"),30);
-    assert.ok(await evaluate(sid,"document.getElementById('history').innerText.includes('e2e-platform/seven')"));
-    await waitFor(()=>evaluate(sid,"!document.getElementById('usage-refresh').disabled"),'Usage refresh finished',180);
+    await waitFor(()=>evaluate(sid,"!document.getElementById('usage-panel').hidden && !document.getElementById('usage-refresh').disabled"),'Usage independent of Billing',180);
+    assert.ok(await evaluate(sid,"document.getElementById('topup').disabled && !!document.getElementById('statistics-note')"));
     assert.equal(await evaluate(sid,"!!document.querySelector('#stats-consent,#ads-stats-consent')"),false);
-    assert.ok(await evaluate(sid,"!!document.getElementById('statistics-note')"));
     assert.equal((await request({op:'stats-status'})).enabled,false);
-    const dir=process.env.WEBHELM_USER_EVIDENCE_DIR;
-    if(dir){fs.mkdirSync(dir,{recursive:true});const image=await cdp('Page.captureScreenshot',{format:'png'},sid);fs.writeFileSync(path.join(dir,paidFixture?'stripe-spend-neo-master.png':`local-credits-${process.env.WEBHELM_TEST_NODE||'neo-master'}.png`),Buffer.from(image.data,'base64'));}
+    console.log('NO PACK PASS: free Local Actions run in real Chrome, no wallet is created, Statistics UI remains available.');
+    if(fixtureBundle){
+      // Only a privately built signed fixture; never install an unsigned billing provider.
+      const manifest=JSON.parse(fs.readFileSync(path.join(fixtureBundle,'manifest.json'),'utf8'));
+      assert.ok(manifest.manifests['billing-fixture']);
+      const base=path.join(env.WEBHELM_PACKS_HOME,'webhelm-actions'),dest=path.join(base,'versions',manifest.version);
+      fs.mkdirSync(dest,{recursive:true});
+      for(const name of ['official-actions.mjs','manifest.json','manifest.sig'])fs.copyFileSync(path.join(fixtureBundle,name),path.join(dest,name));
+      fs.symlinkSync(dest,path.join(base,'current'),'dir');
+      if(paidFixture){
+        // Preserve the optional real receipt acceptance without touching a live user wallet.
+        const {DatabaseSync}=await import('node:sqlite');
+        const fixture=JSON.parse(fs.readFileSync(paidFixture,'utf8'));
+        const db=new DatabaseSync(path.join(env.WEBHELM_CONFIG_ROOT,'credits.sqlite3'));
+        db.exec("CREATE TABLE wallet(id TEXT PRIMARY KEY,balance INTEGER NOT NULL); CREATE TABLE pending_topups(id TEXT PRIMARY KEY,cents INTEGER NOT NULL,state TEXT NOT NULL DEFAULT 'pending');");
+        db.prepare('INSERT INTO wallet VALUES(?,0)').run(fixture.walletId);
+        db.prepare('INSERT INTO pending_topups(id,cents) VALUES(?,500)').run(fixture.id);db.close();
+      }
+      const initial=paidFixture?1500:1000;
+      await evaluate(sid,"document.getElementById('usage-refresh').click()");
+      await waitFor(()=>evaluate(sid,`document.getElementById('balance')?.textContent===${JSON.stringify(String(initial))} && !document.getElementById('usage-refresh').disabled`),'signed wallet readback and optional receipt',250);
+      const paid=action=>request({op:'platform-run',platform:'billing-fixture',action,auto_session:true,url:'about:blank',config:{}});
+      const free=await paid('free');assert.equal(free.result.ok,true);assert.equal(free.result.credits.charged,0);
+      const pending=paid('three');await sleep(300);
+      assert.equal((await request({op:'credits-status'})).balance,initial);
+      const three=await pending;assert.equal(three.result.ok,true,JSON.stringify(three));assert.equal(three.result.credits.charged,3);
+      assert.equal((await paid('seven')).result.credits.charged,7);
+      assert.equal((await paid('failure')).result.ok,false);
+      assert.equal((await paid('expensive')).result.ok,false);
+      assert.equal((await paid('ambiguous')).result.credits.charged,0);
+      const wallet=await request({op:'credits-status'});
+      assert.equal(wallet.balance,initial-10);
+      assert.equal(wallet.history.filter(x=>x.state==='completed').reduce((n,x)=>n+x.credits,0),10);
+      assert.equal(wallet.history.find(x=>x.action==='failure').state,'released');
+      assert.equal(wallet.history.find(x=>x.action==='ambiguous').state,'released');
+      assert.ok(!wallet.history.some(x=>x.action==='expensive'||x.action==='free'));
+      await evaluate(sid,"document.getElementById('usage-refresh').click()");
+      await waitFor(()=>evaluate(sid,`document.getElementById('balance')?.textContent===${JSON.stringify(String(initial-10))} && document.getElementById('usage-credits').textContent==='10' && document.getElementById('usage-runs').textContent==='2' && !document.getElementById('usage-refresh').disabled`),'signed wallet and paid usage UI',180);
+      assert.ok(await evaluate(sid,"document.getElementById('history').innerText.includes('billing-fixture/seven')"));
+      const {DatabaseSync}=await import('node:sqlite');
+      const db=new DatabaseSync(path.join(env.WEBHELM_CONFIG_ROOT,'credits.sqlite3'));
+      db.exec('UPDATE wallet SET balance=999999');
+      assert.equal((await paid('three')).result.ok,false);
+      assert.equal((await run('free')).result.ok,true,'wallet tampering must not affect Local Actions');
+      db.prepare('UPDATE wallet SET balance=?').run(initial-10);db.close();
+      assert.equal((await request({op:'credits-status'})).balance,initial-10);
+      if(dir){fs.mkdirSync(dir,{recursive:true});const image=await cdp('Page.captureScreenshot',{format:'png'},sid);fs.writeFileSync(path.join(dir,'private-billing-ui.png'),Buffer.from(image.data,'base64'));}
+      fs.unlinkSync(path.join(base,'current'));
+      console.log('SIGNED BILLING PASS: real Chrome, validated success debits, failure/insufficient/ambiguous do not debit, SQLite tampering blocks paid Action only.');
+    }else if(paidFixture)throw Error('WEBHELM_TEST_PAID_ORDER_FILE requires a signed WEBHELM_TEST_BILLING_BUNDLE');
     await cdp('Target.closeTarget',{targetId:target.targetId});
     const menu=await cdp('Target.createTarget',{url:`chrome-extension://${EXTENSION_ID}/popup.html`});
     const menuSid=await attach(menu.targetId);
@@ -147,7 +154,7 @@ actions:
     assert.match(await modalText(),/max_chars: 120/);
     assert.ok(await evaluate(catalogSid,"[...document.querySelectorAll('#platform-dialog button')].some(b=>b.title.endsWith(' --help'))"));
     console.log('ACTION CONTRACT PASS: local manifest title, description, parameter bounds and help command rendered in real Chrome.');
-    assert.match(await modalText(),/7 credits/);
+    assert.doesNotMatch(await modalText(),/7 credits/);
     assert.ok(await evaluate(catalogSid,"[...document.querySelectorAll('#platform-dialog .card-tags')].every(e=>e.children.length<=3)"));
     await closeCard();
     assert.equal(await tag('browser'),'true');
@@ -219,9 +226,8 @@ actions:
       // Complete local checkout coverage: no misleading Install or destructive
       // Remove after the downloaded source is disabled. Test in Official tab
       // and after filtering by a local Action.
-      const installedManifest=path.join(env.WEBHELM_PACKS_HOME,'webhelm-actions','current','platforms','youtube','manifest.yaml');
-      const {parse}=await import('yaml');
-      const officialNames=Object.keys(parse(fs.readFileSync(installedManifest,'utf8')).actions);
+      const installedManifest=path.join(env.WEBHELM_PACKS_HOME,'webhelm-actions','current','manifest.json');
+      const officialNames=Object.keys(JSON.parse(fs.readFileSync(installedManifest,'utf8')).manifests.youtube.actions);
       const localManifest='platform: youtube\nactions:\n'+officialNames.map(n=>'  '+n+': actions/custom.mjs').join('\n')+'\n';
       fs.writeFileSync(path.join(custom,'manifest.yaml'),localManifest);
       await evaluate(catalogSid,"document.getElementById('reload').click()");
@@ -264,5 +270,5 @@ actions:
     if(dir){const image=await cdp('Page.captureScreenshot',{format:'png'},catalogSid);fs.writeFileSync(path.join(dir,'marketplace-platform-cards.png'),Buffer.from(image.data,'base64'));}
     await cdp('Target.closeTarget',{targetId:catalog.targetId});await cdp('Target.closeTarget',{targetId:menu.targetId});
     console.log('MARKETPLACE PASS: toolbar entry, one card per platform, tag tabs, search, modal Action details and prices.');
-    console.log('LOCAL CREDITS PASS: real Chrome and daemon, free/3/7/failed/insufficient, local '+initial+' -> '+(initial-10)+'; '+(paidFixture?'actual signed receipt via UI':'synthetic opening balance')+'; extension readback.');
+    console.log('CREDITS/STATISTICS SEPARATION PASS');
   }

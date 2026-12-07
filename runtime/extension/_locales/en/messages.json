@@ -20,7 +20,7 @@
   "refresh": {"message": "Refresh"},
   "usage_period": {"message": "Last 30 days · Local time · Local device only"},
   "credits_used": {"message": "Credits used"},
-  "successful_runs": {"message": "Successful runs"},
+  "successful_runs": {"message": "Paid successful runs"},
   "daily_credits": {"message": "Daily credits"},
   "today": {"message": "Today"},
   "recent_activity": {"message": "Recent activity"},

@@ -56,7 +56,7 @@ test('official/public/local overlay, conflicts, updates, deletion fallback, publ
  packDir('official-one','2.0.0',{shared:{value:'official-v2',credits:7},base:{value:'base-v2'}});
  assert.equal(await run('base'),'base-v2');assert.equal(await run('shared'),'local');
  put(local,'fixture',{custom:{value:'custom'}});
- assert.equal(await run('shared'),'official-v2');assert.equal(resolveAction('fixture','shared').credits,7);
+ assert.equal(await run('shared'),'official-v2');assert.equal(resolveAction('fixture','shared').credits,0);
  const fixture=npmFixture('1.0.0',{shared:{value:'public'},community:{value:'community'}},'',{webhelm:{platforms:['fixture','second'],tags:['community']}});
  const catalog=await listPublicCatalog({fetch:fixture.fetch});
  assert.equal(catalog.packs[0].slug,fixture.meta.name);assert.equal(catalog.packs[0].installedVersion,null);

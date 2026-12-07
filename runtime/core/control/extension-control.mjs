@@ -111,7 +111,7 @@ async function pollExtensionControl() {
       } else if (action === 'stats-status') {
         response={ok:true,data:{...installationStats().status(),localUsage:installationStats().localUsage()}};
       } else if (action === 'credits-status') {
-        response={ok:true,data:localCredits().status()};
+        response={ok:true,data:await localCredits().status()};
       } else if (action === 'credits-topup') {
         response={ok:true,data:await localCredits().topup(pendingAction.cents)};
       } else if (action === 'credits-refresh') {

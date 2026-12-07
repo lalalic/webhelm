@@ -4,7 +4,7 @@ import {prepareHeal,recoverAction} from './healagent.mjs';
 import {normalizeActionReceipt} from '../../action-sdk/action-receipt.mjs';
 import {validateOutputSchema,validateOutput} from '../../action-output.mjs';
 import {resolveAction,resolveAutomaticAction,validateConfig,contractFor} from '../../platforms.mjs';
-import {localCredits,actionSucceeded} from '../../local-credits.mjs';
+import {officialBilling} from '../../local-credits.mjs';
 import {installationStats} from '../../installation-stats.mjs';
 import {SessionDeadlineError} from '../../session-lifecycle.mjs';
 export function createActionRunner({sessions,createSession,stopSession,makeExtendedHelpers,workerSupervisor}) {
@@ -28,7 +28,7 @@ async function runPlatform(req,automatic=false,onResult=null,keepAlive=false) {
   session.inFlight++;
   try {
     const logs=[];
-    let reservation;
+    let reservation,billing;
     try{
       let resolved,metadata,helpers,credits,heartbeat,value,handoff,lease,providerArgv;
       await session.mutex.run(async()=>{
@@ -37,14 +37,18 @@ async function runPlatform(req,automatic=false,onResult=null,keepAlive=false) {
         validateConfig(platform,action,config,resolved.manifest);
         metadata=contractFor(resolved.manifest,resolved.name);
         if(metadata.output!==undefined)validateOutputSchema(metadata.output);
-        credits=resolved.credits;heartbeat=keepAlive||resolved.name.toLowerCase()==='heartbeat';
+        credits=resolved.bundle?resolved.credits:0;heartbeat=keepAlive||resolved.name.toLowerCase()==='heartbeat';
         providerArgv=heartbeat?null:resolveHealagent(SHARED_CONFIG_ROOT,req.healagent);
         if(heartbeat&&credits!==0)throw Error('Heartbeat Actions must be free');
-        if(!heartbeat)reservation=localCredits().reserve(platform,resolved.name,credits);
+        if(!heartbeat&&resolved.bundle&&credits>0){
+          billing=await officialBilling(resolved.file);
+          if(!billing)throw Error('Update Official Actions to enable paid Actions');
+          reservation=billing.store.reserve(platform,resolved.name,credits);
+        }
         helpers=await makeExtendedHelpers(session);
         const timeout=Math.max(50,Math.min(300000,Number(process.env.WEBHELM_PLATFORM_TIMEOUT_MS)||180000));
         if(!heartbeat)try{installationStats().record(resolved,platform)}catch(error){console.warn("Action statistics write failed: "+error.message)}
-        try{value=await workerSupervisor.run(session,{kind:'action',platform,action,config,resolved:{file:resolved.file,bundle:resolved.bundle}},helpers,logs,timeout);}
+        try{value=await workerSupervisor.run(session,{kind:'action',platform,action,config,resolved:{file:resolved.file,bundle:resolved.bundle},billingReservation:reservation},helpers,logs,timeout);}
         catch(error){
           if(error.name!=='HealAgentRequested')throw error;
           if(!providerArgv){throw Error(JSON.parse(error.message).error);}
@@ -56,17 +60,17 @@ async function runPlatform(req,automatic=false,onResult=null,keepAlive=false) {
         }
       });
       if(handoff){
-        value=await recoverAction({session,lease,req,providerArgv,resolved,metadata,logs,error:handoff,helpers,workerSupervisor});
+        value=await recoverAction({session,lease,req,providerArgv,resolved,metadata,logs,billingReservation:reservation,error:handoff,helpers,workerSupervisor});
         healed=true;
         if(onResult)try{await onResult(helpers,value)}catch{}
       }
-      const success=actionSucceeded(value,req.success,credits);
-      const payment=heartbeat?{charged:0,balance:localCredits().status().balance}:localCredits().settle(reservation,success);
+      const payment=reservation?billing.store.finalize(reservation):{charged:0,balance:null};
       result={ok:true,...(healed?{healed:true}:{}),stdout:actionOutput(logs,value),stderr:'',value,credits:payment};
     }catch(error){
       if(error instanceof SessionDeadlineError)session.poisoned=true;
-      if(reservation)try{localCredits().settle(reservation,false)}catch(settlement){console.warn('Local credits settlement requires review: '+settlement.message)}
-      result={ok:false,stdout:logs.join('\n').slice(-40000),stderr:'',error:error.name+': '+error.message};
+      let payment;
+      if(reservation)try{payment=billing.store.finalize(reservation)}catch(settlement){console.warn('Local credits settlement requires review: '+settlement.message)}
+      result={ok:false,stdout:logs.join('\n').slice(-40000),stderr:'',error:error.name+': '+error.message,...(payment?.charged?{credits:payment}:{})};
     }
   } finally {
     session.inFlight--;session.last_used_at=Date.now();

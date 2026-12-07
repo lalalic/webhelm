@@ -125,7 +125,7 @@ function resolveOverlayAction(platform,name,o){
   if(!file.startsWith(selected.dir+path.sep)||!fs.existsSync(file))throw Error(`Node action missing or outside platform: ${platform}/${name}`);
   const real=fs.realpathSync(file);
   if(!real.startsWith(selected.dir+path.sep))throw Error(`Node action outside platform: ${platform}/${name}`);
-  return {...selected,file:real,credits,source:local?(official.length?'Override':'Local'):selected.kind,packs:official.map(r=>r.pack),profile:{...o.manifest,...selected.manifest}};
+  return {...selected,file:real,credits:selected.bundle?credits:0,source:local?(official.length?'Override':'Local'):selected.kind,packs:official.map(r=>r.pack),profile:{...o.manifest,...selected.manifest}};
 }
 // Resolve policy files using the same local-first semantics, independently of action files.
 export function platformQueueFiles(root=PLATFORMS){

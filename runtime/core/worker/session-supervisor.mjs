@@ -10,7 +10,7 @@ export class ActionWorkerError extends Error {
 }
 
 // A worker is lazy and Session-scoped; it owns both the VM and loaded Actions. The Core continues to own browser
-// capabilities, pending effects, lease release, and all credits/queue state.
+// capabilities, pending effects, lease release, and queue state and the Official billing service invocation.
 export function createSessionSupervisor({entry=ENTRY}={}) {
   const workers=new Map();
   let serial=0;

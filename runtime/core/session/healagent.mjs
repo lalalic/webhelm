@@ -50,7 +50,7 @@ function assertReady(session,lease){
     session.targetId!==lease.target||session.targets.size!==lease.tabs.length||lease.tabs.some(t=>!session.targets.has(t)))
     throw Error('HealAgent changed the target or left concurrent operations/effects');
 }
-export async function recoverAction({session,lease,req,providerArgv,resolved,metadata,logs,error,helpers,workerSupervisor,provider=invokeProvider,root=SHARED_CONFIG_ROOT,runtime=process.env.WEBHELM_RUNTIME_DIR||RUNTIME_DIR}){
+export async function recoverAction({session,lease,req,providerArgv,resolved,metadata,logs,billingReservation, error,helpers,workerSupervisor,provider=invokeProvider,root=SHARED_CONFIG_ROOT,runtime=process.env.WEBHELM_RUNTIME_DIR||RUNTIME_DIR}){
   let dir,source,verified=false,improve=false;
   try{
     const argv=providerArgv;
@@ -71,7 +71,7 @@ export async function recoverAction({session,lease,req,providerArgv,resolved,met
     validateOutput(metadata.output,candidate);
     await session.mutex.run(async()=>{
       assertReady(session,lease);
-      const result=await workerSupervisor.run(session,{kind:'verify',platform:req.platform,action:req.action,config:req.config||{},resolved:{file:resolved.file,bundle:resolved.bundle},output:metadata.output,candidate},helpers,logs,30000);
+      const result=await workerSupervisor.run(session,{kind:'verify',platform:req.platform,action:req.action,config:req.config||{},resolved:{file:resolved.file,bundle:resolved.bundle},output:metadata.output,candidate,billingReservation},helpers,logs,30000);
       if(result!==true)throw Error('HealAgent result failed Action verify()');
       assertReady(session,lease);
     });

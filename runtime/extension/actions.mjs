@@ -220,9 +220,10 @@ function syncButtons(){
  $("reload").disabled=busy;$("usage-refresh").disabled=busy;$("topup").disabled=busy||!billingEnabled||!balanceLoaded;
 }
 function renderWallet(data,fresh=true){
- if(!Number.isSafeInteger(data?.balance))throw Error(t("balance_unavailable","Local balance unavailable"));
- balanceLoaded=fresh;pendingTopups=fresh&&Array.isArray(data.pending)&&data.pending.length>0;
- $("balance").textContent=String(data.balance);
+ if(data?.available===false){data={...data,balance:null,usage:[],history:[],pending:[]};}
+ else if(!Number.isSafeInteger(data?.balance))throw Error(t("balance_unavailable","Local balance unavailable"));
+ balanceLoaded=fresh&&data.balance!==null;pendingTopups=fresh&&Array.isArray(data.pending)&&data.pending.length>0;
+ $("balance").textContent=data.balance===null?"—":String(data.balance);
  const series=usageSeries(data.usage||[]),max=Math.max(1,...series.map(r=>r.credits));
  $("usage-credits").textContent=String(series.reduce((n,r)=>n+r.credits,0));
  $("usage-runs").textContent=String(series.reduce((n,r)=>n+r.runs,0));
@@ -282,7 +283,7 @@ function selectTab(tab){
   $(name+"-panel").hidden=name!==tab;
   $(name+"-tab").setAttribute("aria-selected",String(name===tab));
  }
- if(tab==="usage"&&!busy)work(async()=>{await refreshWallet(true);await refreshStats()});
+ if(tab==="usage"&&!busy)work(async()=>{try{await refreshWallet(true)}finally{await refreshStats()}});
  if(tab==="sponsor")sponsorEditor.activate();
  if(tab==="setup")setupRequest("setup-status");
 }
@@ -300,7 +301,7 @@ $("save-healagent").onclick=()=>{
  }catch{$("setup-status").textContent=t("invalid_healagent","Enter a JSON array of executable and arguments, or leave empty.");}
 };
 $("search").addEventListener("input",render);$("reload").onclick=()=>work(async()=>{await refresh();await refreshWallet(true)});
-$("usage-refresh").onclick=()=>work(async()=>{await refreshWallet(true);await refreshStats()});
+$("usage-refresh").onclick=()=>work(async()=>{try{await refreshWallet(true)}finally{await refreshStats()}});
 $("topup").onclick=()=>work(async()=>{
  const d=await request("credits-topup",{cents:100});
  const url=new URL(d.checkoutUrl);if(url.protocol!=="https:"||url.hostname!=="checkout.stripe.com"||url.username||url.password||url.port)throw Error(t("invalid_checkout","Invalid Stripe checkout link"));

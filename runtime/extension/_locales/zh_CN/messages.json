@@ -20,7 +20,7 @@
   "refresh": {"message": "刷新"},
   "usage_period": {"message": "过去 30 天 · 本地时间 · 仅本机"},
   "credits_used": {"message": "已用点数"},
-  "successful_runs": {"message": "成功执行次数"},
+  "successful_runs": {"message": "付费成功执行次数"},
   "daily_credits": {"message": "每日点数用量"},
   "today": {"message": "今天"},
   "recent_activity": {"message": "近期活动"},

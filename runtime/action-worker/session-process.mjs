@@ -66,7 +66,7 @@ async function receive(msg){
       }};
       const log=(...items)=>emitLog(run,items.map(v=>typeof v==='string'?v:JSON.stringify(v)).join(' '));
       if(msg.kind==='verify')validateOutput(msg.output,msg.candidate);
-      value=await executeActionModule({file:resolved.file,bundle:resolved.bundle,platform,action,helpers,config,log,verify:msg.kind==='verify',candidate:msg.candidate});
+      value=await executeActionModule({file:resolved.file,bundle:resolved.bundle,platform,action,helpers,config,log,verify:msg.kind==='verify',candidate:msg.candidate,billingReservation:msg.billingReservation});
     }
     result={type:'result',run,ok:true,value};
   }catch(error){

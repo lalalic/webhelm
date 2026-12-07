@@ -8,6 +8,7 @@ const root=fs.mkdtempSync(path.join(os.tmpdir(),'wh-node-heal-'));
 process.env.WEBHELM_CONFIG_ROOT=path.join(root,'config');
 process.env.WEBHELM_RUNTIME_DIR=path.join(root,'runtime');
 process.env.WEBHELM_PLATFORM_DIR=path.join(root,'platforms');
+process.env.WEBHELM_PACKS_HOME=path.join(root,'packs');
 process.env.WEBHELM_LOCAL_ROOT=path.join(root,'local');
 process.env.WEBHELM_SOCKET=path.join(root,'ipc.sock');
 fs.mkdirSync(process.env.WEBHELM_CONFIG_ROOT,{recursive:true});
@@ -17,6 +18,7 @@ const {createSessionSupervisor}=await import('../../runtime/core/worker/session-
 const {createIpcServer}=await import('../../runtime/protocol/server.mjs');
 const {writeSettings}=await import('../../runtime/webhelm-settings.mjs');
 const {localCredits}=await import('../../runtime/local-credits.mjs');
+const {installationStats}=await import('../../runtime/installation-stats.mjs');
 const {prepareHeal,invokeProvider}=await import('../../runtime/core/session/healagent.mjs');
 const dir=path.join(process.env.WEBHELM_PLATFORM_DIR,'fixture');
 fs.mkdirSync(path.join(dir,'actions'),{recursive:true});
@@ -97,7 +99,9 @@ test('original Action hands off to a real provider and existing CLI, verifies on
  const records=fs.readdirSync(path.join(process.env.WEBHELM_CONFIG_ROOT,'healagent-fixes')).map(f=>JSON.parse(fs.readFileSync(path.join(process.env.WEBHELM_CONFIG_ROOT,'healagent-fixes',f))));
  assert.deepEqual(records.map(r=>r.recovery_verified).sort(),[false,true]);
  assert.equal(fs.readdirSync(process.env.WEBHELM_RUNTIME_DIR).some(f=>f.startsWith('healagent-')),false);
- assert.deepEqual(localCredits().status().history.map(x=>x.state).sort(),['completed','released','released']);
+ assert.deepEqual(await localCredits().status(),{available:false,balance:null,usage:[],history:[],pending:[]});
+ assert.equal(installationStats().localUsage().totalCalls,3);
+ assert.equal(fs.existsSync(path.join(process.env.WEBHELM_CONFIG_ROOT,'credits.sqlite3')),false);
 });
 test('competing activity or pending effects refuse recovery',()=>{
  assert.throws(()=>prepareHeal({inFlight:2,pendingEffects:0,targetId:'x'}),/competing/);
