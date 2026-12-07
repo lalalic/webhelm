@@ -23,8 +23,10 @@ export async function runLocaleScenario({attach, cdp, evaluate, first, locale, r
     const advanceSid=await attach(advance.targetId);
     await waitFor(()=>evaluate(advanceSid,`document.readyState==='complete' && document.getElementById('usage-tab')?.textContent===${JSON.stringify(zh?'用量':'Usage')}`),'localized Advance loaded');
     assert.equal(await evaluate(advanceSid,"document.getElementById('usage-tab').textContent"),zh?'用量':'Usage');
-    assert.equal(await evaluate(advanceSid,"document.getElementById('topup').textContent"),zh?'官方 Action 充值':'Official Action Topup');
+    assert.equal(await evaluate(advanceSid,"document.getElementById('topup').textContent"),zh?'充值':'Top up');
     assert.equal(await evaluate(advanceSid,"document.getElementById('pay').textContent"),zh?'充值':'Top up');
+    assert.equal(await evaluate(advanceSid,"document.querySelector('.wallet-label').textContent"),zh?'官方 Actions：':'Official Actions:');
+    assert.match(await evaluate(advanceSid,"document.querySelector('[data-i18n=payment_note]').textContent"),zh?/仅限官方 Actions/:/^Official Actions only:/);
     assert.equal(await evaluate(advanceSid,"document.getElementById('search').placeholder"),zh?'搜索平台和操作':'Search platforms and actions');
     console.log('OFFICIAL TOPUP LABEL PASS',zh?'zh-CN':'en');
     if(process.env.WEBHELM_I18N_ADVANCE_ONLY==='1'){

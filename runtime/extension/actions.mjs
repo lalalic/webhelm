@@ -1,4 +1,5 @@
 import {createSponsorEditor} from "./sponsor.mjs";
+import {SOURCES,WORKFLOWS,categoryTags,groupActions,matchesWorkflow,workflowPlatformCount,matchesSource} from "./action-filters.mjs";
 import {platformSummary} from "./platform-summary.mjs";
 import {platformInstallState,platformLogo} from "./platform-install-state.mjs";
 import {t, localizePage, localizeError} from "./i18n.mjs";
@@ -7,7 +8,7 @@ import {usageSeries,localActivityTime,usageRatio} from "./usage.mjs";
 localizePage();
 const sponsorEditor=createSponsorEditor();
 const $=id=>document.getElementById(id);
-let items=[],packs=[],selectedTag="",busy=false,billingEnabled=false,balanceLoaded=false,pendingTopups=false,lastReceiptCheck=0;
+let items=[],packs=[],selectedTag="",selectedSource="",selectedWorkflow="",busy=false,billingEnabled=false,balanceLoaded=false,pendingTopups=false,lastReceiptCheck=0;
 let openedPlatform=null;
 const CACHE_KEY="advance.cache.v1";
 let setupLoaded=false,setupBusy=false,setupValue=false,setupAgent=null;
@@ -68,10 +69,10 @@ async function refresh(){
 function applyCatalog(data){
  if(!Array.isArray(data?.items))throw Error(t("catalog_unavailable","Local catalog did not respond"));
  items=data.items;packs=Array.isArray(data.packs)?data.packs:[];catalogLoaded=true;
- const sources=["Official","Local"];
- const tags=[...sources,...[...new Set([...items.flatMap(x=>[...x.tags,...(x.platformTags||[])]),...packs.flatMap(x=>[...x.tags,...Object.values(x.platformCatalog||{}).flatMap(m=>[...m.tags,...m.actions.flatMap(a=>a.tags)])]),...items.filter(x=>x.blocked).map(x=>x.source)])].filter(t=>!sources.includes(t)&&t!=="Override"&&t!=="Public").sort((a,b)=>a.localeCompare(b))];
+ const tags=categoryTags(items,packs);
  if(selectedTag&&!tags.includes(selectedTag))selectedTag="";
  renderTabs(tags);
+ renderSources();
  const messages=[...(data.errors||[]).map(e=>[e.platform,e.action,e.error].filter(Boolean).join(" · ")),...(data.registryErrors||[]).map(e=>t("registry_error","Registry: $1",[e.pack,e.error].filter(Boolean).join(" · ")))];
  $("status").textContent=messages.join("\n");
 }
@@ -80,17 +81,35 @@ async function work(fn,label=""){
  try{await fn()}catch(e){$("status").textContent=localizeError(e.message)}finally{busy=false;operation="";syncButtons();render()}
 }
 function node(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e}
+function renderSources(){
+ const nav=$("sources"),publicNav=$("public-source"),workflows=$("workflows");
+ if(!nav.children.length)for(const source of SOURCES){
+  const button=node("button",source?sourceLabel(source):t("all_tag","All"));button.type="button";button.dataset.source=source;
+  button.onclick=()=>{selectedSource=source;renderSources();render()};(source==="Public"?publicNav:nav).append(button);
+ }
+ for(const button of $("action-filters").querySelectorAll("[data-source]"))button.setAttribute("aria-pressed",String(button.dataset.source===selectedSource));
+ const labels={"publish":["publish_workflow","Publish ($1)"],"ai-automation":["ai_automation_workflow","AI Automation ($1)"],"content-creation":["content_creation_workflow","Content Creation ($1)"]};
+ if(!workflows.children.length)for(const workflow of WORKFLOWS){
+  const button=node("button");button.type="button";button.id=workflow+"-filter";button.dataset.workflow=workflow;
+  button.onclick=()=>{selectedWorkflow=selectedWorkflow===workflow?"":workflow;renderSources();render()};
+  workflows.append(button);
+ }
+ for(const button of workflows.children){
+  const workflow=button.dataset.workflow;
+  button.textContent=t(...labels[workflow],workflowPlatformCount(items,packs,workflow,selectedSource));
+  button.setAttribute("aria-pressed",String(workflow===selectedWorkflow));
+ }
+}
 function renderTabs(tags){
  const nav=$("tags");nav.replaceChildren();
  for(const tag of ["",...tags]){
-  const button=node("button",tag?sourceLabel(tag):t("all_tag","All"));button.type="button";button.dataset.tag=tag;
+  const button=node("button",tag||t("all_tags","All tags"));button.type="button";button.dataset.tag=tag;
   button.setAttribute("aria-pressed",String(tag===selectedTag));
   button.onclick=()=>{selectedTag=tag;for(const b of nav.querySelectorAll("button"))b.setAttribute("aria-pressed",String(b.dataset.tag===tag));render()};nav.append(button);
  }
 }
+renderSources();
 function platformMetadata(p,platform){return p.platformCatalog?.[platform]}
-function allPlatformTags(p,platform){const m=platformMetadata(p,platform);return [...p.tags,...(m?.tags||[]),...(m?.actions||[]).flatMap(a=>a.tags)]}
-function actionTags(a){return [...a.tags,...(a.platformTags||[])]}
 function showPlatform(platform){
  openedPlatform=platform;
  const meta=packs.find(p=>p.registry==="Official"&&p.platforms.includes(platform))?.platformCatalog?.[platform];
@@ -99,7 +118,7 @@ function showPlatform(platform){
  const previews=(meta?.actions||[]).filter(a=>!names.has(a.name)).map(a=>({...a,platform,source:"Official",preview:true}));
  $("platform-dialog-title").textContent=actual[0]?.platformName||meta?.title||platform;
  const list=$("platform-dialog-actions");list.replaceChildren();
- for(const a of [...actual,...previews]){
+ for(const a of [...actual,...previews].filter(a=>!selectedWorkflow||(matchesWorkflow(a,selectedWorkflow)&&(matchesSource(a.source,selectedSource)||(selectedSource==="Official"&&a.source==="Override"&&(meta?.actions||[]).some(m=>m.name===a.name)))))){
   const row=node("div",undefined,"action-row"),line=node("div",undefined,"action-line");
   line.append(node("strong",a.title),node("span",a.blocked?t("blocked","Blocked"):a.credits===0?t("free","Free"):t("credit_amount","$1 credits",a.credits),"cost"));
   row.append(line,node("p",sourceLabel(a.source||"Local")+(a.preview?" · "+t("available_install","Available to install"):""),"source"));
@@ -138,15 +157,7 @@ function showPlatform(platform){
 $("close-platform-dialog").onclick=()=>$("platform-dialog").close();
 $("platform-dialog").addEventListener("close",()=>{openedPlatform=null});
 function render(){
- const q=$("search").value.trim().toLowerCase(),groups=new Map(),all=new Set([...items.map(a=>a.platform),...packs.flatMap(p=>p.platforms)]);
- const group=platform=>{if(!groups.has(platform))groups.set(platform,{actions:[],packs:[]});return groups.get(platform)};
- for(const a of items){
-  if((!q||[a.title,a.name,a.platform,a.platformName,a.platformDescription,a.description,...actionTags(a)].join(" ").toLowerCase().includes(q))&&(!selectedTag||(actionTags(a).includes(selectedTag)||a.source===selectedTag||(selectedTag==="Local"&&a.source==="Override"))))group(a.platform).actions.push(a);
- }
- for(const p of packs)for(const platform of p.platforms){
-  const m=platformMetadata(p,platform);const tags=allPlatformTags(p,platform);const match=(!q||[platform,p.title,p.description,m?.title,m?.description,...tags,...(m?.actions||[]).flatMap(a=>[a.name,a.title,a.description])].join(" ").toLowerCase().includes(q))&&(!selectedTag||(tags.includes(selectedTag)||p.registry===selectedTag));
-  if(match||groups.has(platform)&&!["Official","Local","Override","Conflict"].includes(selectedTag))group(platform).packs.push(p);
- }
+ const groups=groupActions(items,packs,{query:$("search").value,source:selectedSource,tag:selectedTag,workflow:selectedWorkflow}),all=new Set([...items.map(a=>a.platform),...packs.flatMap(p=>p.platforms)]);
  $("count").textContent=catalogLoaded?t("platform_count","$1 of $2 platforms",groups.size,all.size):busy?t("loading_platforms","Loading installed platforms…"):t("catalog_unavailable","Local catalog did not respond");
  const results=$("results");results.replaceChildren();
  const title=([platform,g])=>g.actions[0]?.platformName||items.find(a=>a.platform===platform)?.platformName||(g.packs[0]?.platformCatalog?.[platform]?.title)||(g.packs[0]?.platforms.length===1?g.packs[0].title:platform)||platform;

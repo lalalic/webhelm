@@ -16,6 +16,10 @@ description: Inspect and read fixture pages.
 tags: [browser]
 actions:
   free: actions/free.mjs
+  publish:
+    path: actions/free.mjs
+    title: Publish fixture
+    tags: [Publishing]
   three:
     path: actions/paid.mjs
     credits: 3
@@ -120,6 +124,7 @@ actions:
     try{await waitFor(()=>evaluate(catalogSid,"document.querySelectorAll('#results .platform-card').length>=2 && !document.getElementById('reload').disabled"),'grouped installed platforms',250)}
     catch(e){console.error('Advance state:',await evaluate(catalogSid,"({count:document.getElementById('count')?.textContent,status:document.getElementById('status')?.textContent,busy:document.getElementById('reload')?.disabled,rows:document.querySelectorAll('.action-row').length})"));throw e}
     const state=()=>evaluate(catalogSid,"document.querySelectorAll('#results .platform-card').length");
+    const source=value=>evaluate(catalogSid,`(()=>{const b=[...document.querySelectorAll('#action-filters [data-source]')].find(b=>b.dataset.source===${JSON.stringify(value)});if(!b)throw Error('missing source');b.click();return b.getAttribute('aria-pressed')})()`);
     const tag=value=>evaluate(catalogSid,`(()=>{const b=[...document.querySelectorAll('#tags button')].find(b=>b.dataset.tag===${JSON.stringify(value)});if(!b)throw Error('missing tag');b.click();return b.getAttribute('aria-pressed')})()`);
     const search=value=>evaluate(catalogSid,`(()=>{const e=document.getElementById('search');e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('input',{bubbles:true}))})()`);
     const openCard=platform=>evaluate(catalogSid,`document.querySelector(${JSON.stringify('[data-platform='+platform+'] .platform-head')}).click()`);
@@ -129,7 +134,7 @@ actions:
     assert.equal(await evaluate(catalogSid,"document.querySelector('[data-platform=e2e-platform] .platform-description').textContent"),"Inspect and read fixture pages.");
     // The floating loader must not occupy any layout space. A real
     // refresh should not move existing cards or search/filter controls.
-    const layout=()=>evaluate(catalogSid,"JSON.stringify(['#search','#tags','#results'].map(q=>{const r=document.querySelector(q).getBoundingClientRect();return [r.x,r.y,r.width]}))");
+    const layout=()=>evaluate(catalogSid,"JSON.stringify(['#search','#action-filters','#tags','#results'].map(q=>{const r=document.querySelector(q).getBoundingClientRect();return [r.x,r.y,r.width]}))");
     const settledLayout=await layout();
     await evaluate(catalogSid,"document.getElementById('reload').click()");
     await waitFor(()=>evaluate(catalogSid,"!document.getElementById('loading-state').hidden && document.getElementById('reload').disabled"),'loading indicator during refresh',100);
@@ -140,7 +145,22 @@ actions:
     assert.equal(await layout(),settledLayout,'settling must not move catalog');
     assert.equal(await evaluate(catalogSid,"document.getElementById('loading-state').getBoundingClientRect().height"),0);
     console.log('STABLE LOADING PASS: same search, tabs and grid geometry before, during and after refresh.');
-    assert.deepEqual(await evaluate(catalogSid,"[...document.querySelectorAll('#tags button')].slice(0,3).map(e=>e.dataset.tag)"),['','Official','Local']);
+    assert.deepEqual(await evaluate(catalogSid,"[...document.querySelectorAll('#action-filters [data-source]')].map(e=>e.dataset.source)"),['','Official','Local','Public']);
+    assert.deepEqual(await evaluate(catalogSid,"[...document.querySelectorAll('#action-filters button')].map(e=>e.dataset.source??e.dataset.workflow)"),['','Official','Local','publish','ai-automation','content-creation','Public']);
+    assert.equal(await evaluate(catalogSid,"!!document.querySelector('#tags [data-tag=Official],#tags [data-tag=Local],#tags [data-tag=Public]')"),false);
+    assert.equal(await source('Local'),'true');
+    assert.equal(await evaluate(catalogSid,"document.getElementById('publish-filter').textContent"),'Publish (1)');
+    await evaluate(catalogSid,"document.getElementById('publish-filter').click()");
+    assert.equal(await state(),1);
+    await openCard('e2e-platform');
+    assert.match(await modalText(),/Publish fixture/);
+    assert.doesNotMatch(await modalText(),/Three credits/);
+    await closeCard();
+    assert.equal(await tag('automation'),'true');assert.equal(await state(),0);
+    await tag('');
+    await evaluate(catalogSid,"document.getElementById('publish-filter').click()");
+    await source('');
+    console.log('SOURCE AND PUBLISH FILTER PASS: independent source, workflow and category filters.');
     assert.equal(await evaluate(catalogSid,"!!document.querySelector('#tags [data-tag=Override]')"),false);
     assert.equal(await evaluate(catalogSid,"document.querySelectorAll('#results .action-row').length"),0);
     assert.equal(await tag('automation'),'true');
@@ -167,16 +187,16 @@ actions:
     // available. A separate explicit local-only flag is used for offline
     // local-credit/UI regressions; never misreport it as official acceptance.
     if(process.env.WEBHELM_LOCAL_REGISTRY_ONLY!=='1'){
-      await tag('Official');
+      await source('Official');
       const packButton=p=>"[data-pack=webhelm-actions][data-registry=Official][data-pack-platform="+p+"]";
       const buttonText=p=>evaluate(catalogSid,`document.querySelector(${JSON.stringify(packButton(p))})?.textContent?.split(' ')[0]`);
       const clickPack=p=>evaluate(catalogSid,`document.querySelector(${JSON.stringify(packButton(p))}).click()`);
       const waitPack=async(p,label,why)=>waitFor(async()=>await buttonText(p)===label&&await evaluate(catalogSid,"!document.getElementById('reload').disabled"),why,600);
       try{await waitFor(()=>evaluate(catalogSid,"[...document.querySelectorAll('#results .platform-mark')].length===11 && [...document.querySelectorAll('#results .platform-mark')].every(e=>e.tagName==='IMG'&&e.complete&&e.naturalWidth>0&&e.src.startsWith(chrome.runtime.getURL('icons/platform-logos/')))"),'all 11 bundled official platform logos loaded',150);}catch(e){console.error("Official catalog/logo state:",await evaluate(catalogSid,"({status:document.getElementById('status').textContent,cardCount:document.querySelectorAll('.platform-card').length,logos:[...document.querySelectorAll('.platform-mark')].map(x=>({src:x.src,complete:x.complete,width:x.naturalWidth}))})"));throw e}
       assert.equal(await evaluate(catalogSid,"document.querySelector('[data-platform=capcut] .platform-mark').alt"),'');
-      await tag('');
+      await source('');await tag('');
       assert.equal(await evaluate(catalogSid,"!!document.querySelector('[data-platform=e2e-platform] .platform-mark')"),false);
-      await tag('Official');
+      await source('Official');
       console.log('PLATFORM LOGOS PASS: 11 bundled site favicons loaded in real Chrome; custom unknown platforms have no icon.');
       const cardLayout=()=>evaluate(catalogSid,"[...document.querySelectorAll('#results .platform-card')].map(c=>({height:c.getBoundingClientRect().height,footer:c.getBoundingClientRect().bottom-c.querySelector('.platform-footer').getBoundingClientRect().bottom,labels:[...c.querySelectorAll('.platform-source')].map(x=>x.dataset.source),text:c.innerText}))");
       const cards=await cardLayout();
@@ -201,7 +221,7 @@ actions:
       fs.writeFileSync(path.join(custom,'actions','custom.mjs'),"export default async()=>({source:'local-override'})");
       fs.writeFileSync(path.join(custom,'actions','extra.mjs'),"export default async()=>({source:'local-extra'})");
       assert.equal((await runInspect()).result.value.source,'local-override');
-      await tag('');await evaluate(catalogSid,"document.getElementById('reload').click()");
+      await source('');await tag('');await evaluate(catalogSid,"document.getElementById('reload').click()");
       await waitFor(()=>evaluate(catalogSid,"!document.getElementById('reload').disabled"),'override refresh finished',250);
       await openCard('youtube');assert.match(await modalText(),/Override/);await closeCard();
       assert.deepEqual(await evaluate(catalogSid,"[...document.querySelectorAll('[data-platform=youtube] .platform-source')].map(e=>e.dataset.source)"),['Official','Local']);
@@ -235,12 +255,12 @@ actions:
       await clickPack('youtube');
       const localRemove="[data-registry=Local][data-pack-platform=youtube]";
       await waitFor(()=>evaluate(catalogSid,`!document.getElementById('reload').disabled && !document.querySelector(${JSON.stringify(packButton('youtube'))}) && !!document.querySelector(${JSON.stringify(localRemove)})`),'full local coverage; remove only downloaded source',600);
-      await tag('Official');assert.equal(await buttonText('youtube'),undefined);
+      await source('Official');assert.equal(await buttonText('youtube'),undefined);
       assert.equal(await evaluate(catalogSid,`document.querySelector(${JSON.stringify(localRemove)}).textContent`),'Remove');
       assert.equal(await evaluate(catalogSid,"document.querySelector('[data-platform=youtube] .platform-heading p').textContent"),officialNames.length+' actions');
       assert.equal(fs.readFileSync(path.join(custom,'manifest.yaml'),'utf8'),localManifest);
       assert.equal((await runInspect()).result.value.source,'local-override');
-      await tag('');await search('youtube');assert.equal(await buttonText('youtube'),undefined);await search('');
+      await source('');await tag('');await search('youtube');assert.equal(await buttonText('youtube'),undefined);await search('');
       await evaluate(catalogSid,`window.confirm=()=>false;document.querySelector(${JSON.stringify(localRemove)}).click()`);
       assert.ok(fs.existsSync(custom),'cancel preserves local folder');
       await evaluate(catalogSid,`window.confirm=()=>true;document.querySelector(${JSON.stringify(localRemove)}).click()`);
@@ -250,7 +270,7 @@ actions:
       console.log('LOCAL COVERAGE PASS: explicit local removal deletes only its fixture folder, leaves Official cache and other platforms intact.');
       console.log('OFFICIAL GITHUB PASS: actual download, read-only browser execution, local override, remove and verified reinstall.');
     }else console.log('LOCAL-ONLY REGRESSION: official download not tested.');
-    await tag('Local');
+    await source('Local');
     await evaluate(catalogSid,"window.confirm=()=>false;document.querySelector('[data-registry=Local][data-pack-platform=e2e-platform]').click()");
     assert.ok(fs.existsSync(mockPlatform));
     // The actual fixture is needed for later keep-alive tests; use a separate
@@ -265,7 +285,7 @@ actions:
     await waitFor(()=>evaluate(catalogSid,"!document.getElementById('reload').disabled && !document.querySelector('[data-platform=delete-fixture]')"),'local fixture removed',400);
     assert.equal(fs.existsSync(deleteFixture),false);assert.ok(fs.existsSync(mockPlatform));
     console.log('LOCAL REMOVE PASS: confirmation cancels deletion; confirmed removal deletes only selected local folder.');
-    assert.equal(await evaluate(catalogSid,"!!document.querySelector('#tags [data-tag=Public]')"),false);assert.equal(await tag(''),'true');
+    assert.equal(await evaluate(catalogSid,"!!document.querySelector('#tags [data-tag=Public]')"),false);assert.equal(await source(''),'true');assert.equal(await tag(''),'true');
     await evaluate(catalogSid,"for(const d of document.querySelectorAll('.platform-card details'))d.open=false");
     if(dir){const image=await cdp('Page.captureScreenshot',{format:'png'},catalogSid);fs.writeFileSync(path.join(dir,'marketplace-platform-cards.png'),Buffer.from(image.data,'base64'));}
     await cdp('Target.closeTarget',{targetId:catalog.targetId});await cdp('Target.closeTarget',{targetId:menu.targetId});

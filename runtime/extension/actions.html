@@ -3,13 +3,14 @@
 <body><header>
 <span class="brand">WebHelm</span>
 <nav class="main-tabs" aria-label="Advance" data-i18n-aria-label="advance"><button type="button" id="actions-tab" aria-selected="true" role="tab" aria-controls="actions-panel" data-i18n="actions">Actions</button><button type="button" id="usage-tab" aria-selected="false" role="tab" aria-controls="usage-panel" data-i18n="usage">Usage</button><button type="button" id="sponsor-tab" aria-selected="false" role="tab" aria-controls="sponsor-panel" data-i18n="sponsor_tab">Sponsor</button><button type="button" id="setup-tab" aria-selected="false" role="tab" aria-controls="setup-panel" data-i18n="setup_tab">Setup</button></nav>
-<div class="wallet"><span><strong id="balance">—</strong> <span data-i18n="credits_unit">credits</span></span><button id="topup" type="button" disabled title="USD 1 = 100 credits" data-i18n-title="topup_price" data-i18n="official_action_topup">Official Action Topup</button></div>
+<div class="wallet" role="group" aria-label="Official Actions credits" data-i18n-aria-label="official_wallet_label"><span class="wallet-label" data-i18n="official_wallet">Official Actions:</span><span class="wallet-balance"><strong id="balance">—</strong> <span data-i18n="credits_unit">credits</span></span><button id="topup" type="button" disabled title="USD 1 = 100 credits" data-i18n-title="topup_price" data-i18n="top_up">Top up</button></div>
 </header>
 <main>
 <div id="loading-state" class="loading-state" role="status" aria-live="polite"><span id="loading-spinner" class="loading-spinner" aria-hidden="true"></span><span id="loading-text" data-i18n="loading">Loading…</span></div>
 <section id="actions-panel" role="tabpanel" aria-labelledby="actions-tab">
 <div class="intro"><input id="search" type="search" aria-label="Search platforms and actions" data-i18n-aria-label="search" placeholder="Search platforms and actions" data-i18n-placeholder="search" autocomplete="off"></div>
-<nav id="tags" class="tag-tabs" aria-label="Filter by tag" data-i18n-aria-label="filter_tag"><button type="button" data-tag="" aria-pressed="true" data-i18n="all">All</button></nav>
+<nav id="action-filters" class="source-tabs" aria-label="Filter by source and workflow" data-i18n-aria-label="filter_source"><div id="sources" role="group" aria-label="Action sources" data-i18n-aria-label="action_sources"></div><div id="workflows" role="group" aria-label="Workflow filters" data-i18n-aria-label="workflow_filters"></div><div id="public-source"></div></nav>
+<nav id="tags" class="tag-tabs" aria-label="Filter by tag" data-i18n-aria-label="filter_tag"><button type="button" data-tag="" aria-pressed="true" data-i18n="all_tags">All tags</button></nav>
 <div class="summary"><span id="count" role="status" data-i18n="loading_platforms">Loading installed platforms…</span><button id="reload" aria-label="Refresh actions" data-i18n-aria-label="refresh_actions" data-i18n="refresh">Refresh</button></div>
 <section id="results" aria-label="Platforms" data-i18n-aria-label="platforms"></section>
 </section>
@@ -45,7 +46,7 @@
 <p id="setup-status" role="status" aria-live="polite"></p>
 </section>
 <p id="status" role="status" aria-live="polite"></p>
-<p class="payment-note" id="payment-note"><span data-i18n="payment_note">1,000 welcome credits per installation · USD 1 = 100 credits · Charged only for successful paid Actions.</span> <span id="payment-availability" data-i18n="payments_unavailable">Payments are not available yet.</span></p>
+<p class="payment-note" id="payment-note"><span data-i18n="payment_note">Official Actions only: 1,000 welcome credits per installation · USD 1 = 100 credits · Credits deducted only for successful paid Official Actions.</span> <span id="payment-availability" data-i18n="payments_unavailable">Payments are not available yet.</span></p>
 </main>
 <dialog id="platform-dialog" aria-labelledby="platform-dialog-title"><div class="dialog-heading"><h2 id="platform-dialog-title"></h2><button id="close-platform-dialog" type="button" data-i18n="close">Close</button></div><div id="platform-dialog-actions"></div></dialog>
 <script type="module" src="actions.mjs"></script></body></html>
