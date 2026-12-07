@@ -17,6 +17,7 @@
     "http://*/*",
     "https://*/*"
   ],
+  "content_scripts": [{"matches":["http://*/*","https://*/*"],"js":["activity-content.mjs"],"run_at":"document_idle"}],
   "background": {
     "service_worker": "service-worker.mjs",
     "type": "module"

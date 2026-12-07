@@ -23,6 +23,19 @@ export async function activeChatThread(chromeApi) {
   return tabs.find(tab => isChatThread(tab.url)) || null;
 }
 
+// Remember the exact previously interacted-with ChatGPT tab for delayed design
+// starts; validate its current URL so a reused tab cannot be misidentified.
+export async function recentChatThread(chromeApi, now=Date.now()) {
+  const saved=(await chromeApi.storage.session.get('webhelm.browser-activity.v1'))['webhelm.browser-activity.v1'];
+  if(!saved || !Number.isSafeInteger(saved.last_chatgpt_at) ||
+     saved.last_chatgpt_at>now || now-saved.last_chatgpt_at>30*60*1000 ||
+     !Number.isSafeInteger(saved.last_chatgpt_tab_id))return null;
+  const tab=await chromeApi.tabs.get(saved.last_chatgpt_tab_id).catch(()=>null);
+  if(!tab || !isChatThread(tab.url) ||
+     new URL(tab.url).pathname.split('/').filter(Boolean).at(-1)!==saved.last_chatgpt_thread_id)return null;
+  return tab;
+}
+
 
 export class DesignMode {
   constructor(chromeApi, manager, control) {
@@ -99,12 +112,12 @@ export class DesignMode {
       throw Error('Agent tab is already in a Split View');
     if (agent.pinned) throw Error('Pinned Session tabs are not supported');
 
-    const chat = await activeChatThread(this.chrome);
-    if (!chat) throw Error('Activate a ChatGPT conversation tab before enabling Design Mode');
+    const chat = await activeChatThread(this.chrome) || await recentChatThread(this.chrome);
+    if (!chat) throw Error('No recently interacted ChatGPT conversation tab on this node');
     const leased = new Set(daemon.sessions.flatMap(s => Array.isArray(s.tabIds) ? s.tabIds : [s.tabId]));
     if (leased.has(chat.id) || [...this.records.values()].some(r => r.chatTabId === chat.id) ||
         (validId(chat.splitViewId) && chat.splitViewId !== -1) || chat.pinned)
-      throw Error('Active ChatGPT tab is already owned, split or pinned');
+      throw Error('ChatGPT tab is already owned, split or pinned');
     const allTabs = await this.chrome.tabs.query({});
     const group = chat.groupId >= 0
       ? await this.chrome.tabGroups.get(chat.groupId).catch(() => null) : null;

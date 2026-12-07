@@ -93,9 +93,7 @@ site, then use `webhelm design start --url URL`, or `webhelm design attach ID`
 for an already owned Session. Use `webhelm design status` to reuse a running
 collaboration, and `webhelm design stop ID` only when the discussion ends.
 
-The user's **current active tab must be a ChatGPT thread** in the same Chrome
-Profile. If not, ask them to activate it; never silently select an unrelated
-background thread. Existing splits may still be exited. While Design Mode is
+Use WebHelm browser activity to select the node, not the active ChatGPT tab. The Extension verifies the previously interacted thread even after tab switching. Existing splits may still be exited. While Design Mode is
 active, the daemon renews its Session; expired/stopped/GC Sessions automatically
 unsplit before release. This is an exception to the one-shot start/stop pattern
 above: **keep one Session open for the entire design discussion**.

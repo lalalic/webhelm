@@ -32,10 +32,7 @@ still requires a phone-testing tool.
 
 ## Agent workflow
 
-1. Confirm the user has an **active ChatGPT conversation Tab** inside the
-   managed WebHelm Chrome Profile. The Extension refuses to split when the
-   active tab is not a ChatGPT thread; it never guesses among background tabs.
-   A Session already in Design Mode can always be exited.
+1. Confirm the target node from WebHelm browser activity footprint, not which ChatGPT tab is currently active. In the selected node's managed Chrome, the Extension accepts the active ChatGPT tab or the previously interacted ChatGPT tab after switching to another site (validating saved tab and thread identity, up to 30 minutes). If neither is verified, do not split unrelated tabs. An active Design Mode Session may always be exited.
 2. Reuse any relevant existing WebHelm Design Session first:
    `webhelm design status`. Reuse its session ID with `webhelm session exec`
    for continued discussion; do not start another browser session each turn.

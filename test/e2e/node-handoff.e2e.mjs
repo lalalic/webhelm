@@ -169,6 +169,16 @@ try{
   console.log('PASS: signed single-file Official Action executes in real Chrome against fixture DOM');
  }
 
+ const footprintPath=path.join(env.WEBHELM_LOCAL_ROOT,'footprint.json');
+ const footprint=await wait(async()=>{
+   if(!fs.existsSync(footprintPath))return null;
+   const value=JSON.parse(fs.readFileSync(footprintPath,'utf8'));
+   return value.schema===1 && Number.isSafeInteger(value.observed_at) ? value:null;
+ },'Extension footprint persisted locally');
+ assert.equal(typeof footprint.active_chatgpt,'boolean');
+ assert.equal(typeof footprint.window_focused,'boolean');
+ assert.ok(!('messages' in footprint) && !('cookies' in footprint));
+ console.log('PASS: actual Extension → daemon writes local activity footprint without an extra Session');
  const idlePort=JSON.parse(fs.readFileSync(path.join(cfg,'settings.json'),'utf8')).idlePort;
  assert.ok(Number.isInteger(idlePort));
  const idleOrigin='http://127.0.0.1:'+idlePort;

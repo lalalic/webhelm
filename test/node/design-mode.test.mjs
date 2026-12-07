@@ -118,7 +118,7 @@ test('cross-window thread moves to Session window and back',async()=>{
 test('does not create a ChatGPT thread if none is open',async()=>{
   const m=mockChrome({chatUrl:'https://chatgpt.com/'});
   const mode=new DesignMode(m.chrome,m.manager,m.control);
-  await assert.rejects(()=>mode.toggle('s1'),/Activate a ChatGPT conversation/);
+  await assert.rejects(()=>mode.toggle('s1'),/No recently interacted ChatGPT conversation/);
   assert.equal(m.splitCalls(),0);
   assert.equal(m.manager.designCompanionTabIds.size,0);
 });
@@ -148,14 +148,29 @@ test('design state is per Session, not a global Chrome mode',async()=>{
   await mode.toggle('s1');
 });
 
-test('refuses a background ChatGPT thread when the active tab is not ChatGPT',async()=>{
+test('refuses an unrelated background ChatGPT thread without prior user interaction',async()=>{
   const m=mockChrome();
   const mode=new DesignMode(m.chrome,m.manager,m.control);
   m.activate(12);
   assert.equal(await activeChatThread(m.chrome),null);
-  await assert.rejects(()=>mode.enableSession('s1'),/Activate a ChatGPT conversation/);
+  await assert.rejects(()=>mode.enableSession('s1'),/No recently interacted ChatGPT conversation/);
   assert.equal(m.splitCalls(),0);
   assert.equal(m.manager.designCompanionTabIds.size,0);
+});
+
+test('delayed Design Mode targets the prior ChatGPT tab after switching to another website',async()=>{
+  const m=mockChrome();
+  const mode=new DesignMode(m.chrome,m.manager,m.control);
+  const chat=m.tabs.find(tab=>tab.id===11);
+  m.activate(12);
+  await m.chrome.storage.session.set({'webhelm.browser-activity.v1':{
+    last_chatgpt_at:Date.now(),last_chatgpt_tab_id:chat.id,
+    last_chatgpt_thread_id:new URL(chat.url).pathname.split('/').pop(),
+  }});
+  const result=await mode.enableSession('s1');
+  assert.equal(result.chatTabId,chat.id);
+  assert.equal(m.splitCalls(),1);
+  await mode.closeSession('s1');
 });
 
 test('exit remains available when another tab becomes active',async()=>{

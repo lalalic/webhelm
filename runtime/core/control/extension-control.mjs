@@ -7,6 +7,7 @@ import {listRegistryCatalog,installMarketplacePack,installOfficialPlatform,remov
 import {listPublicCatalog,installPublicPack,removePublicPack,installedPublicCatalog} from '../../public-packs.mjs';
 import {installationStats} from '../../installation-stats.mjs';
 import {localCredits} from '../../local-credits.mjs';
+import {writeFootprint} from '../../footprint.mjs';
 export function createExtensionControl({state,sessions,pendingLeaseTabIds,extensionCall,heartbeatSession,stopSession,visibleSessions,getQueueRegistry,stopAllSessions,stopWorkspaceSessions,syncInstallationStats,prepareDelete}) {
 async function pollExtensionControl() {
   if (state.controlPollActive || state.shuttingDown || state.upgradePending || state.extensionUpdating || state.actionsActivating || process.env.WEBHELM_NO_PROFILE_EXTENSION_PROBE === '1') return;
@@ -27,6 +28,10 @@ async function pollExtensionControl() {
         catch(error){console.warn(`WebHelm Design Mode release failed for ${s.session_id}: ${error.message}`);}
       }
     }
+    try {
+      const footprint=await extensionCall(null,'workspace.activity.footprint');
+      writeFootprint(footprint);
+    }catch { /* A failed observation must not refresh a stale footprint. */ }
     const pendingAction = await extensionCall(null,'workspace.control.poll',{sessions:visibleSessions(),queue:(await getQueueRegistry()).list().items});
     try{
       const stats=installationStats();
