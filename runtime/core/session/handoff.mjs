@@ -11,7 +11,7 @@ export function restartPlan(sessions,workspaces,designIds=[]){
     const tab=s.leasedTabs.get(s.targetId);
     if(w?.initialized!==true||w.blockRuntimeRestart!==false||!Number.isInteger(tab)||tab<=0||
       !w.leasedTabIds?.includes(tab)||!w.tabs?.some(t=>t.tabId===tab&&t.groupId===w.groupId)||s.targets.size!==1||s.leasedTabs.size!==1||s.targetId!==s.rootTargetId||
-      s.inFlight||s.pendingEffects||s.closing||s.poisoned||s.healing||s.userAction||s.localFileServer||
+      s.inFlight||s.pendingEffects||s.closing||s.poisoned||s.healing||s.localFileServer||
       s.demoCapture||s.demoEngine||s.initScripts.size||designIds.includes(s.session_id)||!s.idleUrls.get(s.targetId))continue;
     if(exempt.has(tab))throw Error('Duplicate resident Tab ownership');
     exempt.add(tab);

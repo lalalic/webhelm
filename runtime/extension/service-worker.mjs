@@ -41,9 +41,9 @@ let badgeTimer = null;
 let lastIconState = null;
 
 async function refreshBadge() {
-  const {connected, sessionCount, sessions} = await control.status();
+  const {connected, sessionCount} = await control.status();
   const offlineSites = (await sitesWithStatus(chrome)).filter(siteIsOffline).length;
-  const badge = sessionBadge({connected, sessionCount, offlineSites, waitingUsers:sessions.filter(s=>s.user_action).length});
+  const badge = sessionBadge({connected, sessionCount, offlineSites});
   if (lastIconState !== badge.iconState) {
     try {
       await chrome.action.setIcon({path:{16:`icons/webhelm-${badge.iconState}-16.png`,32:`icons/webhelm-${badge.iconState}-32.png`}});
@@ -216,7 +216,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
   if (request?.method?.startsWith("workspace.control.") &&
       (sender?.url !== chrome.runtime.getURL("popup.html") ||
-        !["workspace.control.profileDelete","workspace.control.requestStop", "workspace.control.resumeUser", "workspace.control.queueCancel", "workspace.control.status",
+        !["workspace.control.profileDelete","workspace.control.requestStop", "workspace.control.queueCancel", "workspace.control.status",
          "workspace.control.activateTab", "workspace.control.openQueue",
          "workspace.control.site.toggle", "workspace.control.site.addActive", "workspace.control.site.open",
          "workspace.control.site.remove", "workspace.control.site.resume", "workspace.control.design.toggle"].includes(request.method))) {

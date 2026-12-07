@@ -272,18 +272,10 @@ test('local removal is explicit, scoped and rejects Local install or mismatched 
  await channel.complete(p.id,{ok:true,data:{removed:true}});
 });
 
-test('resume request is bound to current request id and dispatched only once',async()=>{
-  const {channel}=build();
-  const pending=[{...sessions[0],user_action:{request_id:'u1',message:'Sign in'}}];
-  await channel.poll(pending);
-  await assert.rejects(channel.requestResume(sessions[0].session_id,'old'),/no longer pending/);
-  const r=await channel.requestResume(sessions[0].session_id,'u1');
-  assert.deepEqual(await channel.poll(pending),{id:r.id,action:'resume-user',sessionId:sessions[0].session_id,requestId:'u1'});
-  assert.equal(await channel.poll(pending),null);
-  await channel.complete(r.id,{ok:true});
-  assert.equal((await channel.status()).lastResult.resumed,true);
-  await channel.poll(sessions);
-  await assert.rejects(channel.requestResume(sessions[0].session_id,'u1'),/no longer pending/);
+test('Session control mailbox does not expose a resume callback',async()=>{
+ const {channel}=build();
+ await channel.poll(sessions);
+ assert.equal(typeof channel.requestResume,'undefined');
 });
 
 test('Global HealAgent configuration preserves argv across the control mailbox',async()=>{

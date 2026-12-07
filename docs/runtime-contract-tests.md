@@ -32,8 +32,6 @@ or unequal semantic result fails the command; no known-gap allowlist.
 
 - Session identity, structured execution result/stdout, error, heartbeat,
   missing IDs, empty WebMCP discovery, capacity, stop and Tab reuse.
-- Human-action notification, duplicate/stale request rejection, exactly
-  one Resume callback and retained Session.
 - Action input validation, structured result and protected receipt fields.
 - Deterministic HealAgent provider invoked as a real child process with the
   actual CLI: original Session/target, exactly one live Session during
@@ -42,7 +40,7 @@ or unequal semantic result fails the command; no known-gap allowlist.
 - Queue idempotency/conflicting payload rejection, receipt lookup, cancel,
   and exactly-once local fixture DOM delivery and cleanup.
 - Local File Server lifecycle; normal and restart-tolerant Workspace
-  policies (including pending human action); upgrade admission fence.
+  policies and upgrade admission fence.
 
 Rust may use an internal recovery token; Node uses a borrowed-session
 execution marker. Both reuse the original Session and Tab. The suite does

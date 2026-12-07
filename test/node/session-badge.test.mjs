@@ -26,9 +26,7 @@ test('any failed site overrides toolbar color without losing session count',()=>
   assert.equal(sessionBadge({connected:true,sessionCount:2,offlineSites:0}).color,'#23915c');
 });
 
-test('offline and human request color precedence',()=> {
-  assert.equal(sessionBadge({connected:false,sessionCount:2,offlineSites:1,waitingUsers:1}).iconState,'gray');
-  const red=sessionBadge({connected:true,sessionCount:2,offlineSites:1,waitingUsers:1});
-  assert.equal(red.iconState,'red');
-  assert.match(red.title,/waiting for user/);
+test('offline site has no Session-level user-wait override',()=>{
+  assert.equal(sessionBadge({connected:false,sessionCount:2,offlineSites:1}).iconState,'gray');
+  assert.equal(sessionBadge({connected:true,sessionCount:2,offlineSites:1}).iconState,'orange');
 });

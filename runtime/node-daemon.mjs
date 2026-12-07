@@ -12,7 +12,6 @@ import {initializeProfileIdle} from './core/control/profile-startup.mjs';
 import {prepareProfileDeletion,closeProfileChrome,removeProfileDirectories} from './core/control/profile-delete.mjs';
 import {workspaceOperation} from './core/control/workspace-operation.mjs';
 import {createSessionManager} from './core/session/manager.mjs';
-import {createUserActions,userActionView} from './core/session/user-action.mjs';
 import {createSessionExecution} from './core/session/execution.mjs';
 import {createSessionSupervisor} from './core/worker/session-supervisor.mjs';
 import {createActionRunner} from './core/session/action-runner.mjs';
@@ -377,7 +376,7 @@ function visibleSessions() {
   return [...sessions.values()].map(s => ({
     session_id:s.session_id,workspace:s.workspace,last_used_at:s.last_used_at,
     tabId:s.leasedTabs.get(s.targetId) ?? s.leasedTabs.get(s.rootTargetId) ?? null,
-    tabIds:[...s.leasedTabs.values()],user_action:userActionView(s),
+    tabIds:[...s.leasedTabs.values()],
   }));
 }
 function stopWorkspaceSessions(workspace) {
@@ -406,13 +405,12 @@ const {createSession,startDesignMode,attachDesignMode,stopDesignMode,designStatu
   state,sessions,targets,pendingLeaseTabIds,connectBrowser,defaultWorkspaceName,Mutex,extensionSupported,
   acquireIdentityLease,attach,sidFor,makeExtendedHelpers,extensionCall,visibleSessions,removeInitScripts,leaseMutex,delay,disposeSessionWorker:workerSupervisor.dispose,
 });
-const {askUser,resumeUser}=createUserActions({sessions,heartbeatSession});
 const {execute}=createSessionExecution({sessions,workerSupervisor});
 const {actionOutput,runPlatform}=createActionRunner({sessions,createSession,stopSession,makeExtendedHelpers,workerSupervisor});
 export {actionOutput};
 const {pollExtensionControl}=createExtensionControl({
   state,sessions,pendingLeaseTabIds,extensionCall,heartbeatSession,stopSession,visibleSessions,getQueueRegistry,
-  stopAllSessions,stopWorkspaceSessions,syncInstallationStats,resumeUser,
+  stopAllSessions,stopWorkspaceSessions,syncInstallationStats,
   prepareDelete:()=>prepareProfileDeletion({name:PROFILE_NAME,busy:()=>!shutdownDaemon||shuttingDown||activeRequests||sessions.size||pendingSessionStarts||pendingLeaseTabIds.size||managedChromeGuard.busy()||actionsActivating||extensionUpdating||queueRegistry?.activeCount()||queueRegistry?.list().items.length,
     pause:()=>{profileDeleting=true;upgradePending=true},release:()=>{profileDeleting=false;releaseUpgrade()},queue:queueRegistry,restartState,chrome:async()=>{await connectBrowser();return managedChrome},closeChrome:receipt=>closeProfileChrome(receipt,managedChrome,browserWs),shutdown:options=>shutdownDaemon(options)}),
 });
@@ -450,8 +448,6 @@ export async function handle(req){if(profileDeleting&&req.op!=='ping')throw Erro
   if(upgradePending && !['ping','upgrade-release','upgrade-commit'].includes(req.op))
     throw Error('WebHelm Runtime upgrade in progress; retry request');
   switch(req.op){
-  case'ask-user':return askUser(req);
-  case'resume-user':return resumeUser(req);
   case'extension-upgrade':{
     if(extensionUpdating||upgradePending||actionsActivating||pendingSessionStarts||pendingLeaseTabIds.size||controlPollActive||managedChromeGuard.busy())throw Error('Another maintenance operation is running');
     const unlock=acquireMaintenanceLock(RUNTIME);if(!unlock)throw Error('Another Runtime maintenance operation is running');
@@ -472,7 +468,7 @@ export async function handle(req){if(profileDeleting&&req.op!=='ping')throw Erro
     setTimeout(()=>shutdownDaemon?.(),150).unref();
     return {ok:true,stopping:true,pid:process.pid};
   }
-  case'ping':return {ok:true,profile:PROFILE_NAME,pid:process.pid,upgrade_pending:upgradePending,force_handoff:true,implementation:'node',release_root:fileURLToPath(new URL('../',import.meta.url)).replace(/[\\/]$/,''),version:PACKAGE_VERSION,queue_paused:upgradePending||process.env.WEBHELM_QUEUE_PAUSED==='1',session_count:sessions.size,managed_chrome:managedChrome||{profile_dir:PROFILE_DIR, endpoint:process.env.WEBHELM_CDP_URL||'http://127.0.0.1:9222',reused:true},chrome_guard:managedChromeGuard.status()};case'guard-check':{let status=await managedChromeGuard.tick();for(let retry=0;retry<6 && status.status!=='healthy' && !status.skipped;retry++){await delay(800);status=await managedChromeGuard.tick();}if(status.status!=='healthy' && !status.skipped)throw Error(`WebHelm Chrome health degraded: ${status.error||status.status}`);return {ok:true,chrome_guard:status};}case'heartbeat':return heartbeatSession(req.session_id);case'list':return {session_count:sessions.size,sessions:[...sessions.values()].map(s=>({session_id:s.session_id,workspace:s.workspace,target_id:s.targetId,last_used_at:s.last_used_at,user_action:userActionView(s)}))};case'start-local-file':if(typeof req.file!=='string')throw Error('--file required');return createSession(req);case'start':return createSession(req);case'exec':return execute(req);case'stop':return stopSession(req.session_id);case'stop-all':return stopAllSessions();case'stop-workspace':{if(typeof req.workspace!=='string'||!req.workspace.trim())throw Error('workspace required');return stopWorkspaceSessions(req.workspace)}case'capacity':return workspaceCapacity(req);case'workspace-create':case'workspace-configure':case'workspace-resize':case'workspace-delete':return workspaceOperation(req,extensionCall);case'queue-enqueue':return (await getQueueRegistry()).enqueue(req);case'queue-list':return (await getQueueRegistry()).list();case'queue-receipt':return (await getQueueRegistry()).receipt(req.queue_id);case'queue-cancel':return (await getQueueRegistry()).cancel(req.queue_id);case'design-start-local-file':if(typeof req.file!=='string')throw Error('--file required');return startDesignMode(req);case'design-start':return startDesignMode(req);case'design-attach':return attachDesignMode(req.session_id);case'design-stop':return stopDesignMode(req.session_id);case'design-status':return designStatus();case'demo':return demoRequest(req);case'stats-status':return {...installationStats().status(),localUsage:installationStats().localUsage()};case'credits-status':return localCredits().status();case'credits-topup':return localCredits().topup(req.cents);case'credits-refresh':return localCredits().refresh();case'credits-import':return localCredits().importReceipt(req.receipt);case'platform-run':return runPlatform(req);default:throw Error(`unknown op: ${req.op}`)}}
+  case'ping':return {ok:true,profile:PROFILE_NAME,pid:process.pid,upgrade_pending:upgradePending,force_handoff:true,implementation:'node',release_root:fileURLToPath(new URL('../',import.meta.url)).replace(/[\\/]$/,''),version:PACKAGE_VERSION,queue_paused:upgradePending||process.env.WEBHELM_QUEUE_PAUSED==='1',session_count:sessions.size,managed_chrome:managedChrome||{profile_dir:PROFILE_DIR, endpoint:process.env.WEBHELM_CDP_URL||'http://127.0.0.1:9222',reused:true},chrome_guard:managedChromeGuard.status()};case'guard-check':{let status=await managedChromeGuard.tick();for(let retry=0;retry<6 && status.status!=='healthy' && !status.skipped;retry++){await delay(800);status=await managedChromeGuard.tick();}if(status.status!=='healthy' && !status.skipped)throw Error(`WebHelm Chrome health degraded: ${status.error||status.status}`);return {ok:true,chrome_guard:status};}case'heartbeat':return heartbeatSession(req.session_id);case'list':return {session_count:sessions.size,sessions:[...sessions.values()].map(s=>({session_id:s.session_id,workspace:s.workspace,target_id:s.targetId,last_used_at:s.last_used_at}))};case'start-local-file':if(typeof req.file!=='string')throw Error('--file required');return createSession(req);case'start':return createSession(req);case'exec':return execute(req);case'stop':return stopSession(req.session_id);case'stop-all':return stopAllSessions();case'stop-workspace':{if(typeof req.workspace!=='string'||!req.workspace.trim())throw Error('workspace required');return stopWorkspaceSessions(req.workspace)}case'capacity':return workspaceCapacity(req);case'workspace-create':case'workspace-configure':case'workspace-resize':case'workspace-delete':return workspaceOperation(req,extensionCall);case'queue-enqueue':return (await getQueueRegistry()).enqueue(req);case'queue-list':return (await getQueueRegistry()).list();case'queue-receipt':return (await getQueueRegistry()).receipt(req.queue_id);case'queue-cancel':return (await getQueueRegistry()).cancel(req.queue_id);case'design-start-local-file':if(typeof req.file!=='string')throw Error('--file required');return startDesignMode(req);case'design-start':return startDesignMode(req);case'design-attach':return attachDesignMode(req.session_id);case'design-stop':return stopDesignMode(req.session_id);case'design-status':return designStatus();case'demo':return demoRequest(req);case'stats-status':return {...installationStats().status(),localUsage:installationStats().localUsage()};case'credits-status':return localCredits().status();case'credits-topup':return localCredits().topup(req.cents);case'credits-refresh':return localCredits().refresh();case'credits-import':return localCredits().importReceipt(req.receipt);case'platform-run':return runPlatform(req);default:throw Error(`unknown op: ${req.op}`)}}
 export const serve=createIpcServer({handle,onStart:()=>{activeRequests++},onFinish:()=>{activeRequests--}});
 let statsReporter;
 function syncInstallationStats(){if(!shuttingDown)void statsReporter?.kick();}

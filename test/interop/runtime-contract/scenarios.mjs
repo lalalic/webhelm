@@ -56,19 +56,6 @@ export async function scenarios({call,root,engine,platforms}){
    const r=accepted(await req('restart-state'));assert.equal(r.restart_allowed,false);assert.equal(r.blocking_session_count,1);assert.equal(r.blocking_lease_count,1);
    return fields(r,['restart_allowed','blocking_session_count','blocking_lease_count']);
   });
-  await check('human-action.ask-resume-once',async()=>{
-   const marker=path.join(root,'resumed');
-   const a=accepted(await req('ask-user',{session_id:sid,message:'Review fixture',resume_command:[process.execPath,'-e','require("fs").appendFileSync('+JSON.stringify(marker)+',"done")']}));
-   assert.equal(a.status,'waiting_user');assert.ok(a.request_id);
-   const pending=(await req('list')).sessions[0].user_action;
-   assert.equal(pending.request_id,a.request_id);assert.equal(pending.message,'Review fixture');assert.equal(pending.has_resume_command,true);assert.ok(!('command' in pending));
-   assert.ok(denied(await req('ask-user',{session_id:sid,message:'duplicate'})));
-   assert.ok(denied(await req('resume-user',{session_id:sid,request_id:'wrong'})));
-   const r=accepted(await req('resume-user',{session_id:sid,request_id:a.request_id}));assert.equal(r.state,'resumed');
-   assert.ok(denied(await req('resume-user',{session_id:sid,request_id:a.request_id})));
-   assert.equal(fs.readFileSync(marker,'utf8'),'done');assert.equal((await req('list')).sessions[0].user_action,null);
-   return {state:r.state,callbackCount:1,pending:false};
-  });
   await check('action.normal-structured-result',async()=>{
    const r=await action('heal',{normal:true,message:'normal'});
    assert.equal(r.result?.ok,true,JSON.stringify(r));assert.deepEqual(r.result.value,{status:'completed',message:'normal'});assert.equal(r.result.cleanup.caller_owned_session,true);
@@ -160,11 +147,7 @@ export async function scenarios({call,root,engine,platforms}){
     const state=accepted(await req('restart-state'));
     assert.equal(state.restart_allowed,true);
     assert.equal(state.blocking_session_count,0);
-    const a=accepted(await req('ask-user',{session_id:resident.session_id,message:'Review resident'}));
-    assert.equal((await req('restart-state')).restart_allowed,false);
-    accepted(await req('resume-user',{session_id:resident.session_id,request_id:a.request_id}));
-    assert.equal((await req('restart-state')).restart_allowed,true);
-    return {quiescentExempt:true,pendingHumanBlocks:true,resumedExempt:true};
+    return {quiescentExempt:true};
    }finally{if(resident)accepted(await release(resident.session_id));accepted(await req('workspace-delete',{name}));}
   });
   await check('session.local-file-lifecycle',async()=>{

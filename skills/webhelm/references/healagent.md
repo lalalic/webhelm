@@ -14,7 +14,7 @@ DOM interaction and WebMCP discovery on the supplied target Tab. Use
 `session snapshot`, `session tools`, and `session exec` with the supplied CLI.
 Do not use another browser automation tool or raw CDP. This borrowed-Session
 contract takes precedence over the Skill's normal setup, Session start/stop,
-platform Action and human-action handoff procedures. No new Session is needed.
+platform Action and ordinary Session lifecycle procedures. No new Session is needed.
 
 ## Configure a trusted provider
 

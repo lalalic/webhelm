@@ -40,7 +40,7 @@ console.log(await snapshot());  // Page structure; use await click('a') only if 
 JS
 ```
 
-When human action is required, use `webhelm session ask-user` and follow [Human-action handoff](references/human-action.md); do not stop a successfully handed-off Session.
+For login or consent, explain the required step and stop the Session. Afterward start a fresh Session and verify.
 
 For local HTML, use `webhelm session start --file ./index.html` or `webhelm design start --file ./index.html` instead of `--url`. The daemon serves the file's parent directory on a temporary loopback port until the Session closes. Only serve directories intended for browser access.
 

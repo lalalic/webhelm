@@ -175,7 +175,7 @@ function renderKeptSites(sites, busy, connected) {
 
 function renderWorkspaces(workspaces, busy, connected) {
   const signature = JSON.stringify(workspaces.map(w => [
-    w.name,w.initialized,w.available,w.poolSize,w.idleTabs,w.leasedTabs,w.sessions.map(s => [s.session_id,s.tab_title,s.tabId,s.tab_url,s.designActive,s.user_action]),
+    w.name,w.initialized,w.available,w.poolSize,w.idleTabs,w.leasedTabs,w.sessions.map(s => [s.session_id,s.tab_title,s.tabId,s.tab_url,s.designActive]),
   ])) + ':' + JSON.stringify(currentSites.map(site=>[site.id,site.status])) + ':' + canControlSites + ':' + canEnableDesign + ':' + busy + ':' + connected;
   if (signature === lastSignature) return;
   lastSignature = signature;
@@ -215,17 +215,6 @@ function renderWorkspaces(workspaces, busy, connected) {
       details.append(title);
       const siteId=originForTab(session.tab_url);
       sessionRow.append(details);
-      if (session.user_action) {
-        title.classList.add('waiting-user');
-        title.setAttribute('aria-label', title.textContent + ' · ' + t('waiting_user','Waiting for user'));
-        title.title = title.textContent + ' · ' + t('waiting_user','Waiting for user') + ': ' + session.user_action.message;
-        sessionRow.append(iconButton('resume', busy || !connected, async () => {
-          try {
-            await rpc('workspace.control.resumeUser', {sessionId:session.session_id, requestId:session.user_action.request_id});
-            lastSignature=''; refresh();
-          } catch(error) { el('message').textContent=localizeError(error.message); }
-        }, t("resume_agent","Resume agent")));
-      }
       if (isCliWorkspaceName(workspace.name) && siteId) {
         const registered=currentSites.find(site=>site.id===siteId);
         const enabled=Boolean(registered);

@@ -1,9 +1,8 @@
 import {t} from "./i18n.mjs";
 // Toolbar badge reports daemon-owned Sessions, not browser pool capacity.
-export function sessionBadge({connected, sessionCount, offlineSites=0, waitingUsers=0}) {
+export function sessionBadge({connected, sessionCount, offlineSites=0}) {
   const badge = baseBadge({connected,sessionCount});
   if (!connected) return {...badge,iconState:'gray'};
-  if (waitingUsers > 0) return {...badge,iconState:'red',color:'#c42b3c',title:badge.title+t('badge_waiting_user',' · $1 waiting for user',waitingUsers)};
   if (offlineSites > 0) return {...badge,iconState:'orange',color:'#d97706',
     title:badge.title + (offlineSites===1?t("badge_one_site"," · $1 Keep Alive site offline",offlineSites):t("badge_sites"," · $1 Keep Alive sites offline",offlineSites))};
   return {...badge,iconState:"green",color:"#23915c"};

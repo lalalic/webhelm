@@ -146,10 +146,7 @@ test('popup prefers persisted titles, with matching live title for legacy worker
   assert.equal((await keptSitesWithTitles(chrome,[registered]))[0].title,'Saved title');
 });
 
-test('hidden workspaces surface only explicit user requests',()=>{
-  const pending={session_id:'needs',user_action:{request_id:'r1',message:'Login'}};
-  const workspaces=[{name:'Hidden',showInMenu:false,sessions:[{session_id:'other'},pending]}];
-  const result=menuWorkspaces(workspaces);
-  assert.deepEqual(result[0].sessions,[pending]);
-  assert.equal(result[0].showInMenu,false);
+test('hidden workspaces do not surface stale session user-action metadata',()=>{
+  const workspaces=[{name:'Hidden',showInMenu:false,sessions:[{session_id:'one',user_action:{request_id:'stale'}}]}];
+  assert.deepEqual(menuWorkspaces(workspaces),[]);
 });

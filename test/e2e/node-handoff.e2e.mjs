@@ -248,20 +248,10 @@ try{
  assert.equal(result.result.healed,true);
  assert.deepEqual(result.result.value,{value:'recovered'});
  assert.equal((await request('exec',{session_id:s.session_id,code:'await js("document.querySelector(\'#v\').value")'})).value,'recovered');
- const receipt=path.join(root,'human-resumed.txt');
- const asked=await request('ask-user',{session_id:s.session_id,message:'Review fixture',resume_command:[process.execPath,'-e',`require("node:fs").writeFileSync(${JSON.stringify(receipt)},"reviewed")`]});
- assert.equal(asked.status,'waiting_user');
- const visible=await wait(async()=>{
-  const v=await evaluate(sid,'globalThis.browserWorkspaceManagerRpc({method:"workspace.control.status",args:{}})');
-  return v.result?.sessions?.find(x=>x.session_id===s.session_id&&x.user_action?.request_id===asked.request_id);
- },'human request visible in Extension');
- assert.ok(visible);
- const resumed=await evaluate(sid,`globalThis.browserWorkspaceManagerRpc(${JSON.stringify({method:'workspace.control.resumeUser',args:{sessionId:s.session_id,requestId:asked.request_id}})})`);
- assert.equal(resumed.ok,true,JSON.stringify(resumed));
- await wait(()=>fs.existsSync(receipt)&&fs.readFileSync(receipt,'utf8')==='reviewed','resume callback');
- await wait(async()=>!(await request('list')).sessions.find(x=>x.session_id===s.session_id)?.user_action,'resume cleared');
- assert.equal((await request('list')).sessions[0].session_id,s.session_id);
- console.log('PASS: real browser HealAgent CLI recovery, verify and Extension human resume on same Session');
+ await assert.rejects(request('ask-user',{session_id:s.session_id,message:'obsolete handoff'}),/unknown op/);
+ await assert.rejects(request('resume-user',{session_id:s.session_id,request_id:'obsolete'}),/unknown op/);
+ assert.ok(!(await request('list')).sessions.some(x=>'user_action' in x));
+ console.log('PASS: real browser HealAgent recovery requires no waiting-user Session');
  await request('stop',{session_id:s.session_id});
  const idleTabs=await evaluate(sid,'chrome.tabs.query({}).then(t=>t.map(x=>x.url))');
  assert.ok(idleTabs.some(url=>url.startsWith(idleOrigin+'/helm.html?')));

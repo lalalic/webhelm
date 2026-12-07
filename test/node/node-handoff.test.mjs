@@ -11,7 +11,7 @@ test('only explicitly restart-tolerant quiescent single-tab Sessions can hand of
  const s=session(),sessions=new Map([[s.session_id,s]]),w=workspace();
  const plan=restartPlan(sessions,[w]);
  assert.equal(plan.restart_allowed,true);assert.equal(plan.records[0].tab_id,7);
- for(const change of [{inFlight:1},{pendingEffects:1},{healing:'provider'},{userAction:{}},{localFileServer:{}},{demoEngine:{}},{closing:true},{poisoned:true},{targets:new Set(['target','popup'])}]){
+ for(const change of [{inFlight:1},{pendingEffects:1},{healing:'provider'},{localFileServer:{}},{demoEngine:{}},{closing:true},{poisoned:true},{targets:new Set(['target','popup'])}]){
   assert.equal(restartPlan(new Map([[s.session_id,{...s,...change}]]),[w]).restart_allowed,false);
  }
  assert.equal(restartPlan(sessions,[{...w,blockRuntimeRestart:true}]).blocking_session_count,1);

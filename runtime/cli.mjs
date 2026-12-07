@@ -308,18 +308,6 @@ async function main(args = process.argv.slice(2)) {
       const sessions=onlyCliWorkspace(result.sessions);
       return emit({session_count:sessions.length,sessions,...(PROFILE_NAME===DEFAULT_PROFILE?{}:{profile:PROFILE_NAME})});
     }
-    if (command === 'ask-user' || command === 'resume-user') {
-      const id=args[2],options=args.slice(3);
-      if(command==='ask-user'){
-        if(![2,4].includes(options.length)||options[0]!=='--message'||(options.length===4&&options[2]!=='--resume-command'))throw Error('usage: webhelm session ask-user ID --message TEXT [--resume-command JSON_ARGV]');
-        const resume_command=options.length===4?JSON.parse(options[3]):null;
-        await requireCliSession(id);
-        return emit(await request({op:command,session_id:id,message:options[1],resume_command}));
-      }
-      if(options.length!==2||options[0]!=='--request-id'||!options[1])throw Error('usage: webhelm session resume-user ID --request-id REQUEST_ID');
-      await requireCliSession(id);
-      return emit(await request({op:command,session_id:id,request_id:options[1]}));
-    }
     if (command === 'heartbeat') {
       await requireCliSession(args[2]);
       return emit(await request({op:'heartbeat',session_id:args[2]}));

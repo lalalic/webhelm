@@ -25,7 +25,7 @@ export function createControlRpc({control, manager, design=null, summarizeWorksp
               return {...session, tab_title: tab.title || 'Untitled tab', tab_url:tab.url || '', designActive:design?.hasSession(session.session_id) || false};
             } catch { return {...session, tabId:null}; }
           }))).filter(session => !validTabId(session.tabId) ||
-            session.user_action || showSessionTab(session.tab_url, chromeApi.runtime?.getURL?.('helm.html'), manager.persistentIdleOrigin)),
+            showSessionTab(session.tab_url, chromeApi.runtime?.getURL?.('helm.html'), manager.persistentIdleOrigin)),
         })));
         const activeChat = await activeChatThread(chromeApi).catch(()=>null);
         // Backfill legacy registrations even if a matching tab was already
@@ -35,7 +35,7 @@ export function createControlRpc({control, manager, design=null, summarizeWorksp
           await rememberKeptSiteTitles(chromeApi,tabs);
         }
         return {...state,...summary,canEnableDesign:Boolean(activeChat),
-          workspaces:workspaces.filter(workspace => workspace.showInMenu !== false || workspace.sessions.some(s => s.user_action)),
+          workspaces:workspaces.filter(workspace => workspace.showInMenu !== false),
           keptSites:chromeApi.storage?.local ? await sitesWithStatus(chromeApi) : []};
       }
       case "workspace.control.design.toggle": {
@@ -156,8 +156,6 @@ export function createControlRpc({control, manager, design=null, summarizeWorksp
         if (result.ok) scheduleBadge();
         return result;
       }
-      case "workspace.control.resumeUser":
-        return control.requestResume(args.sessionId, args.requestId);
       case "workspace.control.profileDelete":
         return control.requestProfileDelete();
       case "workspace.control.requestStop":

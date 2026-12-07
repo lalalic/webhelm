@@ -19,18 +19,7 @@ export async function runLocaleScenario({attach, cdp, evaluate, first, locale, r
     assert.match(await evaluate(sid,"document.querySelector('#confirm-text').textContent"),zh?/停止“WebHelm”中的所有会话/:/Stop all sessions in "WebHelm"/);
     await evaluate(sid,"document.getElementById('cancel').click()");
     assert.equal((await request({op:'list'})).session_count,1);
-    const asked=await request({op:'ask-user',session_id:first.session_id,message:'Long handoff detail that must not appear in popup'});
-    assert.equal(asked.status,'waiting_user');
-    await waitFor(()=>evaluate(sid,"!!document.querySelector('.tab-title.waiting-user')"),'red waiting-user title');
-    assert.equal(await evaluate(sid,"document.querySelector('.tab-title.waiting-user').textContent"),'Locale test');
-    assert.equal(await evaluate(sid,"!!document.querySelector('.user-action-message')"),false);
-    assert.match(await evaluate(sid,"document.querySelector('.tab-title.waiting-user').title"),/Long handoff detail/);
-    assert.equal(await evaluate(sid,"document.body.innerText.includes('Long handoff detail')"),false);
-    assert.match(await evaluate(sid,"getComputedStyle(document.querySelector('.tab-title.waiting-user')).color"),/^rgb\((196, 43, 60|255, 156, 168)\)$/);
-    // The localized button's accessible name is the actual catalog value.
-    await evaluate(sid,"document.querySelector('.session-row button[aria-label='+JSON.stringify(chrome.i18n.getMessage('resume_agent'))+']')?.click()");
-    await waitFor(()=>evaluate(sid,"!document.querySelector('.tab-title.waiting-user')"),'waiting title cleared on resume');
-    console.log('WAITING USER TITLE PASS',zh?'zh-CN':'en');
+    assert.equal(await evaluate(sid,"!!document.querySelector('.tab-title.waiting-user')"),false);
     const advance=await cdp('Target.createTarget',{url:`chrome-extension://${EXTENSION_ID}/actions.html`});
     const advanceSid=await attach(advance.targetId);
     await waitFor(()=>evaluate(advanceSid,`document.readyState==='complete' && document.getElementById('usage-tab')?.textContent===${JSON.stringify(zh?'用量':'Usage')}`),'localized Advance loaded');

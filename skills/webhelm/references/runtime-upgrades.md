@@ -16,8 +16,8 @@ staged in a content-addressed directory and activated through a pointer.
 Normal upgrades preserve an installed Extension and reuse managed Chrome.
 A restart-tolerant Workspace (`blockRuntimeRestart: false`) may hand off a
 quiescent single-tab Session, keeping its original Session and Tab ID.
-Active calls, unknown leases, Design Mode, pending human action, and local
-file server ownership prevent normal restart. Verify before retrying a
+Active calls, unknown leases, Design Mode, and local file server ownership
+prevent normal restart. Verify before retrying a
 failed handoff; do not remove unresolved ownership receipts.
 
 Migration from Rust to Node also honors this Workspace exemption. Its
