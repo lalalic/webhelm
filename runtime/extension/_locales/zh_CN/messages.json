@@ -14,6 +14,7 @@
   "confirm_clear": {"message": "确认清理会话"},
   "actions": {"message": "操作"},
   "usage": {"message": "用量"},
+  "official_action_topup": {"message": "官方 Action 充值"},
   "top_up": {"message": "充值"},
   "all": {"message": "全部"},
   "loading_platforms": {"message": "正在加载已安装的平台…"},

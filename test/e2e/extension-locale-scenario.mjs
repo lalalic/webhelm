@@ -23,8 +23,14 @@ export async function runLocaleScenario({attach, cdp, evaluate, first, locale, r
     const advanceSid=await attach(advance.targetId);
     await waitFor(()=>evaluate(advanceSid,`document.readyState==='complete' && document.getElementById('usage-tab')?.textContent===${JSON.stringify(zh?'用量':'Usage')}`),'localized Advance loaded');
     assert.equal(await evaluate(advanceSid,"document.getElementById('usage-tab').textContent"),zh?'用量':'Usage');
-    assert.equal(await evaluate(advanceSid,"document.getElementById('topup').textContent"),zh?'充值':'Top up');
+    assert.equal(await evaluate(advanceSid,"document.getElementById('topup').textContent"),zh?'官方 Action 充值':'Official Action Topup');
+    assert.equal(await evaluate(advanceSid,"document.getElementById('pay').textContent"),zh?'充值':'Top up');
     assert.equal(await evaluate(advanceSid,"document.getElementById('search').placeholder"),zh?'搜索平台和操作':'Search platforms and actions');
+    console.log('OFFICIAL TOPUP LABEL PASS',zh?'zh-CN':'en');
+    if(process.env.WEBHELM_I18N_ADVANCE_ONLY==='1'){
+      await request({op:'stop',session_id:first.session_id});
+      return;
+    }
     const idle=await cdp('Target.createTarget',{url:`chrome-extension://${EXTENSION_ID}/helm.html?workspace=I18n&role=idle`});
     const idleSid=await attach(idle.targetId);
     await waitFor(()=>evaluate(idleSid,`document.title==='WebHelm · Idle' && document.getElementById('reserve-heading')?.textContent===${JSON.stringify(zh?'预订广告位':'Reserve ad space')}`),'localized ad page loaded');
