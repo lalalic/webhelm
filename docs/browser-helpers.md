@@ -14,6 +14,7 @@ helper namespace does not expose a default `cdp()` function.
 | Navigate | `goto_url(url, {wait: true})` (false skips the load wait) |
 | Navigate and observe one JSON response | `wait_for_response({url, navigate, timeout_ms, max_bytes})` |
 | Select files | `upload_file(selector, fileOrFiles, {deep, sha256})` |
+| Show or clear non-blocking progress in the current owned tab | `show_progress(messageOrNull)` |
 | Activate the current owned tab | `activate_tab()` |
 | List frames of current page | `list_frames()` |
 | Evaluate in a frame | `js_in_frame(frameId, expression)` |
@@ -189,3 +190,5 @@ before calling this helper, and the site must permit delegated acceptance.
 The helper neither requests nor proves human consent, does not generate a
 trusted human event, and must not be used for mandatory human-only consent.
 It does not submit the surrounding form or invoke an Escalator.
+
+Progress messages are plain text, limited to 500 characters. The overlay is scoped to the selected owned tab, has a Cancel button (observed by the next call; callers must check the flag), and is cleared when the Action returns. Reissue the current message after navigation. Never include secrets. Use a direct Action deadline via `--timeout-ms` for bounded interactive waits.

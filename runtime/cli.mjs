@@ -58,11 +58,15 @@ async function runPlatform(args) {
   if (sid) await requireCliSession(sid);
   const auto = has(args, '--auto-session');
   const healagent=healagentCommand(arg(args,'--healagent'));
+  const timeoutArg=arg(args,'--timeout-ms');
+  const timeout_ms=timeoutArg===undefined?undefined:Number(timeoutArg);
+  if(timeout_ms!==undefined&&(!Number.isSafeInteger(timeout_ms)||timeout_ms<1000||timeout_ms>1200000))throw Error('--timeout-ms must be 1000..1200000');
   validateConfig(platform, action, config,resolved.manifest);
   if (sid && auto) throw Error('--session-id and --auto-session are mutually exclusive');
   const registeredQueue=await queueForAction(platform,action);
   if (registeredQueue && !sid && !auto) {
     if(healagent)throw Error('Queued Actions use the configured default HealAgent');
+    if(timeout_ms!==undefined)throw Error('--timeout-ms requires a direct Action invocation');
     const receipt=await request({op:'queue-enqueue',platform,queue:registeredQueue,
       config:{...config,idempotency_key:config.idempotency_key||randomUUID(),mergeable:config.mergeable??false}});
     if (!receipt.ok || !receipt.queue_id) throw Error('queue returned an invalid acceptance receipt');
@@ -72,7 +76,7 @@ async function runPlatform(args) {
   }
   if (!sid && !auto) throw Error('platform run requires --session-id; use --auto-session only for one-shot actions');
   return request({op:'platform-run', platform, action, config,
-    session_id:sid, auto_session:auto, healagent, url:arg(args, '--url'), workspace:CLI_WORKSPACE});
+    session_id:sid, auto_session:auto, healagent, timeout_ms, url:arg(args, '--url'), workspace:CLI_WORKSPACE});
 }
 
 // The agent CLI is not a Workspace provisioning interface. Other workspaces

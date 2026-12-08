@@ -48,6 +48,7 @@ Arguments:
 Options:
   --session-id ID Reuse a caller-owned Session (normal interactive mode)
   --auto-session  Create and release a Session for one self-contained Action
+  --timeout-ms MS   Direct Action deadline (1000–1200000); default unchanged
   --config FILE   Read a JSON object of Action-specific inputs (default: {})
   --healagent TEMPLATE_OR_JSON  Trusted recovery CLI for this direct invocation; overrides WEBHELM_HEALAGENT
   --url URL       Optional initial URL for a browser Action

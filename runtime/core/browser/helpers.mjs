@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import {SHARED_LOCAL_ROOT} from '../../config-paths.mjs';
 import {secureFillFromFile} from './secure-fill.mjs';
 import {browserSnapshot} from './snapshot.mjs';
+import {progressExpression,progressId} from './progress-overlay.mjs';
 import {validateExtensionCommand,loadUserHelpers} from '../../user-helpers.mjs';
 import {observeJsonResponse,responseOptions} from '../../network-response.mjs';
 import {createWebMCPNamespace,listWebMCPTools,webmcpListOptions,readWebMCPTool,webmcpReadOptions} from '../../webmcp.mjs';
@@ -110,6 +111,18 @@ function makeHelpers(s){
   async workspace_status(){return extensionCall(s,'workspace.status',{name:s.workspace})},
   async workspace_capacity(){const r=await h.workspace_status();const idle=Array.isArray(r.idleTabIds)?r.idleTabIds.length:null,leased=Array.isArray(r.leasedTabIds)?r.leasedTabIds.length:null;return {name:r.name,poolSize:r.poolSize??null,maxCapacity:r.maxCapacity??r.poolSize??null,physicalTabs:r.physicalTabs??(idle!==null&&leased!==null?idle+leased:null),idle,leased,available:Number.isInteger(r.maxCapacity??r.poolSize)&&leased!==null?Math.max(0,(r.maxCapacity??r.poolSize)-leased):null}} ,
   async workspace_list(){return extensionCall(s,'workspace.list')},
+  async show_progress(message){
+    const id=progressId(s.session_id);
+    s.progressTargets??=new Set();
+    if(message===null){
+      for(const target of s.progressTargets)
+        if(s.targets.has(target))await evaluate(s,progressExpression(id,null),target).catch(()=>{});
+      s.progressTargets.clear();return {displayed:false,cancelled:false};
+    }
+    const expression=progressExpression(id,message),target=s.targetId;
+    s.progressTargets.add(target);
+    return evaluate(s,expression,target);
+  },
   async wait(seconds){return delay(seconds*1000)},
   async sleep(milliseconds){return delay(milliseconds)},
   async require_user_agree(selector){
@@ -254,7 +267,7 @@ function makeHelpers(s){
  // A rejected async VM execution does not cancel browser operations it
  // already started. Keep their tab ownership until those operations settle.
  const effectHelpers=new Set(['js','goto_url','wait_for_response','new_tab','close_tab','fill_input','press_key','add_init_script','list_frames','js_in_frame',
-   'click','capture_screenshot','snapshot','type_text','upload_file','switch_tab','activate_tab','secure_fill','require_user_agree',
+   'click','capture_screenshot','snapshot','type_text','upload_file','switch_tab','activate_tab','secure_fill','require_user_agree','show_progress',
    'design_mode.enter','design_mode.exit']);
  const guardHelper=(helper,hasEffect)=>(...args)=>{
    if(s.poisoned || s.closing)throw Error('Session execution expired or closing');

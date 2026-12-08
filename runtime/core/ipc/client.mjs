@@ -13,7 +13,8 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
 // IPC duration is independent of the daemon's JS/Action execution timeout.
 // A wedged daemon can no longer strand CLI processes indefinitely.
-export function ipcTimeoutMs(op) {
+export function ipcTimeoutMs(op,requested) {
+  if(op==='platform-run'&&Number.isSafeInteger(requested)&&requested>=1000&&requested<=1200000)return Math.max(600000,requested+120000);
   const override=Number(process.env.WEBHELM_IPC_TIMEOUT_MS);
   if(Number.isFinite(override) && override>0)
     return Math.max(50,Math.min(300000,override));
@@ -40,7 +41,7 @@ export async function request(payload,ensure=true){
       else resolve(result);
     };
     conn.setEncoding('utf8');
-    deadlineTimer=setTimeout(()=>finish(Error('WebHelm IPC '+op+' timed out')),ipcTimeoutMs(op));
+    deadlineTimer=setTimeout(()=>finish(Error('WebHelm IPC '+op+' timed out')),ipcTimeoutMs(op,payload.timeout_ms));
     conn.on('connect',()=>conn.write(JSON.stringify(payload)+'\n'));
     conn.on('data',chunk=>{
       data+=chunk;

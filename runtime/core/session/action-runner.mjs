@@ -7,6 +7,11 @@ import {resolveAction,resolveAutomaticAction,validateConfig,contractFor} from '.
 import {officialBilling} from '../../local-credits.mjs';
 import {installationStats} from '../../installation-stats.mjs';
 import {SessionDeadlineError} from '../../session-lifecycle.mjs';
+export function actionDeadline(requested, fallback=process.env.WEBHELM_PLATFORM_TIMEOUT_MS) {
+  if(requested===undefined)return Math.max(50,Math.min(300000,Number(fallback)||180000));
+  if(!Number.isSafeInteger(requested)||requested<1000||requested>1200000)throw Error("Action timeout must be 1000..1200000 ms");
+  return requested;
+}
 export function createActionRunner({sessions,createSession,stopSession,makeExtendedHelpers,workerSupervisor}) {
 /** Emit one canonical machine-readable action receipt as the final stdout line. */
 function actionOutput(logs, value) {
@@ -18,6 +23,7 @@ function actionOutput(logs, value) {
 
 async function runPlatform(req,automatic=false,onResult=null,keepAlive=false) {
   const platform=req.platform, action=req.action, config=req.config || {};
+  const timeout=actionDeadline(req.timeout_ms);
   const auto=Boolean(req.auto_session);
   const started=auto ? await createSession({url:req.url,workspace:req.workspace}) : {session_id:req.session_id};
   const sid=started.session_id;
@@ -46,13 +52,14 @@ async function runPlatform(req,automatic=false,onResult=null,keepAlive=false) {
           reservation=billing.store.reserve(platform,resolved.name,credits);
         }
         helpers=await makeExtendedHelpers(session);
-        const timeout=Math.max(50,Math.min(300000,Number(process.env.WEBHELM_PLATFORM_TIMEOUT_MS)||180000));
         if(!heartbeat)try{installationStats().record(resolved,platform)}catch(error){console.warn("Action statistics write failed: "+error.message)}
         try{value=await workerSupervisor.run(session,{kind:'action',platform,action,config,resolved:{file:resolved.file,bundle:resolved.bundle},billingReservation:reservation},helpers,logs,timeout);}
         catch(error){
           if(error.name!=='HealAgentRequested')throw error;
           if(!providerArgv){throw Error(JSON.parse(error.message).error);}
           lease=prepareHeal(session);handoff=error;
+        }finally{
+          if(helpers.show_progress&&!session.poisoned&&!session.closing)await helpers.show_progress(null).catch(()=>{});
         }
         if(!handoff){
           if(metadata.output!==undefined){value=normalizeActionReceipt(value);validateOutput(metadata.output,value);}
