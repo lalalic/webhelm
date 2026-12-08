@@ -84,19 +84,18 @@ then stop and supply Markcut for verification/render. The command emits JSON
 and never decorates the target DOM. `webhelm demo --help` is authoritative;
 source-checkout `docs/demo-engine.md` documents limits, artifacts, and cleanup.
 
-## Design Mode (shared native site + current ChatGPT thread)
+## Design Mode (explicit Chrome Tab-to-Tab binding)
 
-For requests such as **"design mode with app UI"**, **"design mode with iPhone app"**,
-**"design mode with web"**, or **"design mode with video"**: first read
-[Design Mode reference](references/design-mode.md). Choose a native reference
-site, then use `webhelm design start --url URL`, or `webhelm design attach ID`
-for an already owned Session. Use `webhelm design status` to reuse a running
-collaboration, and `webhelm design stop ID` only when the discussion ends.
-
-Use WebHelm browser activity to select the node, not the active ChatGPT tab. The Extension verifies the previously interacted thread even after tab switching. Existing splits may still be exited. While Design Mode is
-active, the daemon renews its Session; expired/stopped/GC Sessions automatically
-unsplit before release. This is an exception to the one-shot start/stop pattern
-above: **keep one Session open for the entire design discussion**.
+For visual collaboration, first read [Design Mode](references/design-mode.md).
+The Agent resolves **both** Tab IDs in the selected Neo Node and WebHelm
+Profile: use a native self identity or platform-specific identify Action
+to locate the caller's exact web-chat URL, or capture the foreground Tab
+before delayed work. Then resolve the existing reference Session Tab with
+`webhelm design resolve --session SESSION_ID` and call
+`webhelm design bind TAB1_ID TAB2_ID`. Never infer the companion Chat Tab
+inside WebHelm or use whatever Tab is active at delayed bind time.
+`webhelm design unbind BINDING_ID` restores both tabs; Session work uses
+the existing Session lifecycle. An active Session binding is heartbeat-renewed.
 
 ## Platform Actions and on-demand references
 

@@ -138,6 +138,8 @@ const APPLICATION_ONLY_METHODS = new Set([
   "workspace.ensure", "workspace.migrateDefault", "workspace.idle.status", "workspace.idle.configure",
   "workspace.acquire", "workspace.acquireIdentity",
   "workspace.release", "workspace.releaseAll",
+  "workspace.control.design.bind", "workspace.control.design.unbind",
+  "workspace.control.design.resolve", "workspace.control.design.bindings",
 ]);
 async function idleUsageRequest(sender){
  const state=await control.status();
@@ -175,11 +177,6 @@ chrome.runtime.onMessageExternal.addListener((request,sender,sendResponse)=>{
  return true;
 });
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
- if(request?.method==='webhelm.activity.touch') {
-   activity.record(sender).then(ok=>sendResponse({ok:true,result:{recorded:ok}}),
-     ()=>sendResponse({ok:false,error:{message:'Activity unavailable'}}));
-   return true;
- }
  if(request?.method?.startsWith("ads.")||request?.method==="stats.local"){
   const url=sender?.url||"",prefix=chrome.runtime.getURL("helm.html")+"?";
   let idle=false;

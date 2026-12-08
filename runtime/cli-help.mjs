@@ -40,8 +40,13 @@ Commands:
   webhelm session exec ID [--code-file F]  Run JavaScript in a Session
   webhelm session heartbeat ID            Keep a Session alive during idle waits
   webhelm session stop ID|--all           Stop a Session or explicitly stop all CLI Sessions
-  webhelm design start --url URL          Open reference site with native ChatGPT Split View
-  webhelm design attach ID                Split an existing CLI Session
+  webhelm design resolve --active         Resolve the foreground Chrome Tab ID
+  webhelm design resolve --url URL        Resolve exactly one matching Tab URL
+  webhelm design resolve --session ID     Resolve a Session-owned Tab ID
+  webhelm design bind TAB1 TAB2          Bind two exact Chrome Tab IDs
+  webhelm design unbind BINDING_ID        Restore original Tab locations
+  webhelm design start --url URL --tab-id ID  Create Session and bind
+  webhelm design attach ID --tab-id ID    Bind an existing CLI Session
   webhelm design status                   Show active Design Mode Sessions
   webhelm design stop ID                  Unsplit; stop only Design-created Sessions
   webhelm platform list                   List installed website integrations
@@ -169,67 +174,101 @@ Output: JSON capacity information.
 
 Example:
   webhelm capacity`,
-  design: `webhelm design — share one native site with the active ChatGPT thread
+  design: `webhelm design — platform-neutral native Chrome Split View
 
 Usage:
-  webhelm design <start|attach|status|stop> [options]
+  webhelm design <resolve|bind|unbind|start|attach|status|stop> [options]
 
-Start creates one managed WebHelm Session and pairs it with an existing
-ChatGPT thread Tab in Chrome Split View; attach reuses an existing Session.
-The Extension automatically tracks and protects the companion ChatGPT tab.
-Sessions in Design Mode are heartbeat-renewed by the daemon.
-Stopping Design Mode restores the original ChatGPT tab layout; a Session
-created with design start is also stopped.
+The calling Agent chooses both Tab targets. WebHelm does not identify
+ChatGPT, Claude, or other web chat platforms. Identify the caller's
+conversation through self or a platform Action, then resolve it to an
+exact tab in the selected Neo Node and WebHelm Profile.
 
-Examples:
-  webhelm design start --url https://mobbin.com/
-  webhelm design attach SESSION_ID
-  webhelm design status
-  webhelm design stop SESSION_ID`,
-  'design start': `webhelm design start — open the selected design reference site and split with ChatGPT
+Commands:
+  resolve --active                    Return the foreground Tab ID now
+  resolve --url EXACT_HTTP_URL        Find exactly one existing Tab
+  resolve --session SESSION_ID        Find the owned Session's Tab
+  bind TAB1_ID TAB2_ID                Split existing tabs; no Session created
+  unbind BINDING_ID                   Restore the original tab layout
+  start (--url URL|--file FILE) --tab-id TAB_ID  Create Session and pair
+  attach SESSION_ID --tab-id TAB_ID    Pair existing Session with exact Tab
+  status                              List Session and generic bindings
+  stop SESSION_ID                     Restore and stop only Design-created Session
+
+Do not guess when the agent identity or target URL is ambiguous.`,
+  'design resolve': `webhelm design resolve — resolve an existing Chrome Tab ID
 
 Usage:
-  webhelm design start (--url HTTPS_URL | --file HTML_FILE)
+  webhelm design resolve --active
+  webhelm design resolve --url EXACT_HTTP_URL
+  webhelm design resolve --session SESSION_ID
 
-The native reference URL is selected by the Agent using
-skills/webhelm/references/design-mode.md. Requires an existing ChatGPT
-conversation tab in WebHelm managed Chrome (Chrome 155+).
-No screenshot, iframe aggregator, or duplicate ChatGPT tab is created.
-If no suitable thread exists, the new Session is rolled back.
---file serves local HTML and sibling assets on a temporary loopback port.
+Read-only. An exact URL must match one Tab. The foreground Tab is a
+time-sensitive observation and should be resolved before switching away.
+Session resolution validates ownership of the selected CLI Profile.
 
 Example:
-  webhelm design start --url https://www.motionlex.online/`,
-  'design attach': `webhelm design attach — enable Design Mode on an existing Session
+  webhelm design resolve --url https://chatgpt.com/c/THREAD_ID`,
+  'design bind': `webhelm design bind — bind two caller-selected Tab IDs
 
 Usage:
-  webhelm design attach SESSION_ID
+  webhelm design bind TAB1_ID TAB2_ID [--expect-url EXACT_URL]
 
-Preserves Session identity and existing site state; opens native Split View.
-Repeated calls are idempotent.
+TAB1 remains the anchor; TAB2 moves alongside it. Both can be ordinary
+user Tabs, or TAB1 may be a CLI Session's owned primary Tab.
+No AI platform is inferred. --expect-url verifies the companion URL\nbefore binding, refusing navigation after resolution. Neither Tab is closed.
+Returns binding_id for unbind.
 
 Example:
-  webhelm design attach SESSION_ID`,
-  'design status': `webhelm design status — list shared Design Mode Sessions
+  webhelm design bind 123 456`,
+  'design unbind': `webhelm design unbind — restore a bound pair
+
+Usage:
+  webhelm design unbind BINDING_ID
+
+Restores the companion Tab to its original window, group and index.
+A temporary group is removed from the ordinary anchor. No Tabs or
+Sessions are closed.
+
+Example:
+  webhelm design unbind pair:EXACT_BINDING_ID`,
+  'design start': `webhelm design start — create Session, bind an explicit Tab
+
+Usage:
+  webhelm design start (--url HTTPS_URL | --file HTML_FILE) --tab-id TAB_ID
+
+The Agent must resolve the companion Tab ID first. The new Session is
+rolled back on failure. --file serves local HTML/assets on loopback.
+
+Example:
+  webhelm design start --url https://www.motionlex.online/ --tab-id 456`,
+  'design attach': `webhelm design attach — bind Session to an explicit Tab
+
+Usage:
+  webhelm design attach SESSION_ID --tab-id TAB_ID
+
+Preserves Session identity and existing site state. Repeated calls with
+the exact same Tab ID are idempotent.
+
+Example:
+  webhelm design attach SESSION_ID --tab-id 456`,
+  'design status': `webhelm design status — inspect active Tab bindings
 
 Usage:
   webhelm design status
 
-Returns JSON with current session_id, original site URL (when known),
-ownership, and heartbeat time. No browser navigation or Session creation.
+Returns Session and ordinary tab-pair bindings with tab1_id, tab2_id,
+binding_id and ownership. Read-only, no browser navigation.
 
 Example:
   webhelm design status`,
-  'design stop': `webhelm design stop — end native Split View
+  'design stop': `webhelm design stop — stop a Session-based Design Mode
 
 Usage:
   webhelm design stop SESSION_ID
 
-Restores the companion ChatGPT Tab to its original window/group/index.
-Only Sessions created with design start are also stopped; attached Sessions
-return to ordinary Session lifecycle. Extension icon exit or manual Chrome
-Unsplit applies the same ownership rule on the next daemon poll.
-A Session stopped or garbage-collected independently also auto-unsplits.
+Restores original Tab layout; stops only Design-created Sessions.
+Use design unbind for ordinary pairs or to keep an attached Session.
 
 Example:
   webhelm design stop SESSION_ID`,

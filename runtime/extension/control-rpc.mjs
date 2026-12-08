@@ -1,6 +1,5 @@
 import {isCliWorkspaceName} from './workspace-names.mjs';
 import {showSessionTab} from './workspace-summary.mjs';
-import {activeChatThread,recentChatThread} from './design-mode.mjs';
 import {sitePage, activeKeepAliveTab, setKeptSite, listKeptSites, sitesWithStatus, reportKeptSite, rememberKeptSiteTitles} from "./site-registry.mjs";
 function validTabId(tabId) { return Number.isSafeInteger(tabId) && tabId > 0; }
 function validateQueueUrl(url) {
@@ -27,25 +26,41 @@ export function createControlRpc({control, manager, design=null, activity=null, 
           }))).filter(session => !validTabId(session.tabId) ||
             showSessionTab(session.tab_url, chromeApi.runtime?.getURL?.('helm.html'), manager.persistentIdleOrigin)),
         })));
-        const activeChat = await activeChatThread(chromeApi).catch(()=>null) || await recentChatThread(chromeApi).catch(()=>null);
+        const activeTab = await design?.resolveTab({active:true}).catch(()=>null);
+        const canEnableDesign=activeTab && !state.sessions.some(s=>s.tabId===activeTab.tab_id);
         // Backfill legacy registrations even if a matching tab was already
         // loaded before this worker started.
         if(chromeApi.storage?.local && chromeApi.tabs?.query) {
           const tabs=await chromeApi.tabs.query({}).catch(()=>[]);
           await rememberKeptSiteTitles(chromeApi,tabs);
         }
-        return {...state,...summary,canEnableDesign:Boolean(activeChat),
+        return {...state,...summary,canEnableDesign:Boolean(canEnableDesign),
           workspaces:workspaces.filter(workspace => workspace.showInMenu !== false),
           keptSites:chromeApi.storage?.local ? await sitesWithStatus(chromeApi) : []};
       }
       case "workspace.control.design.toggle": {
         if (!design) throw Error("Design Mode unavailable");
-        return design.toggle(args.sessionId);
+        // Popup invocation is explicitly user-initiated. Disabling the pair
+        // must work even when the user has switched to another Tab or window.
+        if(design.hasSession(args.sessionId))return design.toggle(args.sessionId);
+        const peer=await design.resolveTab({active:true});
+        return design.toggle(args.sessionId,peer.tab_id);
       }
       case "workspace.control.design.enable": {
         if (!design) throw Error("Design Mode unavailable");
-        return design.enableSession(args.sessionId);
+        return design.enableSession(args.sessionId,args.tabId);
       }
+      case "workspace.control.design.resolve":
+        if (!design) throw Error('Design Mode unavailable');
+        return design.resolveTab(args);
+      case "workspace.control.design.bind":
+        if (!design) throw Error('Design Mode unavailable');
+        return design.bindTabs(args.tab1Id,args.tab2Id,args.expectedUrl??null);
+      case "workspace.control.design.unbind":
+        if (!design) throw Error('Design Mode unavailable');
+        return design.unbind(args.bindingId);
+      case "workspace.control.design.bindings":
+        return design?.bindings()||[];
       case "workspace.control.design.disable": {
         if (!design) throw Error("Design Mode unavailable");
         return design.closeSession(args.sessionId);

@@ -45,6 +45,8 @@ class FakeBrowser extends EventTarget {
           if(!tab){const id=++this.nextTab;tab={targetId:`slot${id}`,type:'page',url:idle(id)};this.targets.push(tab);}
           const id=Number(tab.targetId.replace('slot',''));tab.url=lease(id);
           result={result:{value:{ok:true,result:{workspace:'Harness',tabId:id,identityUrl:lease(id),idleUrl:idle(id)}}}};
+        } else if(request.method==='workspace.control.design.bind'){
+          result={result:{value:{ok:false,error:{message:'Mock Extension has no native Tab binding'}}}};
         } else result={result:{value:{ok:true,result:{}}}};
       }else if(src.startsWith('({url:location.href'))result={result:{value:{url:target?.url,title:'test',readyState:'complete'}}};
       else result={result:{value:true}};
@@ -88,12 +90,10 @@ test('session lifecycle: managed stop reuses physical tab; orphan reclaimed; hea
       assert.equal(await (await previousFetch(local.url)).text(),'<title>local fixture</title>');
       await handle({op:'stop',session_id:local.session_id});
       await assert.rejects(previousFetch(local.url));
-      const design=await handle({op:'design-start-local-file',file});
-      assert.equal(design.design_mode,true);
-      assert.equal(design.site,design.url);
-      assert.equal(await (await previousFetch(design.url)).text(),'<title>local fixture</title>');
-      await handle({op:'design-stop',session_id:design.session_id});
-      await assert.rejects(previousFetch(design.url));
+      // A CDP-only fake without a verified Chrome Tab cannot pair another
+      // human Tab. The real Extension Split View path is covered by E2E.
+      await assert.rejects(handle({op:'design-start-local-file',file,tab_id:99}),
+        /Mock Extension has no native Tab binding/);
       const stale=await handle({op:'start-local-file',file});
       logicalNow+=5*60*1000+1;
       const replacement=await handle({op:'start',url:'https://test.invalid/local-replacement'});

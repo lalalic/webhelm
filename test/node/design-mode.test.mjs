@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DesignMode,isChatThread,activeChatThread} from '../../runtime/extension/design-mode.mjs';
+import {DesignMode} from '../../runtime/extension/design-mode.mjs';
 import {WorkspaceManager} from '../../runtime/extension/workspace-manager.mjs';
 import {summarizeWorkspaces} from '../../runtime/extension/workspace-summary.mjs';
 import {createControlRpc} from '../../runtime/extension/control-rpc.mjs';
@@ -77,28 +77,20 @@ function mockChrome({crossWindow=false,chatUrl='https://chatgpt.com/c/6b01e2f1-d
     }};
 }
 
-test('recognizes actual ChatGPT thread pages, not homepage or shares',()=>{
-  assert.equal(isChatThread('https://chatgpt.com/c/6b01e2f1-d7f4-83e9-a409-bcef3a6ef801'),true);
-  assert.equal(isChatThread('https://chatgpt.com/g/g-testing/c/6b01e2f1-d7f4-83e9-a409-bcef3a6ef801'),true);
-  assert.equal(isChatThread('https://chatgpt.com/'),false);
-  assert.equal(isChatThread('https://chatgpt.com/share/foo'),false);
-  assert.equal(isChatThread('https://lookalike-chatgpt.com/c/test'),false);
-});
-
 test('Design Mode splits existing tabs and restores exactly the same user tab',async()=>{
   const m=mockChrome();
   const mode=new DesignMode(m.chrome,m.manager,m.control);
   await mode.ready;
-  const result=await mode.toggle('s1');
+  const result=await mode.toggle('s1',11);
   assert.equal(result.active,true);
-  assert.equal(result.chatTabId,11);
+  assert.equal(result.tab2_id,11);
   assert.equal(m.splitCalls(),1);
   assert.equal(m.tabs.find(t=>t.id===11).splitViewId,91);
   assert.deepEqual(m.manager.classify('WebHelm',await m.chrome.tabs.query({groupId:6})).leased.map(t=>t.id),[10]);
   assert.equal(m.manager.poolTabCount(await m.chrome.tabs.query({groupId:6})),1);
   assert.equal(m.groups.get(6).collapsed,false);
   assert.equal(mode.activeSessionIds().length,1);
-  assert.equal((await mode.toggle('s1')).restored,true);
+  assert.equal((await mode.toggle('s1',11)).restored,true);
   assert.equal(m.tabs.find(t=>t.id===11).groupId,9);
   assert.equal(m.tabs.find(t=>t.id===11).splitViewId,-1);
   assert.equal(m.manager.designCompanionTabIds.size,0);
@@ -109,24 +101,26 @@ test('cross-window thread moves to Session window and back',async()=>{
   const m=mockChrome({crossWindow:true});
   const mode=new DesignMode(m.chrome,m.manager,m.control);
   await mode.ready;
-  await mode.toggle('s1');
+  await mode.toggle('s1',11);
   assert.equal(m.tabs.find(t=>t.id===11).windowId,1);
-  await mode.toggle('s1');
+  await mode.toggle('s1',11);
   assert.equal(m.tabs.find(t=>t.id===11).windowId,2);
 });
 
-test('does not create a ChatGPT thread if none is open',async()=>{
+test('explicit companion tab is required and never synthesized',async()=>{
   const m=mockChrome({chatUrl:'https://chatgpt.com/'});
   const mode=new DesignMode(m.chrome,m.manager,m.control);
-  await assert.rejects(()=>mode.toggle('s1'),/No recently interacted ChatGPT conversation/);
+  await assert.rejects(()=>mode.toggle('s1'),/Explicit companion Chrome Tab ID/);
   assert.equal(m.splitCalls(),0);
-  assert.equal(m.manager.designCompanionTabIds.size,0);
+  const result=await mode.enableSession('s1',11);
+  assert.equal(result.tab2_id,11,'any existing user tab is allowed, not only a ChatGPT thread');
+  await mode.closeSession('s1');
 });
 
 test('reloaded Extension recovers the original layout from durable local state',async()=>{
   const m=mockChrome();
   const first=new DesignMode(m.chrome,m.manager,m.control);
-  await first.toggle('s1');
+  await first.toggle('s1',11);
   // Unpacked Extension reloads clear storage.session, unlike storage.local.
   for (const key of Object.keys(m.sessionState)) delete m.sessionState[key];
   assert.ok(m.localState['webhelm.design-mode.v1'].s1.original);
@@ -135,40 +129,37 @@ test('reloaded Extension recovers the original layout from durable local state',
   await replacement.ready;
   assert.equal(replacement.activeSessionIds()[0],'s1');
   assert.equal(replacementManager.designCompanionTabIds.has(11),true);
-  await replacement.toggle('s1');
+  await replacement.toggle('s1',11);
   assert.equal(m.tabs.find(t=>t.id===11).groupId,9);
 });
 
 test('design state is per Session, not a global Chrome mode',async()=>{
   const m=mockChrome();
   const mode=new DesignMode(m.chrome,m.manager,m.control);
-  await mode.toggle('s1');
+  await mode.toggle('s1',11);
   assert.equal(mode.hasSession('s1'),true);
   assert.equal(mode.hasSession('unrelated'),false);
-  await mode.toggle('s1');
+  await mode.toggle('s1',11);
 });
 
-test('refuses an unrelated background ChatGPT thread without prior user interaction',async()=>{
+test('agent resolves active tab before switching and can resolve exact URL',async()=>{
+  const m=mockChrome();
+  const mode=new DesignMode(m.chrome,m.manager,m.control);
+  assert.equal((await mode.resolveTab({active:true})).tab_id,11);
+  assert.equal((await mode.resolveTab({sessionId:'s1'})).tab_id,10);
+  const url=m.tabs.find(t=>t.id===11).url;
+  assert.equal((await mode.resolveTab({url})).tab_id,11);
+  m.activate(12);
+  assert.equal((await mode.resolveTab({active:true})).tab_id,12);
+  assert.equal((await mode.resolveTab({url})).tab_id,11,'exact URL survives tab switching');
+});
+
+test('delayed binding uses the exact requested tab, not the active tab',async()=>{
   const m=mockChrome();
   const mode=new DesignMode(m.chrome,m.manager,m.control);
   m.activate(12);
-  assert.equal(await activeChatThread(m.chrome),null);
-  await assert.rejects(()=>mode.enableSession('s1'),/No recently interacted ChatGPT conversation/);
-  assert.equal(m.splitCalls(),0);
-  assert.equal(m.manager.designCompanionTabIds.size,0);
-});
-
-test('delayed Design Mode targets the prior ChatGPT tab after switching to another website',async()=>{
-  const m=mockChrome();
-  const mode=new DesignMode(m.chrome,m.manager,m.control);
-  const chat=m.tabs.find(tab=>tab.id===11);
-  m.activate(12);
-  await m.chrome.storage.session.set({'webhelm.browser-activity.v1':{
-    last_chatgpt_at:Date.now(),last_chatgpt_tab_id:chat.id,
-    last_chatgpt_thread_id:new URL(chat.url).pathname.split('/').pop(),
-  }});
-  const result=await mode.enableSession('s1');
-  assert.equal(result.chatTabId,chat.id);
+  const result=await mode.enableSession('s1',11);
+  assert.equal(result.tab2_id,11);
   assert.equal(m.splitCalls(),1);
   await mode.closeSession('s1');
 });
@@ -176,9 +167,8 @@ test('delayed Design Mode targets the prior ChatGPT tab after switching to anoth
 test('exit remains available when another tab becomes active',async()=>{
   const m=mockChrome();
   const mode=new DesignMode(m.chrome,m.manager,m.control);
-  await mode.enableSession('s1');
+  await mode.enableSession('s1',11);
   m.activate(12);
-  assert.equal(await activeChatThread(m.chrome),null);
   assert.equal((await mode.closeSession('s1')).restored,true);
   assert.equal(m.tabs.find(t=>t.id===11).splitViewId,-1);
 });
@@ -187,7 +177,7 @@ test('exit remains available when another tab becomes active',async()=>{
 test('legacy session-only records migrate to durable local storage',async()=>{
   const m=mockChrome();
   const first=new DesignMode(m.chrome,m.manager,m.control);
-  await first.toggle('s1');
+  await first.toggle('s1',11);
   const key='webhelm.design-mode.v1';
   m.sessionState[key]=structuredClone(m.localState[key]);
   delete m.localState[key];
@@ -195,7 +185,7 @@ test('legacy session-only records migrate to durable local storage',async()=>{
   await next.ready;
   assert.equal(next.hasSession('s1'),true);
   assert.ok(m.localState[key].s1.original);
-  await next.toggle('s1');
+  await next.toggle('s1',11);
   assert.equal(m.tabs.find(t=>t.id===11).groupId,9);
 });
 
@@ -212,7 +202,7 @@ test('adopts an intact orphan Split View after Extension reload without opening 
   assert.equal(m.manager.designCompanionTabIds.has(chat.id),true);
   assert.equal(mode.records.get('s1').adopted,true);
   assert.equal(m.splitCalls(),0,'must reuse existing Chrome Split View');
-  await mode.toggle('s1');
+  await mode.toggle('s1',11);
   assert.equal(agent.splitViewId,-1);
   assert.equal(chat.splitViewId,-1);
   assert.equal(chat.groupId,-1,'untracked ChatGPT tab leaves WebHelm Group safely');
@@ -223,7 +213,7 @@ test('adopts an intact orphan Split View after Extension reload without opening 
 test('when daemon GC removes a Session, split pair unsplits and restores its tab',async()=>{
   const m=mockChrome();
   const mode=new DesignMode(m.chrome,m.manager,m.control);
-  await mode.toggle('s1');
+  await mode.toggle('s1',11);
   m.control.setSessions([]);
   await mode.reconcile();
   assert.equal(mode.hasSession('s1'),false);
@@ -235,7 +225,7 @@ test('when daemon GC removes a Session, split pair unsplits and restores its tab
 test('manual Chrome Unsplit resets Design Mode instead of displaying stale Exit button',async()=>{
   const m=mockChrome();
   const mode=new DesignMode(m.chrome,m.manager,m.control);
-  await mode.toggle('s1');
+  await mode.toggle('s1',11);
   await m.chrome.tabs.unsplit(91);
   await mode.reconcile();
   assert.equal(mode.hasSession('s1'),false);
@@ -256,4 +246,87 @@ test('popup status recognizes a pre-existing Split View after state loss',async(
   assert.equal(state.workspaces[0].sessions[0].designActive,true);
   assert.equal(m.splitCalls(),0);
   assert.equal(m.localState['webhelm.design-mode.v1'].s1.adopted,true);
+});
+
+test('two ordinary tabs bind without a WebHelm Session and restore both groups',async()=>{
+ const m=mockChrome();
+ const mode=new DesignMode(m.chrome,m.manager,m.control);
+ const original={...m.tabs.find(t=>t.id===11)};
+ const result=await mode.bindTabs(12,11);
+ assert.equal(result.tab1_id,12);
+ assert.equal(result.tab2_id,11);
+ assert.match(result.binding_id,/^pair:/);
+ assert.equal(m.tabs.find(t=>t.id===12).groupId,m.tabs.find(t=>t.id===11).groupId);
+ assert.equal(m.tabs.find(t=>t.id===11).splitViewId,91);
+ assert.deepEqual(mode.activeSessionIds(),[],'generic pair never renews Session leases');
+ assert.equal(mode.bindings()[0].session_id,undefined);
+ await mode.unbind(result.binding_id);
+ assert.equal(m.tabs.find(t=>t.id===11).groupId,original.groupId);
+ assert.equal(m.tabs.find(t=>t.id===12).groupId,-1);
+ assert.deepEqual(mode.bindings(),[]);
+});
+
+test('explicit tabs detect a Session owner and release on Session stop',async()=>{
+ const m=mockChrome(),mode=new DesignMode(m.chrome,m.manager,m.control);
+ const result=await mode.bindTabs(10,11);
+ assert.equal(result.binding_id,'s1');
+ assert.deepEqual(mode.activeSessionIds(),['s1']);
+ const duplicate=await mode.bindTabs(10,11);
+ assert.equal(duplicate.alreadyActive,true);
+ await assert.rejects(()=>mode.bindTabs(10,12),/already belongs/);
+ m.control.setSessions([]);
+ await mode.reconcile();
+ assert.equal(m.tabs.find(t=>t.id===11).groupId,9);
+ assert.deepEqual(mode.bindings(),[]);
+});
+
+test('unknown tab identity and ambiguous exact URLs are rejected',async()=>{
+ const m=mockChrome(),mode=new DesignMode(m.chrome,m.manager,m.control);
+ await assert.rejects(()=>mode.resolveTab({url:'https://none.invalid/'}),/not found/);
+ m.tabs.push({...m.tabs.find(t=>t.id===11),id:85});
+ await assert.rejects(()=>mode.resolveTab({url:m.tabs.find(t=>t.id===11).url}),/ambiguous/);
+ await assert.rejects(()=>mode.bindTabs(10,10),/distinct/);
+ await assert.rejects(()=>mode.bindTabs(999,11),/No tab/);
+});
+
+test('exact companion URL protects against tab navigation before binding',async()=>{
+ const m=mockChrome(),mode=new DesignMode(m.chrome,m.manager,m.control);
+ const threadUrl=m.tabs.find(t=>t.id===11).url;
+ assert.equal((await mode.bindTabs(10,11,threadUrl)).tab2_id,11);
+ await mode.unbind('s1');
+ m.tabs.find(t=>t.id===11).url='https://another.example/page';
+ await assert.rejects(()=>mode.bindTabs(10,11,threadUrl),/navigated since identity/);
+ assert.equal(m.splitCalls(),1,'no new split is created for a changed URL');
+ assert.equal(mode.bindings().length,0);
+});
+
+test('generic two-user-tab binding restores after Extension reload and manual unsplit',async()=>{
+ const m=mockChrome();
+ const first=new DesignMode(m.chrome,m.manager,m.control);
+ const result=await first.bindTabs(12,11);
+ const manager=new WorkspaceManager(m.chrome);
+ const reloaded=new DesignMode(m.chrome,manager,m.control);
+ await reloaded.ready;
+ assert.equal(reloaded.bindings().length,1);
+ assert.equal(manager.designCompanionTabIds.has(11),true);
+ await m.chrome.tabs.unsplit(91);
+ await reloaded.reconcile();
+ assert.equal(reloaded.bindings().length,0);
+ assert.equal(m.tabs.find(t=>t.id===11).groupId,9);
+ assert.equal(m.tabs.find(t=>t.id===12).groupId,-1);
+ assert.equal(await reloaded.unbind(result.binding_id).then(x=>x.active),false);
+});
+
+test('generic binding refuses idle managed Tabs without taking ownership',async()=>{
+ const m=mockChrome();
+ await m.chrome.storage.local.set({'browserWorkspaceManager.v1':{
+   workspaces:{WebHelm:{poolSize:8}}
+ }});
+ const mode=new DesignMode(m.chrome,m.manager,m.control);
+ const idle={...m.tabs.find(t=>t.id===12),id:55,groupId:6};
+ m.tabs.push(idle);
+ await assert.rejects(()=>mode.bindTabs(12,55),/managed by WebHelm/);
+ await assert.rejects(()=>mode.bindTabs(55,12),/managed by WebHelm/);
+ assert.equal(m.splitCalls(),0);
+ assert.deepEqual(mode.bindings(),[]);
 });

@@ -96,7 +96,7 @@ test('every supported CLI command has detailed side-effect-free help',()=>{
   const topics = [
     'help','setup','status','ensure','capacity','session','session start',
     'session list','chatgpt identify','session tools','session snapshot','session exec','session heartbeat','session stop','design',
-    'design start','design attach','design status','design stop','platform',
+    'design start','design attach','design resolve','design bind','design unbind','design status','design stop','platform',
     'platform list','platform profile','platform source','platform run',
     'platform sync','platform publish',
   ];
@@ -166,15 +166,25 @@ test('chatgpt identify has its own detailed help',()=>{
 });
 
 
-test('local HTML options are documented and reject conflicting or missing arguments before IPC',()=>{
-  for(const group of ['session','design']){
+test('local HTML and explicit Design Tab options reject malformed arguments before IPC',()=>{
+  for(const group of ['session','design']) {
     assert.match(run(group,'start','--help').stdout,/--file HTML_FILE/);
-    for(const args of [['--file'],['--file','index.html','--url','https://example.com'],['--file','a.html','--file','b.html']]){
-      const result=run(group,'start',...args);
-      assert.equal(result.status,1);
-      assert.match(result.stderr,/exactly one of --url URL or --file HTML_FILE/);
-    }
   }
+  for(const args of [['--file'],['--file','index.html','--url','https://example.com'],
+    ['--file','a.html','--file','b.html']]) {
+    const result=run('session','start',...args);
+    assert.equal(result.status,1);
+    assert.match(result.stderr,/exactly one of --url URL or --file HTML_FILE/);
+  }
+  for(const args of [['--url','https://example.com'],['--url','https://example.com','--tab-id','abc'],
+    ['--file','x.html','--tab-id','0'],['--url','https://a','--file','b.html','--tab-id','1']]) {
+    const result=run('design','start',...args);
+    assert.equal(result.status,1);
+    assert.match(result.stderr,/--tab-id TAB_ID|Chrome Tab ID/);
+  }
+  assert.match(run('design','bind').stderr,/Unknown design command/);
+  assert.match(run('design','bind','1','-1').stderr,/Chrome Tab ID/);
+  assert.match(run('design','resolve','--url').stderr,/Usage: webhelm design resolve/);
 });
 
 test('Action-specific help and profile read one manifest without importing the Action',()=>{

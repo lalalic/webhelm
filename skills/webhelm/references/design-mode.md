@@ -1,13 +1,9 @@
-# Design Mode — native site + ChatGPT thread
+# Design Mode — explicit Tab-to-Tab Chrome Split View
 
-Use when the user asks for a visual design collaboration, such as
-"design mode with web", "design mode with iPhone app UI", "design mode with app UI",
-"design mode with video", or wants to inspect a native motion effect together.
-
-**Goal:** the user and Agent see and interact with the same original site in
-Chrome Split View. The existing active ChatGPT thread is the companion pane.
-Neither screenshots nor an iframe/search aggregation page substitute for the
-real site.
+Use for visual collaboration with an original site, app, or demo.
+The caller, not WebHelm, identifies both tabs. This allows ChatGPT,
+Claude, Grok, or two ordinary web tabs to use the same mechanism.
+All operations must remain on one Neo Node and WebHelm Profile.
 
 ## Pick a starting site
 
@@ -32,66 +28,62 @@ still requires a phone-testing tool.
 
 ## Agent workflow
 
-1. Confirm the target node from WebHelm browser activity footprint, not which ChatGPT tab is currently active. In the selected node's managed Chrome, the Extension accepts the active ChatGPT tab or the previously interacted ChatGPT tab after switching to another site (validating saved tab and thread identity, up to 30 minutes). If neither is verified, do not split unrelated tabs. An active Design Mode Session may always be exited.
-2. Reuse any relevant existing WebHelm Design Session first:
-   `webhelm design status`. Reuse its session ID with `webhelm session exec`
-   for continued discussion; do not start another browser session each turn.
-3. To begin, choose a source site and run:
-   `webhelm design start --url https://mobbin.com/`
-   Retain the returned `session_id`. To pair a *previously created* CLI
-   Session without losing its state: `webhelm design attach SESSION_ID`.
-4. Use `webhelm session exec SESSION_ID` and `snapshot()/click()/fill_input()`
-   to search **inside the original site**, showing the resulting original
-   demos to the user. Do not navigate away while the user is examining or
-   manipulating the page. Wait for explicit follow-up instructions.
-5. Continue in the **same Session and same Tab**. Report which original
-   URL/view is open; do not pretend a blocked/failed site loaded.
-6. When the user explicitly ends the design discussion:
-   `webhelm design stop SESSION_ID`. The Split View is undone, the original
-   ChatGPT Tab is restored to its prior window/group/index, and only Sessions
-   created by `design start` are also stopped. A manually attached Session
-   returns to normal lifecycle, and its owner must eventually stop it.
+1. Locate the working Node and Profile via Neo working_node footprint.
+   Do not use current ChatGPT tab selection as proof of working location.
+2. Identify the caller's actual Web Chat conversation using its native
+   self identity tool or a platform identify Action. With the verified
+   exact URL, resolve its Chrome Tab:
+   `webhelm --profile PROFILE design resolve --url EXACT_THREAD_URL`
+   If an exact identity is unavailable, capture the intended foreground
+   Tab immediately via `webhelm --profile PROFILE design resolve --active`.
+   Its returned tab_id must be saved before any time-consuming work.
+   Ambiguity or missing identity means do not bind by guess.
+3. Create or locate the reference-site Session separately:
+   `webhelm --profile PROFILE session start --url https://mobbin.com/`
+   Then resolve its Tab:
+   `webhelm --profile PROFILE design resolve --session SESSION_ID`.
+4. Call `webhelm --profile PROFILE design bind TAB1_ID TAB2_ID` with
+   both explicit IDs. TAB1 is the reference Session Tab, TAB2 is the
+   caller's existing web-chat tab. Pass --expect-url EXACT_THREAD_URL
+   if self/identify provided a verified conversation URL, so a changed
+   Tab fails closed. Neither ID may be inferred at bind time.
+   Alternatively: `webhelm design attach SESSION_ID --tab-id TAB2_ID`.
+5. Interact with the reference site using the existing WebHelm Session,
+   avoiding navigation while the user inspects it. Keep the same Session
+   and binding for the full discussion.
+6. End with `webhelm --profile PROFILE design unbind BINDING_ID`,
+   followed by `webhelm --profile PROFILE session stop SESSION_ID`.
+   For a Session created by `design start`, `design stop SESSION_ID`
+   also stops that Session. A generic pair never creates or closes a Session.
 
-## Lifecycle and failure policy
+## Invariants
 
-- Design Mode Sessions are renewed by the existing daemon heartbeat.
-  **No extra keepalive service** is required.
-- Unsplit by the Extension icon **or by Chrome itself** closes and recycles
-  Sessions created with `design start` on the next daemon poll (normally within 3 seconds).
-  A Session only attached with `design attach` remains alive and returns
-  to its normal five-minute idle/GC policy. Failed Extension status reads must
-  not be interpreted as a successful Unsplit.
-- When a Session stops or is garbage-collected, the daemon requests
-  the Extension to **unsplit and restore the companion ChatGPT Tab first**.
-  If restoration fails, leave ownership protected and report a real error;
-  never silently recycle a still-shared Tab.
-- Split metadata, including the original ChatGPT Tab location, is saved in
-  Extension local storage across Extension reloads. An older already-split
-  pair lacking metadata is recognized safely; exit unsplits and ungroups the
-  ChatGPT Tab without guessing its previous window or index.
-- If the daemon restarts without its former Session, the Extension checks
-  for now-orphaned Design records after the daemon reconnects, then restores
-  the companion. During disconnection it waits, avoiding false GC.
-- A start failure (unsupported Chrome Split View, no active ChatGPT thread,
-  blocked reference site) must not leave a new leased Session behind.
-- Users may toggle Design Mode from the Extension's per-Session icon.
-  The icon is absent for unpaired Sessions when the active Tab is not ChatGPT;
-  active Design Sessions always expose an exit icon.
-- The Agent must not close/recreate the ChatGPT Tab, override other Session
-  ownership, change authentication state, or bypass source site restrictions.
+- No platform detection, thread guessing, screenshot substitute, iframe
+  replacement, new AI chat, or browser-wide tab-content tracking.
+- Caller supplies both exact tabs. The resolver checks real Chrome Tab IDs,
+  URL uniqueness and Session ownership inside the specified Profile.
+- Two existing ordinary user Tabs can be bound without a WebHelm Session.
+- WebHelm saves the original second Tab window, group and index; the pair
+  is restored on unbind, Chrome unsplit, Session GC, and Extension reload.
+- Session-owned Tabs retain their existing lease and heartbeat lifecycle.
+  Unbinding a previously existing Session does not stop it.
+- Pairing cannot move another WebHelm-owned Session/idle Tab out of its group,
+  reuse already-paired tabs, or silently consume a conflicting Split View.
+- The Extension popup may use the currently focused user Tab when a person
+  explicitly clicks its Split button; agent-driven CLI binding never does.
+- In Neo Cluster, run every resolve/bind/unbind/status on the same Node
+  and Profile; do not silently fall back to Neo Master or default Profile.
 
 ## CLI
 
 ```sh
-webhelm design start --url https://mobbin.com/
+webhelm design resolve --active
+webhelm design resolve --url https://chatgpt.com/c/THREAD_ID
+webhelm design resolve --session SESSION_ID
+webhelm design bind TAB1_ID TAB2_ID
 webhelm design status
-webhelm session exec SESSION_ID
-webhelm design attach SESSION_ID
-webhelm design stop SESSION_ID
+webhelm design unbind BINDING_ID
+webhelm session stop SESSION_ID
 ```
 
-Use `webhelm help design` and `webhelm help design start` for the authoritative
-installed-runtime syntax. For normal one-shot browser automation, use the
-ordinary WebHelm Session contract instead.
-
-In Neo Cluster, use the (node, profile) pair from neo status browser activity. After choosing a node, always use webhelm --profile PROFILE design ... for the same profile on every subsequent command. The webhelm footprint command enumerates Profiles read-only and does not start any Chrome or Session.
+Use `webhelm help design` and per-command help for installed-runtime syntax.

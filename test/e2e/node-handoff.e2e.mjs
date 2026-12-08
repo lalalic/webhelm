@@ -182,6 +182,55 @@ try{
  assert.equal(typeof footprint.window_focused,'boolean');
  assert.ok(!('messages' in footprint) && !('cookies' in footprint));
  console.log('PASS: actual Extension → daemon writes local activity footprint without an extra Session');
+
+ // Real user-tab pairing must use two explicit Tab IDs and never infer the
+ // foreground AI provider tab. Preserve URL/group/identity when unsplitting.
+ const leftTarget=(await cdp('Target.createTarget',{url:url+'/left',background:true})).targetId;
+ const rightTarget=(await cdp('Target.createTarget',{url:url+'/right',background:true})).targetId;
+ const left=await wait(()=>request('design-resolve',{url:url+'/left'}),'explicit first Tab');
+ const right=await wait(()=>request('design-resolve',{url:url+'/right'}),'explicit second Tab');
+ assert.notEqual(left.tab_id,right.tab_id);
+ const oldRight=await evaluate(sid,'chrome.tabs.get('+right.tab_id+').then(t=>({windowId:t.windowId,groupId:t.groupId,url:t.url}))');
+ await assert.rejects(
+   request('design-bind',{tab1_id:left.tab_id,tab2_id:right.tab_id,expected_url:url+'/not-the-right-tab'}),
+   /navigated since identity/,'real Chrome must reject a changed or mismatched conversation URL');
+ const binding=await request('design-bind',{
+   tab1_id:left.tab_id,tab2_id:right.tab_id,expected_url:url+'/right'});
+ assert.equal(binding.tab1_id,left.tab_id);
+ assert.equal(binding.tab2_id,right.tab_id);
+ assert.ok(binding.binding_id);
+ const bound=await evaluate(sid,'chrome.tabs.get('+right.tab_id+').then(t=>({groupId:t.groupId,splitViewId:t.splitViewId,url:t.url}))');
+ assert.ok(bound.groupId>=0 && bound.splitViewId>=0);
+ assert.equal(bound.url,oldRight.url);
+ await cdp('Target.createTarget',{url:url+'/unrelated',background:true});
+ assert.equal((await request('design-status')).bindings.some(p=>p.binding_id===binding.binding_id),true);
+ assert.equal((await request('design-unbind',{binding_id:binding.binding_id})).restored,true);
+ const restored=await evaluate(sid,'chrome.tabs.get('+right.tab_id+').then(t=>({windowId:t.windowId,groupId:t.groupId,splitViewId:t.splitViewId,url:t.url}))');
+ assert.equal(restored.windowId,oldRight.windowId);
+ assert.equal(restored.groupId,oldRight.groupId);
+ assert.equal(restored.url,oldRight.url);
+ assert.equal(restored.splitViewId,-1);
+ console.log('PASS: explicit real user Tab IDs bind and restore after unrelated tab changes');
+
+ // A CLI-owned Session is resolved to its physical Chrome Tab by WebHelm,
+ // then the caller still provides an exact second Tab ID for pairing.
+ await request('workspace-create',{name:'WebHelm',pool_size:1,block_runtime_restart:false});
+ const owned=await request('start',{url:url+'/owned-session'});
+ const ownedTab=await request('design-resolve',{sessionId:owned.session_id});
+ const companionTarget=(await cdp('Target.createTarget',{url:url+'/caller-chat',background:true})).targetId;
+ const companion=await wait(()=>request('design-resolve',{url:url+'/caller-chat'}),'Session companion Tab');
+ const ownedBinding=await request('design-bind',{
+   tab1_id:ownedTab.tab_id,tab2_id:companion.tab_id,expected_url:url+'/caller-chat'});
+ assert.equal(ownedBinding.binding_id,owned.session_id);
+ assert.equal((await request('design-status')).sessions.some(s=>s.session_id===owned.session_id),true);
+ assert.equal((await request('design-unbind',{binding_id:ownedBinding.binding_id})).restored,true);
+ await request('stop',{session_id:owned.session_id});
+ await cdp('Target.closeTarget',{targetId:companionTarget});
+ console.log('PASS: explicit Session Tab and provider-neutral caller Tab bind, heartbeat, unbind and stop');
+
+ await cdp('Target.closeTarget',{targetId:leftTarget});
+ await cdp('Target.closeTarget',{targetId:rightTarget});
+
  const idlePort=JSON.parse(fs.readFileSync(path.join(cfg,'settings.json'),'utf8')).idlePort;
  assert.ok(Number.isInteger(idlePort));
  const idleOrigin='http://127.0.0.1:'+idlePort;

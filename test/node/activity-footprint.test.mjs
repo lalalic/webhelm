@@ -30,36 +30,32 @@ function extensionFixture(){
   setNow:v=>now=v,setFocused:v=>focused=v,setUrl:v=>chosen=v,setIdle:v=>idle=v};
 }
 
-test('Extension limits DOM listeners to ChatGPT and uses native idle permission',()=>{
+test('Extension has no injected browser content script for identity tracking',()=>{
   const manifest=JSON.parse(fs.readFileSync(new URL('../../runtime/extension/manifest.json',import.meta.url),'utf8'));
   assert.ok(manifest.permissions.includes('idle'));
-  assert.deepEqual(manifest.content_scripts.map(item=>item.matches),[
-    ['https://chatgpt.com/*','https://chat.openai.com/*']
-  ]);
-  assert.ok(!manifest.content_scripts.some(item=>item.matches.some(match=>match.includes('*/*'))));
+  assert.equal(manifest.content_scripts,undefined);
 });
 
-test('browser idle and focus observe activity outside ChatGPT while preserving prior thread',async()=>{
+test('browser idle and focus sample platform-neutral activity without conversation identity',async()=>{
  const f=extensionFixture();
- assert.equal(await f.activity.record(f.sender()),true);
- assert.equal((await f.activity.snapshot()).last_chatgpt_at,200000);
- f.setNow(220000);f.setUrl('https://figma.com/');
- const view=await f.activity.snapshot();
+ f.setNow(200000);
+ let view=await f.activity.snapshot();
+ assert.equal(view.last_activity_at,200000);
+ assert.equal(view.last_chatgpt_at,null);
  assert.equal(view.active_chatgpt,false);
- assert.equal(view.last_activity_at,220000,'native Chrome idle updates activity on non-ChatGPT tabs');
- assert.equal(view.last_chatgpt_at,200000,'previous ChatGPT thread remains saved in extension');
- assert.equal(f.store['webhelm.browser-activity.v1'].last_chatgpt_tab_id,1);
- f.setNow(240000);f.setIdle('idle');
- assert.equal((await f.activity.snapshot()).last_activity_at,220000,'idle OS does not generate activity');
- f.setNow(260000);f.setIdle('active');f.setFocused(false);
- assert.equal((await f.activity.snapshot()).last_activity_at,220000,'unfocused Chrome does not generate activity');
+ f.setNow(240000);f.setUrl('https://figma.com/');
+ view=await f.activity.snapshot();
+ assert.equal(view.last_activity_at,240000);
+ assert.equal(view.active_chatgpt,false);
+ f.setNow(260000);f.setIdle('idle');
+ assert.equal((await f.activity.snapshot()).last_activity_at,240000);
+ f.setNow(280000);f.setIdle('active');f.setFocused(false);
+ assert.equal((await f.activity.snapshot()).last_activity_at,240000);
 });
 
 test('managed groups are excluded in full, whether leased or idle',async()=>{
  const f=extensionFixture();
- const original=f.sender();
  f.tabs.get(1).groupId=7;
- assert.equal(await f.activity.record({...original,tab:{...original.tab,groupId:7}}),false);
  assert.equal((await f.activity.snapshot()).last_activity_at,null);
  for(const groupId of [8,7]){
    f.tabs.get(1).groupId=groupId;

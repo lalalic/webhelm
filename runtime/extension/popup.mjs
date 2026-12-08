@@ -238,8 +238,8 @@ function renderWorkspaces(workspaces, busy, connected) {
               refresh();
             } catch(error){el('message').textContent=localizeError(error.message);}
           },session.designActive
-          ? t("exit_design","Exit Design Mode: restore ChatGPT tab")
-          : t("enter_design","Design Mode: split Session with active ChatGPT thread"),session.designActive);
+          ? t("exit_design","Exit Design Mode: restore the original tab")
+          : t("enter_design","Design Mode: pair Session with the focused browser tab"),session.designActive);
         sessionRow.append(designButton);
       }
       sessionRow.append(iconButton('stop', busy || !connected,
