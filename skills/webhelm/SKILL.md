@@ -66,7 +66,7 @@ Both return JSON. Discover native WebMCP tools after navigation; use their
 reported name, input schema and annotations. An empty `tools` array means
 no tools were discovered or the browser lacks WebMCP. A discovery error is
 different from an empty array. Use the snapshot for DOM controls and fresh
-element refs whenever native tools are unavailable or insufficient. Snapshots prefer native AX roles, names and state with DOM fallback; `snapshot(true)` filters interactive controls. Refresh refs after navigation or DOM changes.
+element refs whenever native tools are unavailable or insufficient. Snapshots use AX/DOM, include ordinary values, redact recognized secrets. `snapshot(true)`: interactive only. Avoid logging private data.
 
 Within a Session script, use `await webmcp.tools()` and
 `await webmcp[tool.name](input)`; Actions use `helpers.webmcp`.

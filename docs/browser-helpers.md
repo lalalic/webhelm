@@ -57,8 +57,15 @@ a control has no matching AX node, DOM semantics are used instead.
 available semantic states, e.g. `[checked=false] [disabled=true]`.
 `snapshot(true)` filters to interactive controls. References can still be
 used with CSS selectors and Demo commands; refresh after navigation or
-DOM changes. Raw AX values and direct editable field values are not
-included. This is an actionable control snapshot, not a dump of the full
+DOM changes. Ordinary input, textarea, contenteditable and select values
+are appended as JSON `[value=...]` (up to 1,000 characters per value and
+20 selected values, with `[value_truncated=true]` when capped). Checkbox
+and radio use checked state. File controls do not expose file values.
+Password, token-named inputs, credential autocomplete fields and elements
+marked by `secure_fill` report `[value=REDACTED]`, including a marked
+input switched to text. Raw AX values are not emitted. Snapshots can
+contain private form data; avoid unnecessary logging. This is not a
+general secret-detection boundary. This is an actionable control snapshot, not a dump of the full
 AX hierarchy; iframe and shadow-root traversal are not expanded by this
 change. Existing text parsers should tolerate optional state suffixes.
 

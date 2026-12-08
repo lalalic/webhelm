@@ -155,6 +155,7 @@ function makeHelpers(s){
           const fields=[...document.querySelectorAll(${JSON.stringify(selector)})]
             .filter(e=>{const box=e.getBoundingClientRect();return box.width>0&&box.height>0});
           if(fields.length!==1||fields[0].value!=='')return false;
+          fields[0].setAttribute('data-webhelm-secure-input','');
           fields[0].focus();return document.activeElement===fields[0];
         })()`,target);
       },

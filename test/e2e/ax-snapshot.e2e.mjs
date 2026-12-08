@@ -41,9 +41,17 @@ try{
       <div role="heading" aria-level="2">Section heading</div>
       <details><summary>More</summary>Hidden details</details>
       <input aria-label="Password" type="password" value="SNAPSHOT_SECRET_123">
-      <input aria-label="Account" value="PRIVATE_INPUT_456">
-      <textarea aria-label="Notes">PRIVATE_TEXTAREA_789</textarea>
-      <div contenteditable aria-label="Editor">PRIVATE_EDITOR_012</div>
+      <input id="account" aria-label="Account" value="Sample account">
+      <input aria-label="Empty field" value="">
+      <input aria-label="Access code" name="token" type="text" value="FIXTURE_TOKEN_123">
+      <input aria-label="One-time code" autocomplete="one-time-code" value="FIXTURE_OTP_456">
+      <input aria-label="Marked input" data-webhelm-secure-input type="text" value="FIXTURE_MARKED_789">
+      <select aria-label="Region"><option value="ca" selected>Canada</option></select>
+      <select aria-label="Choices" multiple><option value="a" selected>Alpha</option><option value="b" selected>Beta</option></select>
+      <input aria-label="Long value" id="long">
+      <script>document.getElementById('long').value='x'.repeat(1001)</script>
+      <textarea aria-label="Notes">Sample notes</textarea>
+      <div contenteditable aria-label="Editor">Sample editor</div>
       <button id="hidden" hidden>Hidden control</button>`);
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -53,21 +61,34 @@ try{
     assert.equal(r.ok,true,JSON.stringify(r));return r.value;
   };
   const snap=await exec('await snapshot()');
-  console.log(snap);
+  console.log("Initial snapshot checked.");
   const match=/- checkbox "Computed permission label" \[ref=([^\]]+)\] \[checked=false\]/.exec(snap);
   assert.ok(match,'checkbox name and state');
   assert.match(snap,/- button "Continue" \[ref=[^\]]+\] \[disabled=true\]/);
   assert.match(snap,/- button "Native AX image button"/);
   assert.match(snap,/- heading "Section heading"/);
   assert.match(snap,/\[expanded=false\]/);
-  assert.doesNotMatch(snap,/SNAPSHOT_SECRET|PRIVATE_INPUT|PRIVATE_TEXTAREA|PRIVATE_EDITOR|Hidden control/);
+  assert.doesNotMatch(snap,/SNAPSHOT_SECRET|FIXTURE_TOKEN|FIXTURE_OTP|FIXTURE_MARKED|Hidden control/);
+  for(const label of ['Password','Access code','One-time code','Marked input']){
+    const line=snap.split('\n').find(x=>x.includes('"'+label+'"'));
+    assert.ok(line?.includes('[value=REDACTED]'),label);
+  }
+  for(const [label,value] of [['Account','Sample account'],['Empty field',''],['Notes','Sample notes'],['Editor','Sample editor'],['Region','ca'],['Choices',['a','b']]]){
+    const line=snap.split('\n').find(x=>x.includes('"'+label+'"'));
+    assert.ok(line?.includes('[value='+JSON.stringify(value)+']'),label);
+  }
+  const long=snap.split('\n').find(x=>x.includes('"Long value"'));
+  assert.ok(long.includes('[value='+JSON.stringify('x'.repeat(1000))+'] [value_truncated=true]'));
+
   const selector='[data-ref="'+match[1]+'"]';
   await exec('await click('+JSON.stringify(selector)+')');
   const next=await exec('await snapshot(true)');
   assert.match(next,/- checkbox "Computed permission label" \[ref=[^\]]+\] \[checked=true\]/);
   assert.doesNotMatch(next,/Section heading/);
   assert.doesNotMatch(next,new RegExp(match[1]));
-  console.log('Real Chrome: AX names, states, filtering, password redaction and legacy ref click verified.');
+  await exec("await fill_input('#account','Updated account')");
+  assert.match(await exec('await snapshot()'),/\[value="Updated account"\]/);
+  console.log('Real Chrome: AX names, states, filtering, editable values, sensitive redaction, truncation and legacy ref click verified.');
 }finally{
   if(session&&handle)await handle({op:'stop',session_id:session}).catch(()=>{});
   if(server){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

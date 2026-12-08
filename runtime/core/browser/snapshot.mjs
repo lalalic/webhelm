@@ -17,6 +17,21 @@ function collectDOM(generation,sessionId) {
     if(e.isContentEditable)return 'textbox';
     return {BUTTON:'button',A:'link',TEXTAREA:'textbox',SELECT:e.multiple?'listbox':'combobox',SUMMARY:'button'}[e.tagName]||e.tagName.toLowerCase();
   };
+  const sensitive=e=>e.matches('input[type=password],input[name=token]')||
+    (e.getAttribute('autocomplete')||'').split(/\s+/).some(x=>['current-password','new-password','one-time-code','cc-csc'].includes(x.toLowerCase()))||
+    !!e.closest('[data-webhelm-secure-input]');
+  const readValue=e=>{
+    if(sensitive(e))return {redacted:true};
+    if(e.matches('input[type=checkbox],input[type=radio],input[type=file],input[type=button],input[type=submit],input[type=reset],input[type=image]'))return {};
+    const bound=v=>String(v).slice(0,1000);
+    if(e.matches('select[multiple]')){
+      const selected=[...e.selectedOptions];
+      return {value:selected.slice(0,20).map(o=>bound(o.value)),
+        truncated:selected.length>20||selected.slice(0,20).some(o=>o.value.length>1000)};
+    }
+    const v=e.matches('input,textarea,select')?e.value:e.isContentEditable?e.innerText:undefined;
+    return typeof v==='string'?{value:bound(v),truncated:v.length>1000}:{};
+  };
   let n=0;
   return [...document.querySelectorAll(selector)].filter(visible).map(e=>{
     const ref='d'+sessionId+'-'+generation+'-e'+(++n);
@@ -38,7 +53,7 @@ function collectDOM(generation,sessionId) {
       if(v==='true'||v==='false'||v==='mixed')states[key]=v==='mixed'?v:v==='true';
     }
     if(e.tagName==='SUMMARY'&&e.parentElement?.tagName==='DETAILS')states.expanded=e.parentElement.open;
-    return {ref,role:r,name,states,interactive:e.tabIndex>=0||e.isContentEditable||
+    return {ref,role:r,name,states,...readValue(e),interactive:e.tabIndex>=0||e.isContentEditable||
       e.matches('button,input,select,textarea,a[href],summary')};
   });
 }
@@ -85,7 +100,9 @@ export function mergeSnapshot(rows,root,axNodes,interactiveOnly=false){
     const suffix=stateKeys.filter(k=>Object.hasOwn(states,k)&&
       (!['disabled','required','readonly','invalid'].includes(k)||![false,'false'].includes(states[k])))
       .map(k=>' ['+k+'='+states[k]+']').join('');
-    return ['- '+role+' '+JSON.stringify(name)+' [ref='+row.ref+']'+suffix];
+    const value=row.redacted?' [value=REDACTED]':Object.hasOwn(row,'value')
+      ?' [value='+JSON.stringify(row.value)+']'+(row.truncated?' [value_truncated=true]':''):'';
+    return ['- '+role+' '+JSON.stringify(name)+' [ref='+row.ref+']'+suffix+value];
   }).join('\n');
 }
 

@@ -31,3 +31,16 @@ test('snapshot binds both CDP reads to selected owned tab and rejects revoked ow
   assert.deepEqual(calls,[['Accessibility.getFullAXTree','a'],['DOM.getDocument','a']]);
   await assert.rejects(browserSnapshot(s,{evaluate:async()=>rows,cdp:async()=>{s.targetId='b';return {nodes:ax}}}),/Session changed/);
 });
+
+test('snapshot renders only explicit DOM values, redaction wins over a value',()=>{
+  const controls=[
+    {...rows[0],value:'sample "text"'},
+    {...rows[1],redacted:true,value:'DO_NOT_EXPOSE'},
+    {...rows[0],ref:'ds-1-e3',value:['a','b'],truncated:true},
+  ];
+  const out=mergeSnapshot(controls,null,[]);
+  assert.ok(out.includes('[value='+JSON.stringify(controls[0].value)+']'));
+  assert.match(out,/\[value=REDACTED\]/);
+  assert.match(out,/\[value=\["a","b"\]\] \[value_truncated=true\]/);
+  assert.doesNotMatch(out,/DO_NOT_EXPOSE/);
+});
