@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {LOCAL_ROOT} from './config-paths.mjs';
+import {listProfiles} from './profile-selection.mjs';
 
 // Local-only record, intentionally readable by the same user's neo-node.
 // All timestamps are milliseconds since epoch. An old daemon cannot claim
@@ -54,4 +55,17 @@ export function readFootprint(root=LOCAL_ROOT,at=Date.now()) {
     if(error.code==='ENOENT')return {schema:1,stale:true,observed_at:null};
     return {schema:1,stale:true,observed_at:null,error:'invalid_footprint'};
   }
+}
+
+// Read every locally configured Profile without starting a daemon or opening
+// Chrome. A node can have more than one independent browser and activity stream.
+export function readNodeFootprints(profiles=listProfiles(),at=Date.now()) {
+  return {
+    schema:2,
+    profiles:profiles.map(item=>({
+      profile:item.name,
+      daemon_running:item.daemon_lock_live===true,
+      ...readFootprint(item.local,at),
+    })),
+  };
 }

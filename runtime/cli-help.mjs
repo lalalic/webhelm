@@ -26,7 +26,7 @@ Commands:
   webhelm engine switch node --confirm     Explicitly switch to Node
   webhelm engine switch rust RELEASE SHA256 --confirm   Explicitly switch to Rust
   webhelm status                           Report browser and daemon status (JSON)
-  webhelm footprint                        Read local browser activity footprint (JSON, no Session)
+  webhelm footprint                        Read all local Profile footprints (JSON, no Session)
   webhelm ensure                           Check and recover managed Chrome health
   webhelm extension upgrade                Reload Extension independently
   webhelm upgrade [--force] [--from DIR]    Upgrade Node Runtime (not Extension)
@@ -66,12 +66,12 @@ Options:
 
 Output: operational commands emit JSON; platform source prints Local JavaScript or Official contract JSON.
 ${common}`,
-  footprint: `webhelm footprint — read local Chrome activity (read-only)
+  footprint: `webhelm footprint — read every local Chrome Profile footprint (read-only)
 
 Usage:
   webhelm footprint
 
-Emits JSON with the local Extension observation and freshness state.
+Emits JSON with all configured Profile names, running flags,\nExtension observations and freshness. No profile is silently selected.
 Does not start Chrome, create a Session or collect chat messages.
 ${common}`,
   help: `webhelm help — show command usage without side effects

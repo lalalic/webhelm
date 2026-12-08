@@ -15,7 +15,7 @@ import { stageRelease } from './release-integrity.mjs';
 import {deviceNode} from './device-node.mjs';
 import {healagentCommand} from './action-output.mjs';
 import { cliHelp } from './cli-help.mjs';
-import {readFootprint} from './footprint.mjs';
+import {readNodeFootprints} from './footprint.mjs';
 import { installRegistryPack, rollbackRegistryPack, installAllOfficialActions, defaultRoot } from './registry-packs.mjs';
 import { installPublicPack } from './public-packs.mjs';
 import {linkOfficialCheckout,unlinkOfficialCheckout} from './official-dev-link.mjs';
@@ -109,7 +109,7 @@ async function main(args = process.argv.slice(2)) {
     }
     return console.log(cliHelp(topics));
   }
-  if(group==='footprint' && args.length===1)return emit(readFootprint());
+  if(group==='footprint' && args.length===1)return emit(readNodeFootprints());
   rejectWorkspaceOverride(args);
   if (group === '--version' || group === '-V') return console.log(JSON.parse(fs.readFileSync(path.join(ROOT,'..','package.json'),'utf8')).version);
   if(group==='profile'){

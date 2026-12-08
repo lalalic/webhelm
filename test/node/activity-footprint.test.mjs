@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {createActivityFootprint} from '../../runtime/extension/activity-footprint.mjs';
-import {writeFootprint,readFootprint,FRESH_MS} from '../../runtime/footprint.mjs';
+import {writeFootprint,readFootprint,readNodeFootprints,FRESH_MS} from '../../runtime/footprint.mjs';
 
 test('Real activity across browser tabs determines node, not the current ChatGPT tab',async()=>{
  let now=200000,focused=true,chosen='https://chatgpt.com/c/1234-abcd',leased=false;
@@ -54,4 +54,30 @@ test('Daemon footprint is private, atomic, offline-readable and expires',()=>{
    assert.equal(readFootprint(dir,at).last_activity_at,null);
    assert.equal(readFootprint(dir,at).last_chatgpt_at,198000);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+test('node footprint enumerates all Profiles, including offline and stale, without starting them',()=>{
+ const base=fs.mkdtempSync(path.join(os.tmpdir(),'webhelm-profile-footprint-'));
+ try{
+  const first=path.join(base,'default'),second=path.join(base,'office'),third=path.join(base,'other');
+  const at=400000;
+  const footprint=(at,active)=>({schema:1,window_focused:active,active_chatgpt:false,
+    last_activity_at:at-1000,last_chatgpt_at:null,design_supported:true});
+  writeFootprint(footprint(at,false),first,at);
+  writeFootprint(footprint(at,true),second,at);
+  writeFootprint(footprint(at-60000,false),third,at-60000);
+  const profiles=[
+   {name:'default',local:first,daemon_lock_live:true},
+   {name:'office',local:second,daemon_lock_live:true},
+   {name:'other',local:third,daemon_lock_live:false},
+   {name:'empty',local:path.join(base,'empty'),daemon_lock_live:false},
+  ];
+  const result=readNodeFootprints(profiles,at);
+  assert.equal(result.schema,2);
+  assert.deepEqual(result.profiles.map(p=>p.profile),['default','office','other','empty']);
+  assert.deepEqual(result.profiles.map(p=>p.daemon_running),[true,true,false,false]);
+  assert.deepEqual(result.profiles.map(p=>p.stale),[false,false,true,true]);
+  assert.equal(result.profiles[1].last_activity_at,at-1000);
+  assert.ok(!('local' in result.profiles[1]),'do not expose profile paths');
+ }finally{fs.rmSync(base,{recursive:true,force:true});}
 });

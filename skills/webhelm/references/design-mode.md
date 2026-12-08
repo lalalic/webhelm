@@ -93,3 +93,5 @@ webhelm design stop SESSION_ID
 Use `webhelm help design` and `webhelm help design start` for the authoritative
 installed-runtime syntax. For normal one-shot browser automation, use the
 ordinary WebHelm Session contract instead.
+
+In Neo Cluster, use the (node, profile) pair from neo status browser activity. After choosing a node, always use webhelm --profile PROFILE design ... for the same profile on every subsequent command. The webhelm footprint command enumerates Profiles read-only and does not start any Chrome or Session.
