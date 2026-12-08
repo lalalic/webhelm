@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import {constants} from 'node:fs';
 import path from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
+import {officialFeedbackConsent} from '../../webhelm-settings.mjs';
 export async function saveFixProposal({dir,root,req,resolved,source,verified}){
   let f;
   try{f=await fs.open(path.join(dir,'fix-proposal.json'),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);}
@@ -23,7 +24,10 @@ export async function saveFixProposal({dir,root,req,resolved,source,verified}){
   if(!st.isDirectory()||(process.platform!=='win32'&&(st.mode&0o077)))throw Error('Proposal directory must be private');
   const created_at=Date.now(),file=path.join(dest,created_at+'-'+randomUUID()+'.json'),temp=file+'.tmp';
   const record={schema:'webhelm.healagent.fix.v1',created_at,platform:req.platform,action:req.action,action_file:resolved.file,
+    action_origin:resolved.bundle&&resolved.source==='Official'?'official':'local',...(resolved.bundleVersion?{bundle_version:resolved.bundleVersion,bundle_sha256:resolved.bundleSha256}:{}),
     source_sha256:createHash('sha256').update(source).digest('hex'),recovery_verified:verified,status:'proposed',proposal};
+  const consent=record.action_origin==='official'?officialFeedbackConsent(root):null;
+  if(consent)record.feedback_consent=consent;
   try{await fs.writeFile(temp,JSON.stringify(record)+'\n',{mode:0o600,flag:'wx'});await fs.rename(temp,file);}
   finally{await fs.rm(temp,{force:true});}
   return file;

@@ -42,7 +42,7 @@ WebHelm 的核心目标不是让 AI 学会操作浏览器，而是让 AI Agent �
 
 ## Actions 市场
 
-在 **Advance → Actions** 中安装官方、社区或本地 Actions。启用 **Help improve Actions** 后，HealAgent 可保存修复建议供审核，帮助后续任务更顺利地完成。
+在 **Advance → Actions** 中安装官方、社区或本地 Actions。启用 **Help improve Actions** 后，HealAgent 可保存修复建议供审核，并向维护者分享过滤后的官方 Action 反馈，帮助后续任务更顺利地完成。
 
 ![Actions 市场闭环：安装、执行、恢复、提出修复建议、审核和改进](docs/images/marketplace-loop.zh-CN.svg)
 

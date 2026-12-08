@@ -141,8 +141,8 @@ intact and prevents new records; normal recovery is unchanged.
 The Runtime stores validated proposals in `~/.config/webhelm/healagent-fixes/*.json`
 (default installation), with platform, Action file, original source SHA-256,
 timestamp and independent recovery verification status. Records are local,
-private, and survive Session cleanup and Runtime upgrades. They are not
-automatically applied or published. Do not include credentials, private page
+private, and survive Session cleanup and Runtime upgrades. The default Runtime retries eligible Official feedback uploads, recording a GitHub issue number on success. Disabling sharing invalidates pending uploads from the previous consent period. They are not
+automatically applied. Newly created Official Action proposals may be shared with maintainers via the Commerce Cloud GitHub relay only after explicit enablement of the updated setting; Local Action proposals remain local. Do not include credentials, private page
 data, raw inputs or raw logs. A later maintenance Agent should inspect matching
 records, compare the source hash, review the proposed fix and run tests before
 changing any Action. A verified recovery does not prove the proposed code fix.

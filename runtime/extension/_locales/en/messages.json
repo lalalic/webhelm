@@ -225,7 +225,7 @@
   "setup_tab": {"message": "Setup"},
   "setup_subtitle": {"message": "WebHelm configuration · This device"},
   "help_improve_actions": {"message": "Help improve Actions"},
-  "improve_description": {"message": "Let HealAgent save local fix suggestions after recovery. No automatic code changes or uploads. Off by default."},
+  "improve_description": {"message": "Save local fix suggestions and share filtered Official Action reports with maintainers via GitHub. No automatic code changes. Off by default. If previously enabled, turn off and on to authorize sharing."},
   "settings_unavailable": {"message": "Configuration unavailable. Refresh to verify."},
   "settings_saved": {"message": "Settings saved."},
   "global_healagent": {"message": "Heal Agent"},

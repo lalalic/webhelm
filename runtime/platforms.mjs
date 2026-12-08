@@ -58,7 +58,7 @@ export function platformSources(root=PLATFORMS,registry=(root===PLATFORMS&&(!pro
     if(!metadata){add(path.join(dir,'platforms'),'Official',pack,selection);continue;}
     for(const [platform,manifest] of Object.entries(metadata.manifests)){
       if(selection!==null&&!selection.has(platform))continue;
-      const source={kind:'Official',pack,dir:fs.realpathSync(dir),bundle:true,manifest,queues:metadata.queues[platform]};
+      const source={kind:'Official',pack,dir:fs.realpathSync(dir),bundle:true,bundleVersion:metadata.version,bundleSha256:metadata.sha256,manifest,queues:metadata.queues[platform]};
       if(!map.has(platform))map.set(platform,[]);
       map.get(platform).push(source);
     }

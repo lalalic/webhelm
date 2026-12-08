@@ -16,9 +16,11 @@ export function rawSettings(root){
   }catch(e){if(e.code==='ENOENT')return {};throw e}
 }
 export function readSettings(root){const raw=rawSettings(root);return {helpImproveActions:raw.helpImproveActions===true,healagent:healagentCommand(raw.healagent)}}
+export function officialFeedbackConsent(root){const raw=rawSettings(root);return raw.helpImproveActions===true&&raw.officialFeedbackAuthorized===true&&typeof raw.feedbackConsentId==='string'?raw.feedbackConsentId:null}
+export function officialFeedbackAuthorized(root){return officialFeedbackConsent(root)!==null}
 export function writeSettings(root,enabled){
   if(typeof enabled!=='boolean')throw Error('Expected boolean Help improve Actions setting');
-  return patchSettings(root,{helpImproveActions:enabled});
+  return patchSettings(root,current=>({helpImproveActions:enabled,officialFeedbackAuthorized:enabled,feedbackConsentId:enabled?(current.helpImproveActions&&current.officialFeedbackAuthorized&&current.feedbackConsentId||randomUUID()):null}));
 }
 export function writeHealagent(root,argv){
   if(argv!==null&&!Array.isArray(argv)&&(typeof argv!=="object"||argv===undefined))throw Error("Expected HealAgent template configuration, argv array or null");

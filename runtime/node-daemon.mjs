@@ -25,6 +25,7 @@ import path from 'node:path';
 import { resolveAutomaticAction } from './platforms.mjs';
 import {localCredits} from './local-credits.mjs';
 import {installationStats,startStatsReporting} from './installation-stats.mjs';
+import {startOfficialFeedback} from './core/session/official-feedback.mjs';
 import {createOfficialActionsUpdater} from './official-auto-update.mjs';
 import { diagnosticEvent } from './user-helpers.mjs';
 import {createSiteKeepaliveScheduler,heartbeatPageTitle} from './site-keepalive.mjs';
@@ -33,7 +34,7 @@ import { idleUrlFromIdentity } from './session-lifecycle.mjs';
 import { stopMatchingSessions,stopNamedProfile } from './session-control.mjs';
 import { ensureManagedChrome } from './chrome.mjs';
 import { createManagedChromeGuard } from './managed-chrome-guard.mjs';
-import { PROFILE_DIR, PROFILE_NAME, CLI_WORKSPACE } from './config-paths.mjs';
+import { PROFILE_DIR, PROFILE_NAME, CLI_WORKSPACE, SHARED_CONFIG_ROOT } from './config-paths.mjs';
 import {DEFAULT_PROFILE,namedProfilesRunning,lockSharedMaintenance,assertSharedMaintenanceAllowed} from './profile-selection.mjs';
 const PACKAGE_VERSION=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
 export { PROFILE_DIR };
@@ -486,12 +487,13 @@ async function main(){fs.mkdirSync(RUNTIME,{recursive:true,mode:0o700});let lock
   });
   // Check on startup and every minute; successful checks are throttled.
   statsReporter=PROFILE_NAME===DEFAULT_PROFILE?startStatsReporting():{kick:async()=>{},stop:async()=>{}};
+  const feedbackReporter=PROFILE_NAME===DEFAULT_PROFILE?startOfficialFeedback(SHARED_CONFIG_ROOT):{stop:async()=>{}};
   const actionsTimer=setInterval(()=>officialUpdater.tick().catch(()=>{}),60000);
   officialUpdater.tick().catch(()=>{});
   const controlTimer=setInterval(()=>pollExtensionControl(),3000);
   const siteTimer=setInterval(()=>siteKeepalive.tick().catch(e=>console.warn(`WebHelm site keep-alive: ${e.message}`)),Math.max(1000,Number(process.env.WEBHELM_SITE_HEARTBEAT_POLL_MS)||30000));
   pollExtensionControl().catch(()=>{});
   siteKeepalive.tick().catch(()=>{});
-  const cleanup=shutdownDaemon=async({deleteLayout,unlock}={})=>{if(shuttingDown)return;shuttingDown=true;clearInterval(controlTimer);clearInterval(siteTimer);clearInterval(actionsTimer);await statsReporter.stop();managedChromeGuard.stop();if(queueRegistry)await queueRegistry.shutdown().catch(()=>{});if(!upgradeCommitted)await stopAllSessions().catch(()=>{});else if(forceUpgrade)await stopMatchingSessions(sessions,s=>!residentUpgradeIds.has(s.session_id),stopSession).catch(()=>{});await workerSupervisor.disposeAll();idleHost?.close();socket?.close();try{if(isFileSocket()&&fs.existsSync(SOCKET))fs.unlinkSync(SOCKET)}catch{}try{fs.closeSync(lockfd);fs.unlinkSync(LOCK)}catch{}if(deleteLayout){try{removeProfileDirectories(deleteLayout)}catch(e){console.error('Profile deletion failed: '+e.message);unlock?.();process.exit(1)}}unlock?.();process.exit(0)};process.on('SIGTERM',cleanup);process.on('SIGINT',cleanup);process.once('exit',()=>workerSupervisor.killAll())}
+  const cleanup=shutdownDaemon=async({deleteLayout,unlock}={})=>{if(shuttingDown)return;shuttingDown=true;clearInterval(controlTimer);clearInterval(siteTimer);clearInterval(actionsTimer);await statsReporter.stop();await feedbackReporter.stop();managedChromeGuard.stop();if(queueRegistry)await queueRegistry.shutdown().catch(()=>{});if(!upgradeCommitted)await stopAllSessions().catch(()=>{});else if(forceUpgrade)await stopMatchingSessions(sessions,s=>!residentUpgradeIds.has(s.session_id),stopSession).catch(()=>{});await workerSupervisor.disposeAll();idleHost?.close();socket?.close();try{if(isFileSocket()&&fs.existsSync(SOCKET))fs.unlinkSync(SOCKET)}catch{}try{fs.closeSync(lockfd);fs.unlinkSync(LOCK)}catch{}if(deleteLayout){try{removeProfileDirectories(deleteLayout)}catch(e){console.error('Profile deletion failed: '+e.message);unlock?.();process.exit(1)}}unlock?.();process.exit(0)};process.on('SIGTERM',cleanup);process.on('SIGINT',cleanup);process.once('exit',()=>workerSupervisor.killAll())}
 if(process.argv[2]==='daemon')main().catch(e=>{console.error(e);process.exit(1)});
 export {request,SOCKET,RUNTIME};

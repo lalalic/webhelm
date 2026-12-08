@@ -18,6 +18,10 @@ WebHelm installations automatically report a randomly generated installation UUI
 
 Local daily counts use the device calendar date and are not uploaded separately. The Idle page shows local and publicly reported aggregate totals; both pages read the same local counters. Action statistics and advertisement reporting are automatic without application-level switches. Official default images require no installation identifier. Run `webhelm stats status` to inspect synchronization. Previously reported totals remain. The environment override `WEBHELM_STATS_DISABLED=1` prevents test/isolated installations from reporting.
 
+## Optional Action feedback
+
+Help improve Actions is off by default. Explicitly enabling the updated setting allows newly generated Official Action bug and recovery summaries (including the public Action name, signed bundle version and recovery verification status) to be sent to Commerce Cloud and recorded as GitHub issues visible to repository maintainers. Local Action proposals, inputs, raw logs, file paths and page content are not sent. Automated filtering rejects common sensitive patterns but cannot guarantee that free-text summaries contain no private information. Previously enabled local-only settings do not authorize sharing; toggle off and back on to opt in. Disabling prevents future submissions, not removal of previously created issues.
+
 ## Remote code
 
 Browser Workspace does not execute remote JavaScript or WebAssembly. All extension code is packaged with the extension.

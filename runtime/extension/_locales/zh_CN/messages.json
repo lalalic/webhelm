@@ -225,7 +225,7 @@
   "setup_tab": {"message": "设置"},
   "setup_subtitle": {"message": "WebHelm 配置 · 仅本设备"},
   "help_improve_actions": {"message": "帮助改进 Actions"},
-  "improve_description": {"message": "允许 HealAgent 在恢复后保存本地修复建议。不自动修改代码或上传。默认关闭。"},
+  "improve_description": {"message": "保存本地修复建议，并通过 GitHub 向维护者分享过滤后的官方 Action 报告。不自动修改代码，默认关闭。若之前已开启，请关闭后重新开启以授权分享。"},
   "settings_unavailable": {"message": "无法读取配置，请刷新确认。"},
   "settings_saved": {"message": "设置已保存。"},
   "global_healagent": {"message": "Heal Agent"},
