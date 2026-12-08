@@ -66,6 +66,7 @@ function mockChrome({crossWindow=false,chatUrl='https://chatgpt.com/c/6b01e2f1-d
     runtime:{getURL:path=>'chrome-extension://abcdefghijklmnop/'+path},
   };
   const manager=new WorkspaceManager(chrome);
+  manager.configuredWorkspace=async name=>({entry:name==='WebHelm'?{poolSize:8}:null});
   let daemonSessions=[{session_id:'s1',tabId:10,tabIds:[10],workspace:'WebHelm'}];
   const control={status:async()=>({connected:true,sessions:daemonSessions}),
     setSessions:sessions=>{daemonSessions=sessions;}};
@@ -248,32 +249,23 @@ test('popup status recognizes a pre-existing Split View after state loss',async(
   assert.equal(m.localState['webhelm.design-mode.v1'].s1.adopted,true);
 });
 
-test('two ordinary tabs bind without a WebHelm Session and restore both groups',async()=>{
- const m=mockChrome();
- const mode=new DesignMode(m.chrome,m.manager,m.control);
- const original={...m.tabs.find(t=>t.id===11)};
- const result=await mode.bindTabs(12,11);
- assert.equal(result.tab1_id,12);
- assert.equal(result.tab2_id,11);
- assert.match(result.binding_id,/^pair:/);
- assert.equal(m.tabs.find(t=>t.id===12).groupId,m.tabs.find(t=>t.id===11).groupId);
- assert.equal(m.tabs.find(t=>t.id===11).splitViewId,91);
- assert.deepEqual(mode.activeSessionIds(),[],'generic pair never renews Session leases');
- assert.equal(mode.bindings()[0].session_id,undefined);
- await mode.unbind(result.binding_id);
- assert.equal(m.tabs.find(t=>t.id===11).groupId,original.groupId);
- assert.equal(m.tabs.find(t=>t.id===12).groupId,-1);
+test('Design Mode refuses to bind two ordinary tabs without a leased Session',async()=>{
+ const m=mockChrome(),mode=new DesignMode(m.chrome,m.manager,m.control);
+ await assert.rejects(()=>mode.bindSession('nonexistent',11),/active leased WebHelm Session/);
+ await assert.rejects(()=>mode.bindSession('',11),/live Session ID/);
+ assert.equal(typeof mode.bindTabs,'undefined','generic Tab-to-Tab binding must not exist');
+ assert.equal(m.splitCalls(),0);
  assert.deepEqual(mode.bindings(),[]);
 });
 
 test('explicit tabs detect a Session owner and release on Session stop',async()=>{
  const m=mockChrome(),mode=new DesignMode(m.chrome,m.manager,m.control);
- const result=await mode.bindTabs(10,11);
+ const result=await mode.bindSession('s1',11);
  assert.equal(result.binding_id,'s1');
  assert.deepEqual(mode.activeSessionIds(),['s1']);
- const duplicate=await mode.bindTabs(10,11);
+ const duplicate=await mode.bindSession('s1',11);
  assert.equal(duplicate.alreadyActive,true);
- await assert.rejects(()=>mode.bindTabs(10,12),/already belongs/);
+ await assert.rejects(()=>mode.bindSession('s1',12),/already belongs/);
  m.control.setSessions([]);
  await mode.reconcile();
  assert.equal(m.tabs.find(t=>t.id===11).groupId,9);
@@ -285,25 +277,25 @@ test('unknown tab identity and ambiguous exact URLs are rejected',async()=>{
  await assert.rejects(()=>mode.resolveTab({url:'https://none.invalid/'}),/not found/);
  m.tabs.push({...m.tabs.find(t=>t.id===11),id:85});
  await assert.rejects(()=>mode.resolveTab({url:m.tabs.find(t=>t.id===11).url}),/ambiguous/);
- await assert.rejects(()=>mode.bindTabs(10,10),/distinct/);
- await assert.rejects(()=>mode.bindTabs(999,11),/No tab/);
+ await assert.rejects(()=>mode.bindSession('s1',10),/itself/);
+ await assert.rejects(()=>mode.bindSession('nonexistent',11),/active leased WebHelm Session/);
 });
 
 test('exact companion URL protects against tab navigation before binding',async()=>{
  const m=mockChrome(),mode=new DesignMode(m.chrome,m.manager,m.control);
  const threadUrl=m.tabs.find(t=>t.id===11).url;
- assert.equal((await mode.bindTabs(10,11,threadUrl)).tab2_id,11);
+ assert.equal((await mode.bindSession('s1',11,threadUrl)).tab2_id,11);
  await mode.unbind('s1');
  m.tabs.find(t=>t.id===11).url='https://another.example/page';
- await assert.rejects(()=>mode.bindTabs(10,11,threadUrl),/navigated since identity/);
+ await assert.rejects(()=>mode.bindSession('s1',11,threadUrl),/navigated since identity/);
  assert.equal(m.splitCalls(),1,'no new split is created for a changed URL');
  assert.equal(mode.bindings().length,0);
 });
 
-test('generic two-user-tab binding restores after Extension reload and manual unsplit',async()=>{
+test('Session-only binding recovers after Extension reload and manual unsplit',async()=>{
  const m=mockChrome();
  const first=new DesignMode(m.chrome,m.manager,m.control);
- const result=await first.bindTabs(12,11);
+ const result=await first.bindSession('s1',11);
  const manager=new WorkspaceManager(m.chrome);
  const reloaded=new DesignMode(m.chrome,manager,m.control);
  await reloaded.ready;
@@ -313,20 +305,22 @@ test('generic two-user-tab binding restores after Extension reload and manual un
  await reloaded.reconcile();
  assert.equal(reloaded.bindings().length,0);
  assert.equal(m.tabs.find(t=>t.id===11).groupId,9);
- assert.equal(m.tabs.find(t=>t.id===12).groupId,-1);
  assert.equal(await reloaded.unbind(result.binding_id).then(x=>x.active),false);
 });
 
-test('generic binding refuses idle managed Tabs without taking ownership',async()=>{
- const m=mockChrome();
- await m.chrome.storage.local.set({'browserWorkspaceManager.v1':{
-   workspaces:{WebHelm:{poolSize:8}}
- }});
- const mode=new DesignMode(m.chrome,m.manager,m.control);
+test('Session-only binding refuses leased/idle WebHelm tabs as the companion',async()=>{
+ const m=mockChrome(),mode=new DesignMode(m.chrome,m.manager,m.control);
  const idle={...m.tabs.find(t=>t.id===12),id:55,groupId:6};
  m.tabs.push(idle);
- await assert.rejects(()=>mode.bindTabs(12,55),/managed by WebHelm/);
- await assert.rejects(()=>mode.bindTabs(55,12),/managed by WebHelm/);
+ await assert.rejects(()=>mode.bindSession('s1',55),/managed by WebHelm/);
+ await assert.rejects(()=>mode.bindSession('s1',10),/itself/);
  assert.equal(m.splitCalls(),0);
  assert.deepEqual(mode.bindings(),[]);
+});
+
+test('a Session whose tab has left the configured managed group cannot bind',async()=>{
+ const m=mockChrome(),mode=new DesignMode(m.chrome,m.manager,m.control);
+ m.tabs.find(t=>t.id===10).groupId=9;
+ await assert.rejects(()=>mode.bindSession('s1',11),/managed group/);
+ assert.equal(m.splitCalls(),0);
 });

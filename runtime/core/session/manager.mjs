@@ -62,7 +62,7 @@ async function enableDesignMode(s,tabId) {
   // Use the explicit two-Tab primitive for ALL agent-initiated binding.
   // An older Extension must reject the unknown RPC, not silently select
   // an unrelated active ChatGPT tab.
-  const split=await bindDesignTabs(ownerTabId,tabId);
+  const split=await bindDesignSession(s.session_id,tabId);
   s.designWasEnabled=true;
   return split;
 }
@@ -108,20 +108,22 @@ async function attachDesignMode(id,tabId) {
   return {session_id:id,design_mode:true,attached:true,split};
 }
 
-async function bindDesignTabs(tab1Id,tab2Id,expectedUrl=null) {
-  if(!Number.isSafeInteger(tab1Id)||!Number.isSafeInteger(tab2Id)||
-     tab1Id<=0||tab2Id<=0||tab1Id===tab2Id)
-    throw Error('Design Mode requires two different Chrome Tab IDs');
-  const lease=[...sessions.values()].find(s=>[...s.leasedTabs.values()].includes(tab1Id));
-  if(lease&&lease.workspace!==CLI_WORKSPACE)
-    throw Error('Design Mode cannot bind another application Workspace Session');
-  // A newly created Session may precede the daemon's regular 3-second
-  // poll. Push authoritative ownership before validating exact Tab IDs.
+async function bindDesignSession(sessionId,tabId,expectedUrl=null) {
+  const s=requireCliDesignSession(sessionId);
+  const ownerTabId=s.leasedTabs.get(s.rootTargetId);
+  if(!Number.isSafeInteger(ownerTabId)||!s.workspaceSupported)
+    throw Error('Design Mode requires a verified leased WebHelm Session Tab');
+  if(!Number.isSafeInteger(tabId)||tabId<=0||tabId===ownerTabId)
+    throw Error('Design Mode requires a distinct companion Chrome Tab ID');
+  // Push authoritative Session leases to the Extension before attempting
+  // binding; no generic unmanaged pair is permitted.
   await extensionCall(null,'workspace.control.heartbeat',{
     sessions:visibleSessions(),queue:state.queueRegistry?.list().items||[],
   });
-  const result=await extensionCall(null,'workspace.control.design.bind',{tab1Id,tab2Id,expectedUrl});
-  if(lease&&result.active)lease.designWasEnabled=true;
+  const result=await extensionCall(null,'workspace.control.design.bind',{
+    sessionId:s.session_id,tabId,expectedUrl,
+  });
+  if(result.active)s.designWasEnabled=true;
   return result;
 }
 
@@ -135,10 +137,9 @@ async function resolveDesignTab(req) {
   return extensionCall(null,'workspace.control.design.resolve',req);
 }
 
-async function unbindDesignTabs(bindingId) {
-  if(typeof bindingId!=='string'||!bindingId.trim()||bindingId.length>128)
-    throw Error('Valid Design Mode binding ID required');
-  return extensionCall(null,'workspace.control.design.unbind',{bindingId});
+async function unbindDesignSession(sessionId) {
+  requireCliDesignSession(sessionId);
+  return extensionCall(null,'workspace.control.design.unbind',{sessionId});
 }
 
 async function stopDesignMode(id) {
@@ -291,5 +292,5 @@ function heartbeatSession(sid){
 }
 
 
-return {createSession,startDesignMode,attachDesignMode,stopDesignMode,designStatus,bindDesignTabs,resolveDesignTab,unbindDesignTabs,navigateIdle,reconcileWorkspaceSessions,stopSession,heartbeatSession};
+return {createSession,startDesignMode,attachDesignMode,stopDesignMode,designStatus,bindDesignSession,resolveDesignTab,unbindDesignSession,navigateIdle,reconcileWorkspaceSessions,stopSession,heartbeatSession};
 }

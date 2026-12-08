@@ -84,18 +84,18 @@ then stop and supply Markcut for verification/render. The command emits JSON
 and never decorates the target DOM. `webhelm demo --help` is authoritative;
 source-checkout `docs/demo-engine.md` documents limits, artifacts, and cleanup.
 
-## Design Mode (explicit Chrome Tab-to-Tab binding)
+## Design Mode (leased Session Tab + explicit user Tab)
 
 For visual collaboration, first read [Design Mode](references/design-mode.md).
-The Agent resolves **both** Tab IDs in the selected Neo Node and WebHelm
-Profile: use a native self identity or platform-specific identify Action
-to locate the caller's exact web-chat URL, or capture the foreground Tab
-before delayed work. Then resolve the existing reference Session Tab with
-`webhelm design resolve --session SESSION_ID` and call
-`webhelm design bind TAB1_ID TAB2_ID`. Never infer the companion Chat Tab
-inside WebHelm or use whatever Tab is active at delayed bind time.
-`webhelm design unbind BINDING_ID` restores both tabs; Session work uses
-the existing Session lifecycle. An active Session binding is heartbeat-renewed.
+The Agent selects the target **WebHelm Session ID** and an explicit
+user-owned companion Tab ID on the SAME Neo Node and Profile. Identify the
+caller's web chat via provider self/identify, then resolve its URL using
+`webhelm design resolve --url EXACT_URL` or capture `--active` immediately.
+Run `webhelm design bind SESSION_ID TAB_ID [--expect-url EXACT_URL]`.
+WebHelm derives the first Tab strictly from the Session's active lease
+inside its configured managed group. Raw Tab-to-Tab binding is forbidden.
+`webhelm design unbind SESSION_ID` restores the companion and retains the
+Session; the existing Session heartbeat and stop lifecycle applies.
 
 ## Platform Actions and on-demand references
 

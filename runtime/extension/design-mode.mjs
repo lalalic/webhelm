@@ -1,6 +1,7 @@
-// Platform-agnostic native Chrome Split View binding. The caller supplies
-// the two exact Tab IDs; WebHelm never guesses an AI chat or conversation.
-// Preserve existing Session-associated records across Extension upgrades.
+// Platform-neutral Session-owned Chrome Split View binding. The first Tab
+// MUST be the leased, managed Tab of a live WebHelm Session. The caller
+// resolves the second Tab; WebHelm never guesses an AI conversation.
+ // Preserve existing records across Extension upgrades for safe restoration.
 const KEY = 'webhelm.design-mode.v1';
 
 function validId(id) { return Number.isSafeInteger(id) && id >= 0; }
@@ -72,34 +73,36 @@ export class DesignMode {
     });
   }
 
-  async bindTabs(tab1Id,tab2Id,expectedUrl=null) {
+  async bindSession(sessionId,peerTabId,expectedUrl=null) {
     await this.ready;
     return this.serialize(async()=>{
       await this.reconcileState();
-      if(!validId(tab1Id)||!validId(tab2Id)||tab1Id===tab2Id)
-        throw Error('Two distinct Chrome Tab IDs are required');
+      if(typeof sessionId!=='string'||!sessionId.trim()||!validId(peerTabId))
+        throw Error('Design Mode requires a live Session ID and a companion Tab ID');
       const daemon=await this.control.status();
       if(!daemon.connected)throw Error('WebHelm daemon is offline');
-      const session=daemon.sessions.find(s=>s.tabId===tab1Id);
-      if(session&&this.records.has(session.session_id)){
-        const existing=this.records.get(session.session_id);
-        if(existing.chatTabId===tab2Id&&existing.state==='active'){
-          if(expectedUrl!==null) {
-            const tab=await this.chrome.tabs.get(tab2Id);
-            if(new URL(tab.url).href!==new URL(expectedUrl).href)
-              throw Error('Companion Tab navigated since identity resolution; resolve again');
-          }
-          return {active:true,binding_id:session.session_id,tab1_id:tab1Id,tab2_id:tab2Id,alreadyActive:true};
+      const session=daemon.sessions.find(s=>s.session_id===sessionId);
+      if(!session||!validId(session.tabId))throw Error('Design Mode requires an active leased WebHelm Session');
+      if(session.tabId===peerTabId)throw Error('Cannot bind a Session Tab to itself');
+      const existing=this.records.get(sessionId);
+      if(existing) {
+        if(existing.state!=='active'||existing.chatTabId!==peerTabId||
+           existing.agentTabId!==session.tabId)throw Error('Session already belongs to another binding');
+        if(expectedUrl!==null){
+          const tab=await this.chrome.tabs.get(peerTabId);
+          if(new URL(tab.url).href!==new URL(expectedUrl).href)
+            throw Error('Companion Tab navigated since identity resolution; resolve again');
         }
-        throw Error('Session Tab already belongs to another binding');
+        return {active:true,binding_id:sessionId,session_id:sessionId,
+          tab1_id:session.tabId,tab2_id:peerTabId,alreadyActive:true};
       }
-      return this.enable(session?.session_id||null,tab2Id,tab1Id,expectedUrl);
+      return this.enable(sessionId,peerTabId,expectedUrl);
     });
   }
 
-  async unbind(bindingId) {
+  async unbind(sessionId) {
     await this.ready;
-    return this.serialize(()=>this.disable(bindingId));
+    return this.serialize(()=>this.disable(sessionId));
   }
 
   // Read-only Chrome Tab resolution. Exact URL matching and non-ambiguous
@@ -127,17 +130,18 @@ export class DesignMode {
     return {tab_id:tab.id,window_id:tab.windowId,group_id:tab.groupId,active:Boolean(tab.active)};
   }
 
-  // A live WebHelm Session provides an owned anchor Tab. With two ordinary
-  // tabs, bind them using a temporary Chrome group and restore both later.
-  async enable(sessionId,peerTabId,anchorTabId=null,expectedUrl=null) {
+  // The anchor Tab is always derived from a currently leased WebHelm Session.
+  async enable(sessionId,peerTabId,expectedUrl=null) {
     if(typeof this.chrome.tabs.createSplit!=='function'||typeof this.chrome.tabs.unsplit!=='function')
       throw Error('Design Mode requires Chrome 155+ Split View APIs');
     if(!validId(peerTabId))throw Error('Explicit companion Chrome Tab ID is required');
     const daemon=await this.control.status();
     if(!daemon.connected)throw Error('WebHelm daemon is offline');
-    const session=sessionId?daemon.sessions.find(s=>s.session_id===sessionId):null;
-    if(sessionId&&(!session||!validId(session.tabId)))throw Error('Session Tab not found');
-    const agent=await this.chrome.tabs.get(session?session.tabId:anchorTabId);
+    if(typeof sessionId!=='string'||!sessionId.trim())
+      throw Error('Design Mode requires an active leased WebHelm Session');
+    const session=daemon.sessions.find(s=>s.session_id===sessionId);
+    if(!session||!validId(session.tabId))throw Error('Design Mode requires an active leased WebHelm Session');
+    const agent=await this.chrome.tabs.get(session.tabId);
     if(!validId(agent.windowId)||agent.pinned||
        (validId(agent.splitViewId)&&agent.splitViewId!==-1))
       throw Error('First Tab is unavailable, pinned or already in Split View');
@@ -154,16 +158,15 @@ export class DesignMode {
     const leased=new Set(daemon.sessions.flatMap(s=>Array.isArray(s.tabIds)?s.tabIds:[s.tabId]));
     if(leased.has(chat.id)||[...this.records.values()].some(r=>r.chatTabId===chat.id||r.agentTabId===chat.id))
       throw Error('Second Tab is already owned by a Session or Split View');
-    if(!sessionId&&leased.has(agent.id))throw Error('First Tab has a Session; bind through its primary Tab');
     if([...this.records.values()].some(r=>r.agentTabId===agent.id))
       throw Error('First Tab is already bound');
 
     // Never move another WebHelm-owned Tab out of its managed pool.
     const agentGroup=agent.groupId>=0?await this.chrome.tabGroups.get(agent.groupId).catch(()=>null):null;
     const peerGroup=chat.groupId>=0?await this.chrome.tabGroups.get(chat.groupId).catch(()=>null):null;
-    if(!sessionId && (this.manager.isOwnedTab(agent)||
-       (agentGroup?.title&&(await this.manager.configuredWorkspace(agentGroup.title)).entry)))
-      throw Error('First Tab is managed by WebHelm but has no active Session');
+    if(!agentGroup||agentGroup.title!==session.workspace||
+       !(await this.manager.configuredWorkspace(session.workspace)).entry)
+      throw Error('Session Tab must be leased in its configured WebHelm-managed group');
     if(this.manager.isOwnedTab(chat)||
        (peerGroup?.title&&(await this.manager.configuredWorkspace(peerGroup.title)).entry))
       throw Error('Second Tab is managed by WebHelm; choose a user-owned Tab');
@@ -173,12 +176,11 @@ export class DesignMode {
       windowId:chat.windowId,index:chat.index,groupId:chat.groupId,
       group:peerGroup?{title:peerGroup.title,color:peerGroup.color,collapsed:peerGroup.collapsed}:null,
     };
-    const createdGroup=agent.groupId<0;
-    const key=sessionId||'pair:'+crypto.randomUUID();
+    const key=sessionId;
     const record={
-      sessionId:sessionId||null,agentTabId:agent.id,chatTabId:chat.id,
-      groupId:agent.groupId,agentGroupCollapsed:agentGroup?.collapsed??false,
-      createdGroup,original,state:'preparing',splitViewId:null,placeholderTabId:null,
+      sessionId,agentTabId:agent.id,chatTabId:chat.id,
+      groupId:agent.groupId,agentGroupCollapsed:agentGroup.collapsed,
+      original,state:'preparing',splitViewId:null,placeholderTabId:null,
     };
     this.records.set(key,record);
     this.manager.designCompanionTabIds.add(chat.id);
@@ -194,10 +196,7 @@ export class DesignMode {
         }
         await this.chrome.tabs.move(chat.id,{windowId:agent.windowId,index:agent.index+1});
       }
-      if(createdGroup){
-        record.groupId=await this.chrome.tabs.group({tabIds:[agent.id,chat.id]});
-        this.manager.designActiveGroupIds.add(record.groupId);
-      }else await this.chrome.tabs.group({groupId:agent.groupId,tabIds:[chat.id]});
+      await this.chrome.tabs.group({groupId:agent.groupId,tabIds:[chat.id]});
       const currentAgent=await this.chrome.tabs.get(agent.id);
       await this.chrome.tabs.move(chat.id,{index:currentAgent.index+1});
       const left=await this.chrome.tabs.get(agent.id);
@@ -210,8 +209,8 @@ export class DesignMode {
       await this.save();
       await this.chrome.tabs.update(chat.id,{active:true});
       await this.chrome.windows.update(agent.windowId,{focused:true});
-      return {active:true,binding_id:key,tab1_id:agent.id,tab2_id:chat.id,
-        ...(sessionId?{sessionId}:{}),splitViewId:record.splitViewId};
+      return {active:true,binding_id:key,session_id:sessionId,
+        tab1_id:agent.id,tab2_id:chat.id,splitViewId:record.splitViewId};
     }catch(error){
       try{await this.disable(key)}
       catch(recovery){throw Error(error.message+'; restore failed: '+recovery.message)}
@@ -232,7 +231,7 @@ export class DesignMode {
     }
     chat=await this.chrome.tabs.get(id);
     // Orphan splits created before persistence was fixed have no known prior
-    // window/group/index. Never guess or move the user's ChatGPT tab.
+    // window/group/index. Never guess the user's original tab location.
     if (!original) {
       if (chat.groupId === record.groupId) await this.chrome.tabs.ungroup([id]);
       return;
@@ -294,7 +293,9 @@ export class DesignMode {
     if (!daemon.connected) return;
     const live=new Set(daemon.sessions.map(s=>s.session_id));
     for (const [id,record] of [...this.records]) {
-      if (record.sessionId && !live.has(record.sessionId))
+      // Clean up any previously persisted Session-less pair, as well as
+      // Sessions that have ended. Never silently keep an unmanaged design pair.
+      if (!record.sessionId || !live.has(record.sessionId))
         await this.disable(id).catch(()=>{});
     }
     const tabs=await this.chrome.tabs.query({});
@@ -305,9 +306,9 @@ export class DesignMode {
       const agent=byId.get(record.agentTabId), chat=byId.get(record.chatTabId);
       const together=agent && chat && validId(agent.splitViewId) &&
         agent.splitViewId!==-1 && agent.splitViewId===chat.splitViewId;
-      if ((!record.sessionId || live.has(record.sessionId)) && record.state==='active' && !together)
+      if (live.has(record.sessionId) && record.state==='active' && !together)
         await this.disable(id).catch(()=>{});
-      else if ((!record.sessionId || live.has(record.sessionId)) && together && record.state==='preparing') {
+      else if (live.has(record.sessionId) && together && record.state==='preparing') {
         record.state='active';
         record.splitViewId=agent.splitViewId;
         await this.save();

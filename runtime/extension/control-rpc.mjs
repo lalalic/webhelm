@@ -55,10 +55,10 @@ export function createControlRpc({control, manager, design=null, activity=null, 
         return design.resolveTab(args);
       case "workspace.control.design.bind":
         if (!design) throw Error('Design Mode unavailable');
-        return design.bindTabs(args.tab1Id,args.tab2Id,args.expectedUrl??null);
+        return design.bindSession(args.sessionId,args.tabId,args.expectedUrl??null);
       case "workspace.control.design.unbind":
         if (!design) throw Error('Design Mode unavailable');
-        return design.unbind(args.bindingId);
+        return design.unbind(args.sessionId);
       case "workspace.control.design.bindings":
         return design?.bindings()||[];
       case "workspace.control.design.disable": {

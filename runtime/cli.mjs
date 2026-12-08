@@ -283,11 +283,15 @@ async function main(args = process.argv.slice(2)) {
       return emit(await request({op:'design-resolve',...(args[2]==='--active'?{active:true}:
         args[2]==='--url'?{url:args[3]}:{sessionId:args[3]})}));
     }
-    if(command==='bind'&&(args.length===4||(args.length===6&&args[4]==='--expect-url'&&args[5])))
-      return emit(await request({op:'design-bind',tab1_id:idValue(args[2]),tab2_id:idValue(args[3]),
+    if(command==='bind'&&(args.length===4||(args.length===6&&args[4]==='--expect-url'&&args[5]))){
+      await requireCliSession(args[2]);
+      return emit(await request({op:'design-bind',session_id:args[2],tab_id:idValue(args[3]),
         ...(args.length===6?{expected_url:args[5]}:{})}));
-    if(command==='unbind'&&args.length===3)
-      return emit(await request({op:'design-unbind',binding_id:args[2]}));
+    }
+    if(command==='unbind'&&args.length===3){
+      await requireCliSession(args[2]);
+      return emit(await request({op:'design-unbind',session_id:args[2]}));
+    }
     if(command==='start'){
       if(args.length!==6||args[4]!=='--tab-id')
         throw Error('Usage: webhelm design start (--url URL | --file FILE) --tab-id TAB_ID');

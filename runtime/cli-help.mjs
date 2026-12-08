@@ -43,8 +43,8 @@ Commands:
   webhelm design resolve --active         Resolve the foreground Chrome Tab ID
   webhelm design resolve --url URL        Resolve exactly one matching Tab URL
   webhelm design resolve --session ID     Resolve a Session-owned Tab ID
-  webhelm design bind TAB1 TAB2          Bind two exact Chrome Tab IDs
-  webhelm design unbind BINDING_ID        Restore original Tab locations
+  webhelm design bind SESSION_ID TAB_ID  Pair leased Session and user Tab
+  webhelm design unbind SESSION_ID       Restore the companion Tab
   webhelm design start --url URL --tab-id ID  Create Session and bind
   webhelm design attach ID --tab-id ID    Bind an existing CLI Session
   webhelm design status                   Show active Design Mode Sessions
@@ -179,20 +179,20 @@ Example:
 Usage:
   webhelm design <resolve|bind|unbind|start|attach|status|stop> [options]
 
-The calling Agent chooses both Tab targets. WebHelm does not identify
-ChatGPT, Claude, or other web chat platforms. Identify the caller's
-conversation through self or a platform Action, then resolve it to an
-exact tab in the selected Neo Node and WebHelm Profile.
+Design Mode MUST belong to a live WebHelm Session. Its first Tab is
+the Session's currently leased Tab in a configured WebHelm-managed group.
+The Agent supplies the second user-owned Tab after identifying it via
+self or a platform Action. WebHelm remains platform-neutral.
 
 Commands:
   resolve --active                    Return the foreground Tab ID now
   resolve --url EXACT_HTTP_URL        Find exactly one existing Tab
   resolve --session SESSION_ID        Find the owned Session's Tab
-  bind TAB1_ID TAB2_ID                Split existing tabs; no Session created
-  unbind BINDING_ID                   Restore the original tab layout
+  bind SESSION_ID TAB_ID             Pair an existing leased Session and Tab
+  unbind SESSION_ID                  Restore the user Tab; keep Session running
   start (--url URL|--file FILE) --tab-id TAB_ID  Create Session and pair
   attach SESSION_ID --tab-id TAB_ID    Pair existing Session with exact Tab
-  status                              List Session and generic bindings
+  status                              List active Session-owned bindings
   stop SESSION_ID                     Restore and stop only Design-created Session
 
 Do not guess when the agent identity or target URL is ambiguous.`,
@@ -209,29 +209,29 @@ Session resolution validates ownership of the selected CLI Profile.
 
 Example:
   webhelm design resolve --url https://chatgpt.com/c/THREAD_ID`,
-  'design bind': `webhelm design bind — bind two caller-selected Tab IDs
+  'design bind': `webhelm design bind — pair one leased Session with a user Tab
 
 Usage:
-  webhelm design bind TAB1_ID TAB2_ID [--expect-url EXACT_URL]
+  webhelm design bind SESSION_ID TAB_ID [--expect-url EXACT_URL]
 
-TAB1 remains the anchor; TAB2 moves alongside it. Both can be ordinary
-user Tabs, or TAB1 may be a CLI Session's owned primary Tab.
-No AI platform is inferred. --expect-url verifies the companion URL\nbefore binding, refusing navigation after resolution. Neither Tab is closed.
-Returns binding_id for unbind.
+The first pane is always obtained from an active, CLI-owned WebHelm Session
+whose physical Tab is leased in its configured managed Chrome group.
+The second pane is the explicit caller-owned Tab ID. Raw Tab-to-Tab
+binding is refused. --expect-url verifies the companion URL before binding.
+No platform is inferred; neither pane is navigated or closed.
 
 Example:
-  webhelm design bind 123 456`,
-  'design unbind': `webhelm design unbind — restore a bound pair
+  webhelm design bind SESSION_ID 456 --expect-url https://chatgpt.com/c/THREAD_ID`,
+  'design unbind': `webhelm design unbind — restore the companion Tab
 
 Usage:
-  webhelm design unbind BINDING_ID
+  webhelm design unbind SESSION_ID
 
-Restores the companion Tab to its original window, group and index.
-A temporary group is removed from the ordinary anchor. No Tabs or
-Sessions are closed.
+Unsplit and restore the user Tab's original window, group and index.
+The Session and its leased managed Tab remain running.
 
 Example:
-  webhelm design unbind pair:EXACT_BINDING_ID`,
+  webhelm design unbind SESSION_ID`,
   'design start': `webhelm design start — create Session, bind an explicit Tab
 
 Usage:
@@ -257,7 +257,7 @@ Example:
 Usage:
   webhelm design status
 
-Returns Session and ordinary tab-pair bindings with tab1_id, tab2_id,
+Returns Session-owned bindings with session_id, tab1_id, tab2_id,
 binding_id and ownership. Read-only, no browser navigation.
 
 Example:

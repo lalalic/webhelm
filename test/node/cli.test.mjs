@@ -183,7 +183,7 @@ test('local HTML and explicit Design Tab options reject malformed arguments befo
     assert.match(result.stderr,/--tab-id TAB_ID|Chrome Tab ID/);
   }
   assert.match(run('design','bind').stderr,/Unknown design command/);
-  assert.match(run('design','bind','1','-1').stderr,/Chrome Tab ID/);
+  assert.match(run('design','bind','a-session','-1').stderr,/not owned by the WebHelm CLI workspace/);
   assert.match(run('design','resolve','--url').stderr,/Usage: webhelm design resolve/);
 });
 

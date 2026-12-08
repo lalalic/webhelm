@@ -36,7 +36,7 @@ Enable **Keep Alive Sites** in the Chrome toolbar and configure a trusted HealAg
 Agent autonomy does not mean removing the human. When a mission needs judgment, login, consent or review, the user can step in.
 
 - **Human-in-the-loop** — inspect progress, respond to requests for help, intervene or stop.
-- **Collaborative** — use Design Mode to bind any two caller-selected Chrome tabs in native Split View.
+- **Collaborative** — use Design Mode to pair an owned browser Session with a selected user Tab in native Split View.
 
 Humans and agents work independently when possible, and together when necessary.
 
@@ -89,7 +89,7 @@ Named profiles start automatically, retain their own sign-ins and ports, and sha
 
 ## Trust and boundaries
 
-Recovery depends on supported Actions, a configured provider and safe verification. Login and consent requirements still apply; Keep Alive cannot guarantee continued sign-in. Fix proposals require review before application or publication. Concurrency depends on available capacity and site limits. Design Mode requires compatible Chrome Split View and two explicitly identified tabs in the same Chrome Profile.
+Recovery depends on supported Actions, a configured provider and safe verification. Login and consent requirements still apply; Keep Alive cannot guarantee continued sign-in. Fix proposals require review before application or publication. Concurrency depends on available capacity and site limits. Design Mode requires compatible Chrome Split View, an active leased WebHelm Session and an explicitly identified user Tab in the same Chrome Profile.
 
 Browser sessions are local. Limited pseudonymous Action and advertisement display statistics are reported automatically. Official Actions can be installed without payment; some Actions and third-party services may have usage fees. Each installation receives 1,000 welcome credits. Paid Actions deduct credits only after success; the planned top-up rate is USD 1 per 100 credits. Checkout requires a verified production payment service. Install only trusted Actions and providers.
 
