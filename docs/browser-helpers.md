@@ -47,7 +47,20 @@ private payloads. The general extension broker remains unchanged.
 
 `webhelm session snapshot SESSION_ID` returns JSON containing the selected
 tab snapshot and element references. Use `jq -r .snapshot` for plain text.
-It uses the existing snapshot helper, not a separate DOM extraction.
+It uses the same helper as Session Exec and Actions. Chrome's native
+`Accessibility.getFullAXTree` supplies accessible roles, names and state;
+DOM backend IDs join these to visible main-document elements and their
+existing generation-scoped `data-ref` attributes. If AX is unavailable or
+a control has no matching AX node, DOM semantics are used instead.
+
+`snapshot()` preserves the flat `- role "name" [ref=…]` format and appends
+available semantic states, e.g. `[checked=false] [disabled=true]`.
+`snapshot(true)` filters to interactive controls. References can still be
+used with CSS selectors and Demo commands; refresh after navigation or
+DOM changes. Raw AX values and direct editable field values are not
+included. This is an actionable control snapshot, not a dump of the full
+AX hierarchy; iframe and shadow-root traversal are not expanded by this
+change. Existing text parsers should tolerate optional state suffixes.
 
 ## WebMCP discovery and invocation helpers
 

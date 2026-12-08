@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {SHARED_LOCAL_ROOT} from '../../config-paths.mjs';
 import {secureFillFromFile} from './secure-fill.mjs';
+import {browserSnapshot} from './snapshot.mjs';
 import {validateExtensionCommand,loadUserHelpers} from '../../user-helpers.mjs';
 import {observeJsonResponse,responseOptions} from '../../network-response.mjs';
 import {createWebMCPNamespace,listWebMCPTools,webmcpListOptions,readWebMCPTool,webmcpReadOptions} from '../../webmcp.mjs';
@@ -90,7 +91,7 @@ function makeHelpers(s){
   async fill_input(selector,text){if(!await h.wait_for_element(selector))throw Error(`element not found: ${selector}`);return evaluate(s,`(()=>{const e=document.querySelector(${JSON.stringify(selector)});const set=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value')?.set;if(set)set.call(e,${JSON.stringify(String(text))});else e.textContent=${JSON.stringify(String(text))};e.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:${JSON.stringify(String(text))}}));e.dispatchEvent(new Event('change',{bubbles:true}));return true})()`)},
   async click(selector){if(!await h.wait_for_element(selector))throw Error(`element not found: ${selector}`);return evaluate(s,`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.click();return true})()`)},
   async capture_screenshot(pathname){const b=await connectBrowser();if(s.poisoned || s.closing)throw Error('Session execution expired or closing');const data=await b.send('Page.captureScreenshot',{format:'png'},sidFor(s));if(s.poisoned || s.closing)throw Error('Session execution expired or closing');if(pathname)fs.writeFileSync(pathname,Buffer.from(data.data,'base64'));return data.data},
-  async snapshot(interactive_only=false){const generation=++s.snapshotGeneration;s.snapshotTargetId=s.targetId;const sessionId=JSON.stringify(s.session_id);const result=await evaluate(s,`(()=>{let n=0;const generation=${JSON.stringify(generation)},sessionId=${sessionId};const xs=[...document.querySelectorAll('button,a,input,textarea,select,[role],[tabindex]')].filter(e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width&&r.height&&s.visibility!=='hidden'&&s.display!=='none'});return xs.map(e=>{const id='d'+sessionId+'-'+generation+'-e'+(++n);e.setAttribute('data-ref',id);const role=e.getAttribute('role')||({BUTTON:'button',A:'link',INPUT:'textbox',TEXTAREA:'textbox',SELECT:'combobox'}[e.tagName]||e.tagName.toLowerCase());const name=e.getAttribute('aria-label')||e.innerText||e.value||e.placeholder||'';return '- '+role+' '+JSON.stringify(name.trim().slice(0,100))+' [ref='+id+']'}).join('\\n')})()`);return result||''},
+  async snapshot(interactive_only=false){return browserSnapshot(s,{evaluate,cdp},interactive_only)},
   async 'design_mode.enter'(){
     if(!s.workspaceSupported || !Number.isSafeInteger(s.leasedTabs.get(s.rootTargetId)))
       throw Error('Design Mode needs a verified managed leased Session Tab');
