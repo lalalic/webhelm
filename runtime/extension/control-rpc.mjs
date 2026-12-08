@@ -26,45 +26,25 @@ export function createControlRpc({control, manager, design=null, activity=null, 
           }))).filter(session => !validTabId(session.tabId) ||
             showSessionTab(session.tab_url, chromeApi.runtime?.getURL?.('helm.html'), manager.persistentIdleOrigin)),
         })));
-        const activeTab = await design?.resolveTab({active:true}).catch(()=>null);
-        const canEnableDesign=activeTab && !state.sessions.some(s=>s.tabId===activeTab.tab_id);
         // Backfill legacy registrations even if a matching tab was already
         // loaded before this worker started.
         if(chromeApi.storage?.local && chromeApi.tabs?.query) {
           const tabs=await chromeApi.tabs.query({}).catch(()=>[]);
           await rememberKeptSiteTitles(chromeApi,tabs);
         }
-        return {...state,...summary,canEnableDesign:Boolean(canEnableDesign),
+        return {...state,...summary,
           workspaces:workspaces.filter(workspace => workspace.showInMenu !== false),
           keptSites:chromeApi.storage?.local ? await sitesWithStatus(chromeApi) : []};
       }
-      case "workspace.control.design.toggle": {
-        if (!design) throw Error("Design Mode unavailable");
-        // Popup invocation is explicitly user-initiated. Disabling the pair
-        // must work even when the user has switched to another Tab or window.
-        if(design.hasSession(args.sessionId))return design.toggle(args.sessionId);
-        const peer=await design.resolveTab({active:true});
-        return design.toggle(args.sessionId,peer.tab_id);
-      }
-      case "workspace.control.design.enable": {
-        if (!design) throw Error("Design Mode unavailable");
-        return design.enableSession(args.sessionId,args.tabId);
-      }
-      case "workspace.control.design.resolve":
+      case "workspace.control.design.enter":
         if (!design) throw Error('Design Mode unavailable');
-        return design.resolveTab(args);
-      case "workspace.control.design.bind":
+        return design.enter(args.sessionId);
+      case "workspace.control.design.exit":
         if (!design) throw Error('Design Mode unavailable');
-        return design.bindSession(args.sessionId,args.tabId,args.expectedUrl??null);
-      case "workspace.control.design.unbind":
+        return design.exit(args.sessionId);
+      case "workspace.control.design.status":
         if (!design) throw Error('Design Mode unavailable');
-        return design.unbind(args.sessionId);
-      case "workspace.control.design.bindings":
-        return design?.bindings()||[];
-      case "workspace.control.design.disable": {
-        if (!design) throw Error("Design Mode unavailable");
-        return design.closeSession(args.sessionId);
-      }
+        return design.status(args.sessionId);
       case "workspace.control.design.sessions": {
         if (!design) return [];
         await design.reconcile();

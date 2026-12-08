@@ -268,49 +268,6 @@ async function main(args = process.argv.slice(2)) {
     // reload an older daemon's Extension while its Sessions are still active.
     return emit(await request(payload));
   }
-  if(group==='design'){
-    if(command==='status'&&args.length===2)return emit(await request({op:'design-status'}));
-    const idValue=value=>{
-      if(!/^[1-9][0-9]*$/.test(String(value||'')))throw Error('Chrome Tab ID must be a positive integer');
-      const n=Number(value);
-      if(!Number.isSafeInteger(n))throw Error('Chrome Tab ID is out of range');
-      return n;
-    };
-    if(command==='resolve'){
-      if(!['--active','--url','--session'].includes(args[2])||
-         (args[2]==='--active'?args.length!==3:args.length!==4||!args[3]))
-        throw Error('Usage: webhelm design resolve --active | --url URL | --session SESSION_ID');
-      return emit(await request({op:'design-resolve',...(args[2]==='--active'?{active:true}:
-        args[2]==='--url'?{url:args[3]}:{sessionId:args[3]})}));
-    }
-    if(command==='bind'&&(args.length===4||(args.length===6&&args[4]==='--expect-url'&&args[5]))){
-      await requireCliSession(args[2]);
-      return emit(await request({op:'design-bind',session_id:args[2],tab_id:idValue(args[3]),
-        ...(args.length===6?{expected_url:args[5]}:{})}));
-    }
-    if(command==='unbind'&&args.length===3){
-      await requireCliSession(args[2]);
-      return emit(await request({op:'design-unbind',session_id:args[2]}));
-    }
-    if(command==='start'){
-      if(args.length!==6||args[4]!=='--tab-id')
-        throw Error('Usage: webhelm design start (--url URL | --file FILE) --tab-id TAB_ID');
-      const destination=sessionDestination(args.slice(0,4),true);
-      return emit(await request({op:destination.file?'design-start-local-file':'design-start',
-        ...destination,tab_id:idValue(args[5])}));
-    }
-    if(command==='attach'){
-      if(args.length!==5||args[3]!=='--tab-id')
-        throw Error('Usage: webhelm design attach SESSION_ID --tab-id TAB_ID');
-      await requireCliSession(args[2]);
-      return emit(await request({op:'design-attach',session_id:args[2],tab_id:idValue(args[4])}));
-    }
-    if(command==='stop'&&args.length===3){
-      await requireCliSession(args[2]);
-      return emit(await request({op:'design-stop',session_id:args[2]}));
-    }
-    throw Error('Unknown design command or arguments: '+String(command||''));
-  }
   if (group === 'chatgpt' && command === 'identify') {
     const id=args[2];
     if(args.length!==3||!/^[A-Za-z0-9_-]{16,128}$/.test(id||''))

@@ -1,7 +1,7 @@
 // Platform-neutral Session-owned Chrome Split View binding. The first Tab
 // MUST be the leased, managed Tab of a live WebHelm Session. The caller
 // resolves the second Tab; WebHelm never guesses an AI conversation.
- // Preserve existing records across Extension upgrades for safe restoration.
+// Preserve existing records across Extension upgrades for safe restoration.
 const KEY = 'webhelm.design-mode.v1';
 
 function validId(id) { return Number.isSafeInteger(id) && id >= 0; }
@@ -73,6 +73,32 @@ export class DesignMode {
     });
   }
 
+  // Interactive: capture the focused real user Tab when enter() is invoked.
+  // This is never inferred from a provider, historical activity or URL.
+  // Once captured it remains the exact peer throughout the async Split work.
+  async enter(sessionId) {
+    await this.ready;
+    if(this.hasSession(sessionId)){
+      const record=this.records.get(sessionId);
+      if(record.state!=='active')throw Error('Design Mode restoration is pending');
+      return {active:true,session_id:sessionId,tab1_id:record.agentTabId,
+        tab2_id:record.chatTabId,alreadyActive:true};
+    }
+    const active=await this.resolveTab({active:true});
+    return this.bindSession(sessionId,active.tab_id);
+  }
+
+  async exit(sessionId){return this.unbind(sessionId);}
+
+  async status(sessionId) {
+    await this.reconcile();
+    const record=this.records.get(sessionId);
+    return record
+      ? {active:record.state==='active',session_id:sessionId,tab1_id:record.agentTabId,
+          tab2_id:record.chatTabId,state:record.state}
+      : {active:false,session_id:sessionId};
+  }
+
   async bindSession(sessionId,peerTabId,expectedUrl=null) {
     await this.ready;
     return this.serialize(async()=>{
@@ -117,7 +143,8 @@ export class DesignMode {
       tabs=[await this.chrome.tabs.get(session.tabId)];
     }else if(active){
       const win=await this.chrome.windows.getLastFocused({windowTypes:['normal']});
-      tabs=win?.focused===false?[]:await this.chrome.tabs.query({windowId:win.id,active:true});
+      tabs=win?.focused===true
+        ? await this.chrome.tabs.query({windowId:win.id,active:true}) : [];
     }else if(url){
       const exact=new URL(url).href;
       if(!/^https?:$/.test(new URL(exact).protocol))throw Error('Resolve requires an HTTP(S) URL');
@@ -125,7 +152,9 @@ export class DesignMode {
         try{return new URL(tab.url).href===exact}catch{return false}
       });
     }else throw Error('Resolve requires --active, --url or --session');
-    if(tabs.length!==1)throw Error(tabs.length?'Tab identity is ambiguous':'Matching Tab was not found');
+    if(tabs.length!==1)throw Error(tabs.length?'Tab identity is ambiguous':
+      active?'No focused browser Tab; focus a user-owned Tab before entering Design Mode':
+      'Matching Tab was not found');
     const tab=tabs[0];
     return {tab_id:tab.id,window_id:tab.windowId,group_id:tab.groupId,active:Boolean(tab.active)};
   }
@@ -314,9 +343,8 @@ export class DesignMode {
         await this.save();
       }
     }
-    // Older Extension versions stored only ephemeral state. Adopt an intact,
-    // already-split pair only when a *live* WebHelm Session owns one pane and
-    // the other is an actual ChatGPT thread in the same window and group.
+    // Older Extension versions stored only ephemeral state. Adopt an intact
+    // already-split pair only when a live Session owns one pane.
     for (const session of daemon.sessions) {
       if (this.records.has(session.session_id)) continue;
       const agent=byId.get(session.tabId);

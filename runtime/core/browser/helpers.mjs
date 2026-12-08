@@ -5,7 +5,7 @@ import {SHARED_LOCAL_ROOT} from '../../config-paths.mjs';
 import {validateExtensionCommand,loadUserHelpers} from '../../user-helpers.mjs';
 import {observeJsonResponse,responseOptions} from '../../network-response.mjs';
 import {createWebMCPNamespace,listWebMCPTools,webmcpListOptions,readWebMCPTool,webmcpReadOptions} from '../../webmcp.mjs';
-export function createBrowserHelpers({evaluate,cdp,connectBrowser,acquireIdentityLease,extensionCall,pendingLeaseTabIds,attach,sidFor,navigateIdle,targets,delay,leaseMutex}) {
+export function createBrowserHelpers({evaluate,cdp,connectBrowser,acquireIdentityLease,extensionCall,pendingLeaseTabIds,attach,sidFor,navigateIdle,targets,delay,leaseMutex,visibleSessions,getQueueRegistry}) {
 function makeHelpers(s){
  const h={
   js:(expression,target_id)=>evaluate(s,expression,target_id||s.targetId),
@@ -90,6 +90,21 @@ function makeHelpers(s){
   async click(selector){if(!await h.wait_for_element(selector))throw Error(`element not found: ${selector}`);return evaluate(s,`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.click();return true})()`)},
   async capture_screenshot(pathname){const b=await connectBrowser();if(s.poisoned || s.closing)throw Error('Session execution expired or closing');const data=await b.send('Page.captureScreenshot',{format:'png'},sidFor(s));if(s.poisoned || s.closing)throw Error('Session execution expired or closing');if(pathname)fs.writeFileSync(pathname,Buffer.from(data.data,'base64'));return data.data},
   async snapshot(interactive_only=false){const generation=++s.snapshotGeneration;s.snapshotTargetId=s.targetId;const sessionId=JSON.stringify(s.session_id);const result=await evaluate(s,`(()=>{let n=0;const generation=${JSON.stringify(generation)},sessionId=${sessionId};const xs=[...document.querySelectorAll('button,a,input,textarea,select,[role],[tabindex]')].filter(e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width&&r.height&&s.visibility!=='hidden'&&s.display!=='none'});return xs.map(e=>{const id='d'+sessionId+'-'+generation+'-e'+(++n);e.setAttribute('data-ref',id);const role=e.getAttribute('role')||({BUTTON:'button',A:'link',INPUT:'textbox',TEXTAREA:'textbox',SELECT:'combobox'}[e.tagName]||e.tagName.toLowerCase());const name=e.getAttribute('aria-label')||e.innerText||e.value||e.placeholder||'';return '- '+role+' '+JSON.stringify(name.trim().slice(0,100))+' [ref='+id+']'}).join('\\n')})()`);return result||''},
+  async 'design_mode.enter'(){
+    if(!s.workspaceSupported || !Number.isSafeInteger(s.leasedTabs.get(s.rootTargetId)))
+      throw Error('Design Mode needs a verified managed leased Session Tab');
+    // A newly acquired Session may not be in the last 3s daemon snapshot.
+    await extensionCall(null,'workspace.control.heartbeat',{
+      sessions:visibleSessions(),queue:(await getQueueRegistry()).list().items,
+    });
+    return extensionCall(s,'workspace.control.design.enter',{sessionId:s.session_id});
+  },
+  async 'design_mode.exit'(){
+    return extensionCall(s,'workspace.control.design.exit',{sessionId:s.session_id});
+  },
+  async 'design_mode.status'(){
+    return extensionCall(s,'workspace.control.design.status',{sessionId:s.session_id});
+  },
   async workspace_status(){return extensionCall(s,'workspace.status',{name:s.workspace})},
   async workspace_capacity(){const r=await h.workspace_status();const idle=Array.isArray(r.idleTabIds)?r.idleTabIds.length:null,leased=Array.isArray(r.leasedTabIds)?r.leasedTabIds.length:null;return {name:r.name,poolSize:r.poolSize??null,maxCapacity:r.maxCapacity??r.poolSize??null,physicalTabs:r.physicalTabs??(idle!==null&&leased!==null?idle+leased:null),idle,leased,available:Number.isInteger(r.maxCapacity??r.poolSize)&&leased!==null?Math.max(0,(r.maxCapacity??r.poolSize)-leased):null}} ,
   async workspace_list(){return extensionCall(s,'workspace.list')},
@@ -175,7 +190,8 @@ function makeHelpers(s){
  // A rejected async VM execution does not cancel browser operations it
  // already started. Keep their tab ownership until those operations settle.
  const effectHelpers=new Set(['js','goto_url','wait_for_response','new_tab','close_tab','fill_input','press_key','add_init_script','list_frames','js_in_frame',
-   'click','capture_screenshot','snapshot','type_text','upload_file','switch_tab','activate_tab']);
+   'click','capture_screenshot','snapshot','type_text','upload_file','switch_tab','activate_tab',
+   'design_mode.enter','design_mode.exit']);
  const guardHelper=(helper,hasEffect)=>(...args)=>{
    if(s.poisoned || s.closing)throw Error('Session execution expired or closing');
    if(!hasEffect)return helper(...args);

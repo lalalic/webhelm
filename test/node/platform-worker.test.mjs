@@ -113,3 +113,19 @@ test('an old Action cannot reuse retained helper capabilities in a later run',as
   assert.match(await supervisor.run(s,action,helpers,[],3000),/capability expired/);
   assert.deepEqual(calls,[]);
 });
+
+test('Session Worker SDK exposes design_mode.enter/exit/status as Session-scoped helper namespace',async t=>{
+ const {supervisor,create}=setup(t);
+ const action=fixture(t,
+   'export default async({helpers})=>({enter:await helpers.design_mode.enter(),status:await helpers.design_mode.status(),exit:await helpers.design_mode.exit()})');
+ const session=create(),calls=[];
+ const helpers={
+   'design_mode.enter':async()=>{calls.push('enter');return {active:true,session_id:'owned'};},
+   'design_mode.status':async()=>{calls.push('status');return {active:true};},
+   'design_mode.exit':async()=>{calls.push('exit');return {restored:true};},
+ };
+ const result=await supervisor.run(session,action,helpers,[],3000);
+ assert.deepEqual(calls,['enter','status','exit']);
+ assert.deepEqual(result,{enter:{active:true,session_id:'owned'},status:{active:true},exit:{restored:true}});
+ assert.equal(session.pendingEffects,0);
+});

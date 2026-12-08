@@ -29,60 +29,54 @@ still requires a phone-testing tool.
 
 ## Agent workflow
 
-1. Locate the working Node and Profile via Neo working_node footprint.
-   Do not use current ChatGPT tab selection as proof of working location.
-2. Identify the caller's actual Web Chat conversation using its native
-   self identity tool or a platform identify Action. With the verified
-   exact URL, resolve its Chrome Tab:
-   `webhelm --profile PROFILE design resolve --url EXACT_THREAD_URL`
-   If an exact identity is unavailable, capture the intended foreground
-   Tab immediately via `webhelm --profile PROFILE design resolve --active`.
-   Its returned tab_id must be saved before any time-consuming work.
-   Ambiguity or missing identity means do not bind by guess.
-3. Create or reuse an owned WebHelm Session for the reference site:
+1. Select the working Neo Node and WebHelm Profile with the user Footprint.
+2. Ask the user to focus the ordinary Chrome Tab they want beside the design
+   site; no provider, self, chat-ID or Web Chat identification is needed.
+3. Start or reuse a managed WebHelm Session:
    `webhelm --profile PROFILE session start --url https://mobbin.com/`.
-   The Session owns a real leased Chrome Tab in its configured WebHelm group.
-4. Pair that Session and the explicitly resolved companion Tab:
-   `webhelm --profile PROFILE design bind SESSION_ID TAB_ID`.
-   Supply `--expect-url EXACT_THREAD_URL` when verified by self/identify
-   to refuse a Tab that navigated before binding. Never pass two arbitrary
-   Chrome Tab IDs; the first pane is derived solely from the Session lease.
-   `design attach SESSION_ID --tab-id TAB_ID` is an equivalent command
-   for an existing Session.
-5. Continue using `webhelm session exec SESSION_ID` on the original site.
-   Keep the Session and the pair until the user ends collaboration.
-6. End with `webhelm --profile PROFILE design unbind SESSION_ID` to restore
-   the user Tab without stopping a pre-existing Session. Stop only the Session
-   owned by this task with `webhelm session stop SESSION_ID`. For a Session
-   created by `webhelm design start --url URL --tab-id ID`, the command
-   `webhelm design stop SESSION_ID` also stops that newly created Session.
+4. Invoke the Helper from that Session:
+
+   ```js
+   await helpers.design_mode.enter()
+   ```
+
+   It captures the focused user Tab at invocation, then pairs it with the
+   Session's verified managed leased Tab. If the browser is not focused or
+   its active Tab is managed, fail closed. Do not guess from history.
+5. The same Session supports:
+
+   ```js
+   await helpers.design_mode.status()
+   await helpers.design_mode.exit()
+   ```
+
+   The Extension menu also provides **Exit Design Mode** for active Sessions.
+6. Session Stop, GC or manual Chrome Unsplit restores the user Tab.
 
 ## Invariants
 
-- No platform detection, thread guessing, screenshot substitute, iframe,
-  new AI chat, or browser-wide tab-content tracking.
-- Design Mode is ALWAYS attached to a live WebHelm Session. Its leased Tab
-  must be inside its configured managed Chrome group; there is no unmanaged
-  Tab-to-Tab Design Mode.
-- The companion Tab must be explicit, user-owned and not leased by another
-  Session or part of a managed workspace. It is never navigated or closed.
-- Its original window, group and index are saved and restored on unbind,
-  manual Unsplit, Session end/GC, or Extension reload.
-- Session lease and heartbeat stay with the existing daemon Session.
-- The Extension popup may use the focused user Tab on a human Split click.
-  Agent-driven CLI calls always specify the companion ID.
-- Resolve, bind, unbind and Session operations must use the SAME Node/Profile.
+- Enter has no arguments and never accepts a caller-provided Tab ID.
+- Anchor is always the current Session's verified lease in its configured
+  managed group. The companion is the ordinary active user Tab **at entry**.
+- No web chat recognition, provider action, exact-thread matching or cached
+  activity determines the companion.
+- Managed/leased/pinned/already-split/unfocused Tab candidates fail closed.
+- The user's Tab is never navigated or closed; original window, group and
+  index persist through Extension reload and restore on exit.
+- Enter is idempotent for an active Session. Exit is idempotent and keeps the
+  Session alive. Only Session Stop releases the lease.
+- Extension toolbar only offers **Exit Design Mode** for active pairs.
+- Operations are confined to one Node and WebHelm Profile.
 
-## CLI
+## Example
 
 ```sh
-webhelm design resolve --active
-webhelm design resolve --url https://chatgpt.com/c/THREAD_ID
-webhelm design resolve --session SESSION_ID
-webhelm design bind SESSION_ID TAB_ID --expect-url EXACT_THREAD_URL
-webhelm design status
-webhelm design unbind SESSION_ID
+webhelm session start --url https://www.figma.com/
+webhelm session exec SESSION_ID <<'JS'
+await helpers.design_mode.enter()
+JS
+webhelm session exec SESSION_ID <<'JS'
+await helpers.design_mode.exit()
+JS
 webhelm session stop SESSION_ID
 ```
-
-Use `webhelm help design` and per-command help for installed-runtime syntax.

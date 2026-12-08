@@ -89,7 +89,7 @@ Named profiles start automatically, retain their own sign-ins and ports, and sha
 
 ## Trust and boundaries
 
-Recovery depends on supported Actions, a configured provider and safe verification. Login and consent requirements still apply; Keep Alive cannot guarantee continued sign-in. Fix proposals require review before application or publication. Concurrency depends on available capacity and site limits. Design Mode requires compatible Chrome Split View, an active leased WebHelm Session and an explicitly identified user Tab in the same Chrome Profile.
+Recovery depends on supported Actions, a configured provider and safe verification. Login and consent requirements still apply; Keep Alive cannot guarantee continued sign-in. Fix proposals require review before application or publication. Concurrency depends on available capacity and site limits. Design Mode uses a leased WebHelm Session and pairs it with the user’s currently focused ordinary Chrome Tab through a Session Helper; Chrome Split View support is required.
 
 Browser sessions are local. Limited pseudonymous Action and advertisement display statistics are reported automatically. Official Actions can be installed without payment; some Actions and third-party services may have usage fees. Each installation receives 1,000 welcome credits. Paid Actions deduct credits only after success; the planned top-up rate is USD 1 per 100 credits. Checkout requires a verified production payment service. Install only trusted Actions and providers.
 

@@ -138,8 +138,7 @@ const APPLICATION_ONLY_METHODS = new Set([
   "workspace.ensure", "workspace.migrateDefault", "workspace.idle.status", "workspace.idle.configure",
   "workspace.acquire", "workspace.acquireIdentity",
   "workspace.release", "workspace.releaseAll",
-  "workspace.control.design.bind", "workspace.control.design.unbind",
-  "workspace.control.design.resolve", "workspace.control.design.bindings",
+  "workspace.control.design.enter", "workspace.control.design.status",
 ]);
 async function idleUsageRequest(sender){
  const state=await control.status();
@@ -228,7 +227,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         !["workspace.control.profileDelete","workspace.control.requestStop", "workspace.control.queueCancel", "workspace.control.status",
          "workspace.control.activateTab", "workspace.control.openQueue",
          "workspace.control.site.toggle", "workspace.control.site.addActive", "workspace.control.site.open",
-         "workspace.control.site.remove", "workspace.control.site.resume", "workspace.control.design.toggle"].includes(request.method))) {
+         "workspace.control.site.remove", "workspace.control.site.resume", "workspace.control.design.exit"].includes(request.method))) {
     sendResponse({ok:false,error:{message:"WebHelm control actions require the toolbar popup"}});
     return false;
   }

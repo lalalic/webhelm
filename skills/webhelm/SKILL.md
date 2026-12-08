@@ -42,7 +42,7 @@ JS
 
 For login or consent, explain the required step and stop the Session. Afterward start a fresh Session and verify.
 
-For local HTML, use `webhelm session start --file ./index.html` or `webhelm design start --file ./index.html` instead of `--url`. The daemon serves the file's parent directory on a temporary loopback port until the Session closes. Only serve directories intended for browser access.
+For local HTML, use `webhelm session start --file ./index.html` instead of `--url`. The daemon serves the file's parent directory on a temporary loopback port until the Session closes. Only serve directories intended for browser access.
 
 The shell trap releases your Session even if `exec` fails. The Session's JavaScript context persists between `exec` calls. Browser helpers include:
 
@@ -84,18 +84,18 @@ then stop and supply Markcut for verification/render. The command emits JSON
 and never decorates the target DOM. `webhelm demo --help` is authoritative;
 source-checkout `docs/demo-engine.md` documents limits, artifacts, and cleanup.
 
-## Design Mode (leased Session Tab + explicit user Tab)
+## Design Mode (interactive Session Helper)
 
-For visual collaboration, first read [Design Mode](references/design-mode.md).
-The Agent selects the target **WebHelm Session ID** and an explicit
-user-owned companion Tab ID on the SAME Neo Node and Profile. Identify the
-caller's web chat via provider self/identify, then resolve its URL using
-`webhelm design resolve --url EXACT_URL` or capture `--active` immediately.
-Run `webhelm design bind SESSION_ID TAB_ID [--expect-url EXACT_URL]`.
-WebHelm derives the first Tab strictly from the Session's active lease
-inside its configured managed group. Raw Tab-to-Tab binding is forbidden.
-`webhelm design unbind SESSION_ID` restores the companion and retains the
-Session; the existing Session heartbeat and stop lifecycle applies.
+Read [Design Mode](references/design-mode.md) for live-site collaboration.
+Start or reuse an owned WebHelm Session. Ask the user to focus the ordinary
+browser Tab they want beside the design site. Run
+`await helpers.design_mode.enter()` via `webhelm session exec SESSION_ID`.
+At invocation, WebHelm takes the current focused Tab, excludes every managed
+WebHelm group, and pairs it with the Session's leased managed Tab. No Tab IDs,
+provider identity or chat-platform Actions are required. Use
+`await helpers.design_mode.status()` or `await helpers.design_mode.exit()`.
+The Extension menu provides **Exit Design Mode** only for active pairs.
+Session Stop restores the user Tab automatically. No separate design CLI.
 
 ## Platform Actions and on-demand references
 

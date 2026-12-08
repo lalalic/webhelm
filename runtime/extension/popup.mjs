@@ -16,7 +16,6 @@ let refreshRunning = false;
 let canControlSites = false;
 let addCandidate = null;
 let addingSite = false;
-let canEnableDesign = false;
 let currentQueue = [];
 let queueBusy = false;
 let queueConnected = false;
@@ -176,7 +175,7 @@ function renderKeptSites(sites, busy, connected) {
 function renderWorkspaces(workspaces, busy, connected) {
   const signature = JSON.stringify(workspaces.map(w => [
     w.name,w.initialized,w.available,w.poolSize,w.idleTabs,w.leasedTabs,w.sessions.map(s => [s.session_id,s.tab_title,s.tabId,s.tab_url,s.designActive]),
-  ])) + ':' + JSON.stringify(currentSites.map(site=>[site.id,site.status])) + ':' + canControlSites + ':' + canEnableDesign + ':' + busy + ':' + connected;
+  ])) + ':' + JSON.stringify(currentSites.map(site=>[site.id,site.status])) + ':' + canControlSites + ':' + busy + ':' + connected;
   if (signature === lastSignature) return;
   lastSignature = signature;
   const target = el('workspace-list');
@@ -229,17 +228,15 @@ function renderWorkspaces(workspaces, busy, connected) {
         if (siteIsOffline(registered)) toggle.classList.add('site-offline');
         sessionRow.append(toggle);
       }
-      if (session.tabId && (session.designActive || canEnableDesign)) {
+      if (session.tabId && session.designActive) {
         const designButton=iconButton('split',
           busy || !connected,async()=>{
             try {
-              await rpc('workspace.control.design.toggle',{sessionId:session.session_id});
+              await rpc('workspace.control.design.exit',{sessionId:session.session_id});
               lastSignature='';
               refresh();
             } catch(error){el('message').textContent=localizeError(error.message);}
-          },session.designActive
-          ? t("exit_design","Exit Design Mode: restore the original tab")
-          : t("enter_design","Design Mode: pair Session with the focused browser tab"),session.designActive);
+          },t("exit_design","Exit Design Mode: restore the original tab"),true);
         sessionRow.append(designButton);
       }
       sessionRow.append(iconButton('stop', busy || !connected,
@@ -362,7 +359,6 @@ async function refresh() {
     el('delete-profile').hidden=selectedProfile==='default';
     el('delete-profile').disabled=!state.connected||busy||!!state.sessionCount||!!state.queue?.length;
     canControlSites=Array.isArray(state.keptSites);
-    canEnableDesign=Boolean(state.canEnableDesign);
     currentSites=await keptSitesWithTitles(chrome,await readKeptSites(chrome,state.keptSites));
     renderAddCandidate(canControlSites ? await keepAliveAddCandidate(chrome,currentSites) : null);
     renderKeptSites(currentSites,busy,state.connected);

@@ -93,7 +93,7 @@ test('session lifecycle: managed stop reuses physical tab; orphan reclaimed; hea
       // A CDP-only fake without a verified Chrome Tab cannot pair another
       // human Tab. The real Extension Split View path is covered by E2E.
       await assert.rejects(handle({op:'design-start-local-file',file,tab_id:99}),
-        /Mock Extension has no native Tab binding/);
+        /unknown op/,'old standalone Design CLI operation is rejected');
       const stale=await handle({op:'start-local-file',file});
       logicalNow+=5*60*1000+1;
       const replacement=await handle({op:'start',url:'https://test.invalid/local-replacement'});

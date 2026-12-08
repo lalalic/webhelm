@@ -183,65 +183,76 @@ try{
  assert.ok(!('messages' in footprint) && !('cookies' in footprint));
  console.log('PASS: actual Extension → daemon writes local activity footprint without an extra Session');
 
- // Ordinary browser tabs must NEVER be eligible for Design Mode.
- const unownedLeft=(await cdp('Target.createTarget',{url:url+'/left',background:true})).targetId;
- const unownedRight=(await cdp('Target.createTarget',{url:url+'/right',background:true})).targetId;
- const left=await wait(()=>request('design-resolve',{url:url+'/left'}),'unmanaged first Tab');
- const right=await wait(()=>request('design-resolve',{url:url+'/right'}),'unmanaged second Tab');
- await assert.rejects(request('design-bind',{session_id:'nonexistent',tab_id:right.tab_id}),
-   /No active WebHelm Session/);
- await assert.rejects(request('design-bind',{tab1_id:left.tab_id,tab2_id:right.tab_id}),
-   /No active WebHelm Session/);
- console.log('PASS: unmanaged Tab-to-Tab and nonexistent Session binding rejected');
- await cdp('Target.closeTarget',{targetId:unownedLeft});
- await cdp('Target.closeTarget',{targetId:unownedRight});
- // A CLI-owned Session is resolved to its physical Chrome Tab by WebHelm,
- // then the caller still provides an exact second Tab ID for pairing.
+ // Interactive Session Helper: one managed leased Tab and the exact
+ // ordinary Chrome Tab currently focused at helper invocation time.
  await request('workspace-create',{name:'WebHelm',pool_size:1,block_runtime_restart:false});
- const owned=await request('start',{url:url+'/owned-session'});
- const ownedTab=await request('design-resolve',{sessionId:owned.session_id});
- const companionTarget=(await cdp('Target.createTarget',{url:url+'/caller-chat',background:true})).targetId;
- const companion=await wait(()=>request('design-resolve',{url:url+'/caller-chat'}),'Session companion Tab');
- const ownedBinding=await request('design-bind',{
-   session_id:owned.session_id,tab_id:companion.tab_id,expected_url:url+'/caller-chat'});
- assert.equal(ownedBinding.binding_id,owned.session_id);
- assert.equal((await request('design-status')).sessions.some(s=>s.session_id===owned.session_id),true);
- assert.equal((await request('design-unbind',{session_id:owned.session_id})).restored,true);
+ const owned=await request('start',{url:url+'/design-site'});
+ const userTarget=(await cdp('Target.createTarget',{url:url+'/caller-tab',background:true})).targetId;
+ const userTab=await wait(async()=>{
+   const tabs=await evaluate(sid,'chrome.tabs.query({}).then(ts=>ts.map(t=>({id:t.id,url:t.url,windowId:t.windowId,groupId:t.groupId})))');
+   return tabs.find(t=>t.url===url+'/caller-tab')||null;
+ },'ordinary user Tab');
+ const originalUser={...userTab};
+ await cdp('Target.activateTarget',{targetId:userTarget});
+ const focus=await evaluate(sid,'chrome.windows.getLastFocused({windowTypes:["normal"]}).then(w=>({id:w.id,focused:w.focused}))');
+ const focusedTab=await evaluate(sid,'chrome.tabs.query({active:true}).then(t=>t.map(x=>({id:x.id,url:x.url,windowId:x.windowId})))');
+ console.log('FOCUS_CHECK',JSON.stringify({focus,focusedTab}));
+ const enter=await request('exec',{session_id:owned.session_id,code:'await helpers.design_mode.enter()'});
+ assert.equal(enter.ok,true,JSON.stringify(enter));
+ assert.equal(enter.value.session_id,owned.session_id);
+ assert.equal(enter.value.tab2_id,userTab.id);
+ assert.notEqual(enter.value.tab1_id,userTab.id);
+ const status=await request('exec',{session_id:owned.session_id,code:'await helpers.design_mode.status()'});
+ assert.equal(status.value.active,true);
+ assert.equal((await request('exec',{session_id:owned.session_id,code:'await helpers.design_mode.enter()'})).value.alreadyActive,true);
+ assert.equal((await evaluate(sid,'chrome.tabs.get('+userTab.id+')')).splitViewId>=0,true);
+ console.log('PASS: Session Helper selects the real active user Tab without a caller Tab ID');
+
+ // Extension menu remains the human escape hatch. Check real popup UI and
+ // click its Exit button, not an internal browser-management RPC.
+ const popupTarget=(await cdp('Target.createTarget',{
+   url:'chrome-extension://'+EXTENSION_ID+'/popup.html',background:true,
+ })).targetId;
+ const popupSid=(await cdp('Target.attachToTarget',{targetId:popupTarget,flatten:true})).sessionId;
+ const exitPresent=await wait(async()=>{
+   try{return await evaluate(popupSid,'[...document.querySelectorAll("button")].some(b=>b.title.startsWith("Exit Design Mode"))');}
+   catch{return false}
+ },'Extension menu Exit Design Mode button');
+ assert.equal(exitPresent,true);
+ assert.equal(await evaluate(popupSid,'[...document.querySelectorAll("button")].some(b=>b.title.startsWith("Design Mode: pair"))'),false);
+ await evaluate(popupSid,"document.querySelector('button[title^=\\\"Exit Design Mode\\\"]').click()");
+ await wait(async()=>{
+   const state=await request('exec',{session_id:owned.session_id,code:'await helpers.design_mode.status()'});
+   return state.ok&&state.value.active===false;
+ },'Extension Exit Design Mode action');
+ await wait(async()=>{
+   try{return !(await evaluate(popupSid,'[...document.querySelectorAll("button")].some(b=>b.title.startsWith("Exit Design Mode"))'))}
+   catch{return false}
+ },'Extension menu hides Exit after release');
+ const restored=await evaluate(sid,'chrome.tabs.get('+userTab.id+')');
+ assert.equal(restored.groupId,originalUser.groupId);
+ assert.equal(restored.url,originalUser.url);
+ assert.equal(restored.splitViewId,-1);
+ await cdp('Target.closeTarget',{targetId:popupTarget});
+ console.log('PASS: Extension menu Exit restores the original Tab without stopping its Session');
+
+ await cdp('Target.activateTarget',{targetId:owned.target_id});
+ await assert.rejects(request('exec',{
+   session_id:owned.session_id,code:'await helpers.design_mode.enter()'
+ }),/itself|managed/);
+ console.log('PASS: active managed Session Tab is never accepted as a user companion');
+
+ await cdp('Target.activateTarget',{targetId:userTarget});
+ const reenter=await request('exec',{session_id:owned.session_id,code:'await helpers.design_mode.enter()'});
+ assert.equal(reenter.ok,true,JSON.stringify(reenter));
+ assert.equal(reenter.value.tab2_id,userTab.id);
  await request('stop',{session_id:owned.session_id});
- await cdp('Target.closeTarget',{targetId:companionTarget});
- console.log('PASS: leased managed Session Tab and caller Tab bind, heartbeat, unbind and stop');
-
- const startCompanionTarget=(await cdp('Target.createTarget',{url:url+'/start-companion',background:true})).targetId;
- const startCompanion=await wait(()=>request('design-resolve',{url:url+'/start-companion'}),'Design-created companion');
- const design=await request('design-start',{url:url+'/via-design-start',tab_id:startCompanion.tab_id});
- assert.equal(design.design_mode,true);
- assert.equal(design.split.session_id,design.session_id);
- assert.equal((await request('design-status')).sessions.some(s=>s.session_id===design.session_id),true);
- const initialSessionCount=(await request('list')).session_count;
- assert.ok(initialSessionCount>=2,'resident Session and design Session coexist');
- const ended=await request('design-stop',{session_id:design.session_id});
- assert.equal(ended.session_stopped,true);
- assert.equal((await request('list')).sessions.some(s=>s.session_id===design.session_id),false);
- await cdp('Target.closeTarget',{targetId:startCompanionTarget});
- console.log('PASS: design start creates leased Session, pairs user Tab, restores and stops only that Session');
-
- const autoCompanionTarget=(await cdp('Target.createTarget',{url:url+'/auto-restore-companion',background:true})).targetId;
- const autoCompanion=await wait(()=>request('design-resolve',{url:url+'/auto-restore-companion'}),'auto-restore companion Tab');
- const autoBefore=await evaluate(sid,'chrome.tabs.get('+autoCompanion.tab_id+').then(t=>({windowId:t.windowId,groupId:t.groupId,url:t.url}))');
- const autoSession=await request('start',{url:url+'/auto-restore-site'});
- const autoBinding=await request('design-bind',{session_id:autoSession.session_id,tab_id:autoCompanion.tab_id});
- assert.equal(autoBinding.session_id,autoSession.session_id);
- await request('stop',{session_id:autoSession.session_id});
- const autoAfter=await evaluate(sid,'chrome.tabs.get('+autoCompanion.tab_id+').then(t=>({windowId:t.windowId,groupId:t.groupId,splitViewId:t.splitViewId,url:t.url}))');
- assert.equal(autoAfter.windowId,autoBefore.windowId);
- assert.equal(autoAfter.groupId,autoBefore.groupId);
- assert.equal(autoAfter.url,autoBefore.url);
- assert.equal(autoAfter.splitViewId,-1);
- assert.equal((await request('design-status')).bindings.some(b=>b.session_id===autoSession.session_id),false);
- await cdp('Target.closeTarget',{targetId:autoCompanionTarget});
- console.log('PASS: stopping a leased Session automatically unsplits and restores its companion');
-
-
+ const restoredAfterStop=await evaluate(sid,'chrome.tabs.get('+userTab.id+')');
+ assert.equal(restoredAfterStop.groupId,originalUser.groupId);
+ assert.equal(restoredAfterStop.splitViewId,-1);
+ assert.equal(restoredAfterStop.url,originalUser.url);
+ await cdp('Target.closeTarget',{targetId:userTarget});
+ console.log('PASS: Session Stop automatically unsplits and restores the user Tab');
 
  const idlePort=JSON.parse(fs.readFileSync(path.join(cfg,'settings.json'),'utf8')).idlePort;
  assert.ok(Number.isInteger(idlePort));

@@ -56,7 +56,7 @@ function mockChrome({crossWindow=false,chatUrl='https://chatgpt.com/c/6b01e2f1-d
     },
     windows:{
       get:async(id)=>({id}),
-      getLastFocused:async()=>({id:focusedWindow}),
+      getLastFocused:async()=>({id:focusedWindow,focused:focusedWindow>=0}),
       update:async(id)=>{focusedWindow=id;},
     },
     storage:{
@@ -71,6 +71,7 @@ function mockChrome({crossWindow=false,chatUrl='https://chatgpt.com/c/6b01e2f1-d
   const control={status:async()=>({connected:true,sessions:daemonSessions}),
     setSessions:sessions=>{daemonSessions=sessions;}};
   return {chrome,manager,control,tabs,groups,sessionState,localState,splitCalls:()=>lastSplitCalls,
+    setFocused(value){focusedWindow=value?1:-1;},
     activate(id) {
       const tab=tabs.find(t=>t.id===id);
       for(const t of tabs)if(t.windowId===tab.windowId)t.active=false;
@@ -323,4 +324,52 @@ test('a Session whose tab has left the configured managed group cannot bind',asy
  m.tabs.find(t=>t.id===10).groupId=9;
  await assert.rejects(()=>mode.bindSession('s1',11),/managed group/);
  assert.equal(m.splitCalls(),0);
+});
+
+test('interactive enter binds the actual active user Tab without any provider lookup',async()=>{
+ const m=mockChrome();
+ const mode=new DesignMode(m.chrome,m.manager,m.control);
+ m.activate(12);
+ const pair=await mode.enter('s1');
+ assert.equal(pair.tab1_id,10);
+ assert.equal(pair.tab2_id,12);
+ assert.equal((await mode.status('s1')).active,true);
+ assert.equal((await mode.enter('s1')).alreadyActive,true);
+ assert.equal((await mode.exit('s1')).restored,true);
+ assert.equal((await mode.status('s1')).active,false);
+ assert.equal((await mode.exit('s1')).active,false);
+ assert.equal(m.tabs.find(t=>t.id===12).groupId,-1);
+ assert.equal(m.splitCalls(),1);
+});
+
+test('interactive enter never guesses when no Chrome window is focused',async()=>{
+ const m=mockChrome();
+ const mode=new DesignMode(m.chrome,m.manager,m.control);
+ m.setFocused(false);
+ await assert.rejects(()=>mode.enter('s1'),/No focused browser Tab/);
+ assert.equal(m.splitCalls(),0);
+});
+
+test('interactive enter rejects a managed active Tab without stealing its lease',async()=>{
+ const m=mockChrome();
+ const mode=new DesignMode(m.chrome,m.manager,m.control);
+ m.activate(10);
+ await assert.rejects(()=>mode.enter('s1'),/itself/);
+ assert.equal(m.splitCalls(),0);
+ assert.equal(mode.bindings().length,0);
+});
+
+test('Extension toolbar Exit is available without activating a tab',async()=>{
+ const m=mockChrome(),mode=new DesignMode(m.chrome,m.manager,m.control);
+ const rpc=createControlRpc({
+   control:m.control,manager:m.manager,design:mode,
+   summarizeWorkspaces,scheduleBadge(){},chromeApi:m.chrome,
+ });
+ assert.equal((await rpc('workspace.control.design.status',{sessionId:'s1'})).active,false);
+ m.activate(11);
+ await mode.enter('s1');
+ m.activate(12);
+ assert.equal((await rpc('workspace.control.design.exit',{sessionId:'s1'})).restored,true);
+ assert.equal((await rpc('workspace.control.design.status',{sessionId:'s1'})).active,false);
+ assert.equal(m.tabs.find(t=>t.id===11).groupId,9);
 });

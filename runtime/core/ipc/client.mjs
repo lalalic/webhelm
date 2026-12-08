@@ -19,7 +19,7 @@ export function ipcTimeoutMs(op) {
     return Math.max(50,Math.min(300000,override));
   return ({ping:5000,heartbeat:15000,list:15000,capacity:30000,
     stop:90000,'stop-all':120000,'stop-workspace':120000,
-    exec:45000,'platform-run':600000,start:90000,'start-local-file':90000,'design-start-local-file':90000}[op] || 60000);
+    exec:45000,'platform-run':600000,start:90000,'start-local-file':90000}[op] || 60000);
 }
 export async function request(payload,ensure=true){
   const borrowed=process.env.WEBHELM_HEALAGENT_SESSION_ID;
