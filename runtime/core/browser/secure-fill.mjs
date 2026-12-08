@@ -13,7 +13,7 @@ const privateFile = st=>st.isFile()&&!st.isSymbolicLink()&&(st.mode&0o077)===0
   &&(typeof process.getuid!=='function'||st.uid===process.getuid());
 
 export async function secureFillFromFile({
-  file,localRoot,pageURL,sessionId,focus,insertText,
+  file,localRoot,pageURL,sessionId,focus,insertText,confirmFilled,
   getCurrentURL=async()=>pageURL,now=Date.now(),
 }){
   if(typeof file!=='string'||typeof sessionId!=='string'||!sessionId
@@ -59,7 +59,20 @@ export async function secureFillFromFile({
     const selector='input[name="token"][type="password"]';
     if(await focus(selector,pageURL)!==true)throw err();
     if(await getCurrentURL()!==pageURL)throw err();
-    await insertText(input.fields.token);
+    try{
+      await insertText(input.fields.token);
+    }catch{
+      // CDP may deliver input and then lose its transport acknowledgement.
+      // Reconcile only by a read-only, Session-bound, boolean DOM check;
+      // never return the value or retry a potentially successful insertion.
+      let confirmed=false;
+      try{
+        confirmed=typeof confirmFilled==='function'
+          &&await getCurrentURL()===pageURL
+          &&await confirmFilled(pageURL)===true;
+      }catch{}
+      if(!confirmed)throw err();
+    }
     return {filled:true,consumed:true,purpose:'oauth_authorization'};
   }catch{
     // Browser/CDP errors must not echo internal payloads or security input.

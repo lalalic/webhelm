@@ -80,3 +80,38 @@ test('unsafe permissions, symlinks and arbitrary paths rejected',async()=>{
     await assert.rejects(secureFillFromFile({file:'/tmp/neo-secret',localRoot:f.root,pageURL:PAGE,sessionId:'test-session',focus:async()=>true,insertText:async()=>{}}));
   }finally{f.cleanup()}
 });
+
+test('secure_fill reconciles lost CDP acknowledgement after a real input without returning secret',async()=>{
+  const f=fixture();
+  try{
+    let fieldFilled=false,confirmCount=0;
+    const receipt=await secureFillFromFile({
+      file:f.file,localRoot:f.root,pageURL:PAGE,sessionId:'test-session',
+      focus:async()=>true,getCurrentURL:async()=>PAGE,
+      insertText:async secret=>{
+        assert.equal(secret,f.value.fields.token);
+        fieldFilled=true;
+        throw Error('synthetic CDP reply lost');
+      },
+      confirmFilled:async url=>{
+        assert.equal(url,PAGE);confirmCount++;
+        return fieldFilled;
+      },
+    });
+    assert.deepEqual(receipt,{filled:true,consumed:true,purpose:'oauth_authorization'});
+    assert.equal(confirmCount,1);
+    assert.equal(fs.existsSync(f.file),false);
+  }finally{f.cleanup()}
+});
+test('secure_fill never assumes injection succeeded when the read-only confirmation fails',async()=>{
+  const f=fixture();
+  try{
+    await assert.rejects(secureFillFromFile({
+      file:f.file,localRoot:f.root,pageURL:PAGE,sessionId:'test-session',
+      focus:async()=>true,getCurrentURL:async()=>PAGE,
+      insertText:async()=>{throw Error('CDP did not deliver input');},
+      confirmFilled:async()=>false,
+    }),/Security input invalid/);
+    assert.equal(fs.existsSync(f.file),false);
+  }finally{f.cleanup()}
+});

@@ -132,6 +132,15 @@ function makeHelpers(s){
           fields[0].focus();return document.activeElement===fields[0];
         })()`,target);
       },
+      confirmFilled:async(url)=>{
+        if(s.targetId!==target)return false;
+        return evaluate(s,`(()=>{
+          if(location.href!==${JSON.stringify(url)})return false;
+          const fields=[...document.querySelectorAll('input[name="token"][type="password"]')]
+            .filter(e=>{const b=e.getBoundingClientRect();return b.width>0&&b.height>0});
+          return fields.length===1&&fields[0].value.length>0;
+        })()`,target);
+      },
       insertText:async(secret)=>{
         if(s.targetId!==target)throw Error('Security input Session changed');
         await cdp(s,'Input.insertText',{text:secret},target);
