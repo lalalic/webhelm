@@ -18,6 +18,7 @@ export function createActionContext(
     "wait_for_element",
     "click",
     "fill_input",
+    "require_user_agree",
     "new_tab",
     "current_tab",
     "close_tab",

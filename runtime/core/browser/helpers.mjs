@@ -111,6 +111,31 @@ function makeHelpers(s){
   async workspace_list(){return extensionCall(s,'workspace.list')},
   async wait(seconds){return delay(seconds*1000)},
   async sleep(milliseconds){return delay(milliseconds)},
+  async require_user_agree(selector){
+    if(typeof selector!=='string'||!selector.trim())throw Error('Agreement checkbox selector required');
+    const target=s.targetId;
+    if(!s.targets.has(target))throw Error('Agreement requires an owned Session Tab');
+    return evaluate(s,`(()=>{
+      const matches=document.querySelectorAll(${JSON.stringify(selector)});
+      if(matches.length!==1)throw Error('Agreement selector must match exactly one checkbox');
+      const e=matches[0];
+      if(!(e instanceof HTMLInputElement)||e.type!=='checkbox')
+        throw Error('Agreement control must be a native checkbox');
+      const box=e.getBoundingClientRect(),style=getComputedStyle(e);
+      if(e.matches(':disabled')||e.closest('[inert],[aria-disabled="true"]')||
+        box.width<=0||box.height<=0||style.visibility!=='visible'||style.display==='none'||Number(style.opacity)===0)
+        throw Error('Agreement checkbox must be visible and enabled');
+      if(e.checked){
+        if(e.indeterminate)throw Error('Agreement checkbox has an ambiguous checked state');
+        return {checked:true,clicked:false};
+      }
+      e.click();
+      if(!e.isConnected||document.querySelectorAll(${JSON.stringify(selector)}).length!==1||
+        document.querySelector(${JSON.stringify(selector)})!==e||!e.checked||e.indeterminate)
+        throw Error('Agreement checkbox activation not confirmed');
+      return {checked:true,clicked:true};
+    })()`,target);
+  },
   async secure_fill(securityInputFile){
     const target=s.targetId;
     const current=async()=>evaluate(s,'location.href',target);
@@ -227,7 +252,7 @@ function makeHelpers(s){
  // A rejected async VM execution does not cancel browser operations it
  // already started. Keep their tab ownership until those operations settle.
  const effectHelpers=new Set(['js','goto_url','wait_for_response','new_tab','close_tab','fill_input','press_key','add_init_script','list_frames','js_in_frame',
-   'click','capture_screenshot','snapshot','type_text','upload_file','switch_tab','activate_tab','secure_fill',
+   'click','capture_screenshot','snapshot','type_text','upload_file','switch_tab','activate_tab','secure_fill','require_user_agree',
    'design_mode.enter','design_mode.exit']);
  const guardHelper=(helper,hasEffect)=>(...args)=>{
    if(s.poisoned || s.closing)throw Error('Session execution expired or closing');

@@ -40,7 +40,7 @@ console.log(await snapshot());  // Page structure; use await click('a') only if 
 JS
 ```
 
-For login or consent, explain the required step and stop the Session. Afterward start a fresh Session and verify.
+For login or mandatory human consent, explain the required step and stop the Session. Afterward start a fresh Session and verify. For an agreement already explicitly authorized by the user, where delegated interaction is permitted, use `await require_user_agree(selector)` to enable and verify a native checkbox. It does not obtain or prove human consent.
 
 For local HTML, use `webhelm session start --file ./index.html` instead of `--url`. The daemon serves the file's parent directory on a temporary loopback port until the Session closes. Only serve directories intended for browser access.
 

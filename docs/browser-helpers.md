@@ -153,3 +153,19 @@ Neo OAuth issuer page, never the AI provider, Agent, or site Action.
 
 This is a privileged built-in capability, not unrestricted custom
 JavaScript Helper CDP access.
+
+## Authorized agreement checkbox (require_user_agree)
+
+`await require_user_agree(selector)` in Session Exec or
+`await helpers.require_user_agree(selector)` in an Action enables exactly one
+visible, enabled native checkbox in the selected owned tab. An already checked,
+non-indeterminate checkbox is not clicked. A single DOM click is followed by a
+state and identity check; the result is `{checked:true, clicked:boolean}`.
+Missing, ambiguous, disabled, non-checkbox or unconfirmed controls throw.
+Do not blindly retry an unconfirmed mutation.
+
+The caller must obtain explicit user authorization for the specific agreement
+before calling this helper, and the site must permit delegated acceptance.
+The helper neither requests nor proves human consent, does not generate a
+trusted human event, and must not be used for mandatory human-only consent.
+It does not submit the surrounding form or invoke an Escalator.
