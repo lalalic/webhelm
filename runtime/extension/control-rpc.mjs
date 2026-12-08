@@ -9,7 +9,7 @@ function validateQueueUrl(url) {
   return parsed.href;
 }
 
-export function createControlRpc({control, manager, design=null, summarizeWorkspaces, scheduleBadge, chromeApi=globalThis.chrome ?? control.chrome}) {
+export function createControlRpc({control, manager, design=null, activity=null, summarizeWorkspaces, scheduleBadge, chromeApi=globalThis.chrome ?? control.chrome}) {
   return async function controlRpc(method, args = {}) {
     switch (method) {
       case "workspace.control.status": {
@@ -167,7 +167,11 @@ export function createControlRpc({control, manager, design=null, summarizeWorksp
       case "workspace.control.poll": {
         const result = await control.poll(args.sessions, args.queue,args.profile);
         scheduleBadge();
-        return result;
+        // One existing poll carries both mailbox commands and a small
+        // read-only activity sample; no extra Extension RPC is needed.
+        if(!activity)return result;
+        const footprint=await activity.snapshot().catch(()=>null);
+        return {pendingAction:result,footprint};
       }
       case "workspace.control.complete":
         return control.complete(args.id, args.response);

@@ -47,6 +47,27 @@ test('service-worker control RPC forwards queue state through heartbeat and poll
   assert.equal(badgeRefreshes,1);
 });
 
+test('control poll returns mailbox and footprint in one Extension RPC',async()=>{
+  const {channel}=build();
+  const footprint={schema:1,window_focused:true,active_chatgpt:false,
+    last_activity_at:123456,last_chatgpt_at:null,design_supported:true};
+  let polls=0;
+  const rpc=createControlRpc({
+    control:channel,
+    activity:{async snapshot(){polls++;return footprint;}},
+    manager:{async list(){return {workspaces:[]};}},
+    summarizeWorkspaces,scheduleBadge(){},
+  });
+  const first=await rpc('workspace.control.poll',{sessions,queue:[]});
+  assert.deepEqual(first,{pendingAction:null,footprint});
+  assert.equal(polls,1);
+  const command=await channel.requestStop('stop-all');
+  const second=await rpc('workspace.control.poll',{sessions,queue:[]});
+  assert.equal(second.pendingAction.id,command.id);
+  assert.deepEqual(second.footprint,footprint);
+  assert.equal(polls,2);
+});
+
 test('toolbar status resolves current tab titles, activates only an owned session tab, and opens only listed HTTPS URLs',async()=>{
   const {channel}=build();
   const tabCalls=[];

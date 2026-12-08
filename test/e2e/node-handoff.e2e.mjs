@@ -139,6 +139,9 @@ try{
  const worker=await wait(async()=>(await cdp('Target.getTargets')).targetInfos.find(t=>t.type==='service_worker'&&t.url.includes(EXTENSION_ID)),'extension worker');
  let sid=(await cdp('Target.attachToTarget',{targetId:worker.targetId,flatten:true})).sessionId;
  assert.equal(await evaluate(sid,"chrome.tabs.query({}).then(t=>t.filter(x=>x.url.endsWith('/welcome.html')).length)"),0);
+ assert.ok(['active','idle','locked'].includes(await evaluate(sid,'chrome.idle.queryState(15)')),
+   'real MV3 Extension exposes native Chrome idle-state API');
+ console.log('PASS: real Extension native idle-state API works without broad page listeners');
  console.log('PASS: fresh extension installation does not open a welcome tab');
  const settings=(await cdp('Target.createTarget',{url:'chrome://extensions/',background:true})).targetId;
  const settingsSid=(await cdp('Target.attachToTarget',{targetId:settings,flatten:true})).sessionId;

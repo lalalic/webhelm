@@ -10,14 +10,15 @@
     "tabGroups",
     "webNavigation",
     "contextMenus",
-    "alarms"
+    "alarms",
+    "idle"
   ],
   "externally_connectable": {"matches": ["http://127.0.0.1/*"]},
   "host_permissions": [
     "http://*/*",
     "https://*/*"
   ],
-  "content_scripts": [{"matches":["http://*/*","https://*/*"],"js":["activity-content.mjs"],"run_at":"document_idle"}],
+  "content_scripts": [{"matches":["https://chatgpt.com/*","https://chat.openai.com/*"],"js":["activity-content.mjs"],"run_at":"document_idle"}],
   "background": {
     "service_worker": "service-worker.mjs",
     "type": "module"

@@ -28,11 +28,15 @@ async function pollExtensionControl() {
         catch(error){console.warn(`WebHelm Design Mode release failed for ${s.session_id}: ${error.message}`);}
       }
     }
-    try {
-      const footprint=await extensionCall(null,'workspace.activity.footprint');
-      writeFootprint(footprint);
-    }catch { /* A failed observation must not refresh a stale footprint. */ }
-    const pendingAction = await extensionCall(null,'workspace.control.poll',{sessions:visibleSessions(),queue:(await getQueueRegistry()).list().items});
+    const controlResult = await extensionCall(null,'workspace.control.poll',{sessions:visibleSessions(),queue:(await getQueueRegistry()).list().items});
+    // Compatible with an Extension not yet upgraded: legacy poll returns the
+    // action (or null), while the new poll includes the activity footprint.
+    if(controlResult?.footprint){
+      try{writeFootprint(controlResult.footprint)}
+      catch{/* A failed observation must not interfere with control actions. */}
+    }
+    const pendingAction = controlResult && Object.hasOwn(controlResult,'pendingAction')
+      ? controlResult.pendingAction : controlResult;
     try{
       const stats=installationStats();
       const events=await extensionCall(null,'ads.collect',{installationId:stats.adIdentity(),ack:state.adViewAck,localUsage:stats.localUsage()});

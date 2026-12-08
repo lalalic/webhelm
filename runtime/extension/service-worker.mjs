@@ -4,7 +4,7 @@ import { summarizeWorkspaces } from "./workspace-summary.mjs";
 import { sessionBadge } from "./session-badge.mjs";
 import { createControlRpc } from "./control-rpc.mjs";
 import { DesignMode } from "./design-mode.mjs";
-import {createActivityFootprint} from "./activity-footprint.mjs";
+import {createActivityFootprint,isManagedActivityTab} from "./activity-footprint.mjs";
 import { sitesWithStatus, siteIsOffline, rememberKeptSiteTitles } from "./site-registry.mjs";
 import {authorizeIdleSender,remoteIdleResource} from "./idle-external.mjs";
 
@@ -13,8 +13,10 @@ const idleReady = manager.loadPersistentIdleOrigin();
 const control = new ControlChannel(chrome);
 const design = new DesignMode(chrome, manager, control);
 const activity = createActivityFootprint(chrome,()=>Date.now(),async tab=>{
+  if(await isManagedActivityTab(tab,manager,chrome))return true;
+  // Also exclude a leased tab whose group was unexpectedly removed.
   const state=await control.status();
-  return state.sessions?.some(s=>s.tabId===tab.id||s.tabIds?.includes(tab.id));
+  return state.sessions?.some(s=>s.tabId===tab.id||s.tabIds?.includes(tab.id))===true;
 });
 manager.setOwnershipProvider(async () => {
   const state = await control.status();
@@ -102,7 +104,7 @@ chrome.runtime.onStartup.addListener(() => {
   scheduleBadge();
 });
 
-const controlRpc = createControlRpc({control, manager, design, summarizeWorkspaces, scheduleBadge});
+const controlRpc = createControlRpc({control, manager, design, activity, summarizeWorkspaces, scheduleBadge});
 
 globalThis.browserWorkspaceManagerRpc = async (request) => {
   try {
@@ -110,7 +112,6 @@ globalThis.browserWorkspaceManagerRpc = async (request) => {
     await design.ready;
     const method = String(request?.method || "");
     if(method==="ads.collect")return {ok:true,result:await configureAdStats(request.args||{})};
-    if(method==="workspace.activity.footprint")return {ok:true,result:await activity.snapshot()};
     const result = method.startsWith("workspace.control.")
       ? await controlRpc(method, request.args || {})
       : await manager.rpc(request);
@@ -136,7 +137,7 @@ const APPLICATION_ONLY_METHODS = new Set([
   "workspace.create", "workspace.resize", "workspace.configure", "workspace.delete",
   "workspace.ensure", "workspace.migrateDefault", "workspace.idle.status", "workspace.idle.configure",
   "workspace.acquire", "workspace.acquireIdentity",
-  "workspace.release", "workspace.releaseAll", "workspace.activity.footprint",
+  "workspace.release", "workspace.releaseAll",
 ]);
 async function idleUsageRequest(sender){
  const state=await control.status();

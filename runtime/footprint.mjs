@@ -8,7 +8,7 @@ import {listProfiles} from './profile-selection.mjs';
 // current presence merely because its last footprint file survived a reboot.
 export const FOOTPRINT_NAME='footprint.json';
 export const FRESH_MS=45_000;
-let lastSignature='',lastWritten=0;
+const lastWrites=new Map();
 
 export function normalizeFootprint(value, observedAt=Date.now()) {
   if(!value || value.schema!==1 ||
@@ -28,8 +28,12 @@ export function normalizeFootprint(value, observedAt=Date.now()) {
 
 export function writeFootprint(value,root=LOCAL_ROOT,at=Date.now()) {
   const payload=normalizeFootprint(value,at);
-  const signature=JSON.stringify({...payload,observed_at:0});
-  if(root===LOCAL_ROOT && signature===lastSignature && at-lastWritten<12000)return payload;
+  // Regular refreshes are at most once per 30 seconds. Focus/eligibility
+  // transitions commit immediately to prevent stale node selection.
+  const status=JSON.stringify([payload.window_focused,payload.active_chatgpt,payload.design_supported]);
+  const previous=lastWrites.get(root);
+  if(previous && status===previous.status && at-previous.at<30000 &&
+     !(previous.lastActivityAt===null && payload.last_activity_at!==null))return payload;
   fs.mkdirSync(root,{recursive:true,mode:0o700});
   const file=path.join(root,FOOTPRINT_NAME),temp=file+'.tmp-'+process.pid;
   try {
@@ -37,7 +41,7 @@ export function writeFootprint(value,root=LOCAL_ROOT,at=Date.now()) {
     fs.chmodSync(temp,0o600);
     fs.renameSync(temp,file);
   }finally{fs.rmSync(temp,{force:true});}
-  if(root===LOCAL_ROOT){lastSignature=signature;lastWritten=at;}
+  lastWrites.set(root,{status,at,lastActivityAt:payload.last_activity_at});
   return payload;
 }
 
