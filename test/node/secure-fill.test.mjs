@@ -1,0 +1,82 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {randomBytes} from 'node:crypto';
+import {secureFillFromFile,securityInputDirectory} from '../../runtime/core/browser/secure-fill.mjs';
+
+const PAGE='https://neo.example.test/authorize?response_type=code&redirect_uri=https%3A%2F%2Fclaude.ai%2Fapi%2Fmcp%2Fauth_callback';
+const DIRNAME='neo-'+randomBytes(8).toString('hex')+'.json';
+function fixture({overrides={},mode=0o600}={}){
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'webhelm-security-'));
+  const dir=securityInputDirectory(root);
+  fs.mkdirSync(dir,{mode:0o700});
+  fs.chmodSync(dir,0o700);
+  const file=path.join(dir,DIRNAME);
+  const value={
+    version:1,purpose:'oauth_authorization',origin:'https://neo.example.test',
+    path:'/authorize',redirect_uri:'https://claude.ai/api/mcp/auth_callback',
+    fields:{token:'synthetic-only-secret-not-a-real-token'},expires_at:new Date(Date.now()+120000).toISOString(),
+    delete_after_use:true,...overrides
+  };
+  fs.writeFileSync(file,JSON.stringify(value),{mode});
+  fs.chmodSync(file,mode);
+  const cleanup=()=>fs.rmSync(root,{recursive:true,force:true});
+  return {root,file,value,cleanup};
+}
+test('only Runtime sees secret; one-time file deleted and result redacted',async()=>{
+  const f=fixture();
+  try{
+    let inserted='';
+    const result=await secureFillFromFile({
+      file:f.file,localRoot:f.root,pageURL:PAGE,sessionId:'test-session',
+      focus:async(selector,url)=>selector==='input[name="token"][type="password"]'&&url===PAGE,
+      insertText:async secret=>{inserted=secret}
+    });
+    assert.equal(inserted,f.value.fields.token);
+    assert.deepEqual(result,{filled:true,consumed:true,purpose:'oauth_authorization'});
+    assert.equal(JSON.stringify(result).includes(inserted),false);
+    assert.equal(fs.existsSync(f.file),false);
+    await assert.rejects(secureFillFromFile({file:f.file,localRoot:f.root,pageURL:PAGE,sessionId:'test-session',focus:async()=>true,insertText:async()=>{}}));
+  }finally{f.cleanup()}
+});
+test('wrong issuer, callback or expired input never reaches browser or consumes the file',async()=>{
+  for(const change of [
+    {pageURL:PAGE.replace('neo.example.test','other.example.test')},
+    {pageURL:PAGE.replace('claude.ai','evil.example')},
+    {overrides:{expires_at:new Date(Date.now()-1000).toISOString()}},
+    {overrides:{redirect_uri:'https://evil.example/redirect'}},
+  ]){
+    const f=fixture({overrides:change.overrides});
+    try{
+      let calls=0;
+      await assert.rejects(secureFillFromFile({file:f.file,localRoot:f.root,pageURL:change.pageURL??PAGE,
+        sessionId:'test-session',focus:async()=>{calls++;return true},insertText:async()=>{calls++}}));
+      assert.equal(calls,0);
+      assert.equal(fs.existsSync(f.file),true);
+    }finally{f.cleanup()}
+  }
+});
+test('world-change failure consumes and destroys the one-time input without exposing it',async()=>{
+  const f=fixture();
+  try{
+    let calls=0;
+    await assert.rejects(secureFillFromFile({file:f.file,localRoot:f.root,pageURL:PAGE,sessionId:'test-session',
+      getCurrentURL:async()=>++calls===1?PAGE:'https://evil.example/',
+      focus:async()=>true,insertText:async()=>assert.fail('must never inject')}));
+    assert.equal(fs.existsSync(f.file),false);
+  }finally{f.cleanup()}
+});
+test('unsafe permissions, symlinks and arbitrary paths rejected',async()=>{
+  const f=fixture({mode:0o644});
+  try{
+    await assert.rejects(secureFillFromFile({file:f.file,localRoot:f.root,pageURL:PAGE,sessionId:'test-session',focus:async()=>true,insertText:async()=>{}}));
+    fs.chmodSync(f.file,0o600);
+    const link=path.join(path.dirname(f.file),'neo-'+randomBytes(8).toString('hex')+'.json');
+    fs.symlinkSync(f.file,link);
+    await assert.rejects(secureFillFromFile({file:link,localRoot:f.root,pageURL:PAGE,sessionId:'test-session',focus:async()=>true,insertText:async()=>{}}));
+    fs.unlinkSync(link);
+    await assert.rejects(secureFillFromFile({file:'/tmp/neo-secret',localRoot:f.root,pageURL:PAGE,sessionId:'test-session',focus:async()=>true,insertText:async()=>{}}));
+  }finally{f.cleanup()}
+});

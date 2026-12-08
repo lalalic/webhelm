@@ -134,3 +134,22 @@ Check the npm package contains only Runtime files. For changes affecting
 ChatGPT delivery, the mandatory real MVP1–3 gate in AGENTS.md also applies.
 Record baseline failures separately from changes introduced by the hotfix.
 Do not claim site flows were live-verified from mocked unit tests.
+
+
+## One-time security input (secure_fill)
+
+The trusted WebHelm Runtime exposes secure_fill(security_input_file).
+Site Actions pass only a file path; they never receive credential bytes.
+Neo.app prepares a random neo-*.json file under ~/.local/webhelm/security-inputs/
+with 0700 directory and 0600 file permissions. V1 defines version 1,
+purpose oauth_authorization, a single fields.token, exact HTTPS issuer origin,
+path /authorize, callback URI, expiry, optional Session ID and delete_after_use.
+
+The Runtime rejects arbitrary paths, symlinks, wrong owners/modes, expired
+inputs, unapproved callback redirects, a changed Session, and a nonempty token
+input. Once atomically claimed, the file is destroyed whether the fill succeeds
+or fails. Only status flags return. The secret reaches only the approved
+Neo OAuth issuer page, never the AI provider, Agent, or site Action.
+
+This is a privileged built-in capability, not unrestricted custom
+JavaScript Helper CDP access.

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {SHARED_LOCAL_ROOT} from '../../config-paths.mjs';
+import {secureFillFromFile} from './secure-fill.mjs';
 import {validateExtensionCommand,loadUserHelpers} from '../../user-helpers.mjs';
 import {observeJsonResponse,responseOptions} from '../../network-response.mjs';
 import {createWebMCPNamespace,listWebMCPTools,webmcpListOptions,readWebMCPTool,webmcpReadOptions} from '../../webmcp.mjs';
@@ -110,6 +111,33 @@ function makeHelpers(s){
   async workspace_list(){return extensionCall(s,'workspace.list')},
   async wait(seconds){return delay(seconds*1000)},
   async sleep(milliseconds){return delay(milliseconds)},
+  async secure_fill(securityInputFile){
+    const target=s.targetId;
+    const current=async()=>evaluate(s,'location.href',target);
+    const initial=await current();
+    return secureFillFromFile({
+      file:securityInputFile,localRoot:SHARED_LOCAL_ROOT,
+      pageURL:initial,sessionId:s.session_id,
+      getCurrentURL:async()=>{
+        if(s.poisoned||s.closing||s.targetId!==target)throw Error('Security input Session expired');
+        return current();
+      },
+      focus:async(selector,url)=>{
+        if(s.targetId!==target)return false;
+        return evaluate(s,`(()=>{
+          if(location.href!==${JSON.stringify(url)})return false;
+          const fields=[...document.querySelectorAll(${JSON.stringify(selector)})]
+            .filter(e=>{const box=e.getBoundingClientRect();return box.width>0&&box.height>0});
+          if(fields.length!==1||fields[0].value!=='')return false;
+          fields[0].focus();return document.activeElement===fields[0];
+        })()`,target);
+      },
+      insertText:async(secret)=>{
+        if(s.targetId!==target)throw Error('Security input Session changed');
+        await cdp(s,'Input.insertText',{text:secret},target);
+      },
+    });
+  },
   async type_text(text){return cdp(s,'Input.insertText',{text:String(text)})},
   async press_key(key){
     const codes={Escape:27,ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40,Enter:13,Tab:9,Backspace:8,Delete:46};
@@ -190,7 +218,7 @@ function makeHelpers(s){
  // A rejected async VM execution does not cancel browser operations it
  // already started. Keep their tab ownership until those operations settle.
  const effectHelpers=new Set(['js','goto_url','wait_for_response','new_tab','close_tab','fill_input','press_key','add_init_script','list_frames','js_in_frame',
-   'click','capture_screenshot','snapshot','type_text','upload_file','switch_tab','activate_tab',
+   'click','capture_screenshot','snapshot','type_text','upload_file','switch_tab','activate_tab','secure_fill',
    'design_mode.enter','design_mode.exit']);
  const guardHelper=(helper,hasEffect)=>(...args)=>{
    if(s.poisoned || s.closing)throw Error('Session execution expired or closing');
