@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import { ensureDaemon, request, SOCKET } from './node-daemon.mjs';
-import { PLATFORMS, listPlatforms, platformProfile, actionProfile, actionPath, resolveAction, validateConfig, queueForAction } from './platforms.mjs';
+import { PLATFORMS, listPlatforms, platformProfile, allPlatformProfiles, actionProfile, actionPath, resolveAction, validateConfig, queueForAction } from './platforms.mjs';
 import { ACTIONS_DIR, ensureActions, syncActions, publishActions } from './actions-repo.mjs';
 import { activateRuntime, currentRuntimePath, installLoginGuard, installRuntimeUpdate, migrateLegacyRuntimeCli, stageRuntimeForLoginGuard } from './login-guard.mjs';
 import { upgradeRuntime } from './auto-update.mjs';
@@ -379,7 +379,13 @@ async function main(args = process.argv.slice(2)) {
     if (command === 'publish') return emit(await withSharedMaintenance(()=>publishActions(arg(args, '--message'))));
     await ensureActions();
     if (command === 'list') return emit(listPlatforms());
-    if (command === 'profile') return emit(platformProfile(args[2],args[3]));
+    if (command === 'profile') {
+      if(args[2]==='--all'){
+        if(args.length!==3)throw Error('Usage: webhelm platform profile --all');
+        return emit(allPlatformProfiles());
+      }
+      return emit(platformProfile(args[2],args[3]));
+    }
     if (command === 'source') {
       const resolved=resolveAction(args[2],args[3]);
       if(resolved.bundle)return emit({compiled:true,...actionProfile(args[2],args[3])});

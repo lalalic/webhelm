@@ -178,11 +178,14 @@ export function actionProfile(platform,action){
 }
 export function platformProfile(platform,action){
   if(action!==undefined)return actionProfile(platform,action);
-  const manifest = platformManifest(platform);
+  return profileFromOverlay(platform,overlay(platform,platformSources().get(namePart(platform))));
+}
+function profileFromOverlay(platform,o){
+  const manifest=o.manifest;
   const keys = ['platform', 'display_name', 'description', 'aliases', 'implementation_status', 'media', 'fields', 'capabilities', 'content_mapping', 'keep_alive', 'notes'];
   const result=Object.fromEntries(keys.filter(k => k in manifest).map(k => [k, manifest[k]]));
   result.actions=Object.keys(manifest.actions).map(name=>{
-    try{return actionProfile(platform,name)}catch(error){return {name,blocked:true,error:error.message}}
+    try{const a=resolveOverlayAction(platform,name,o);return {platform,...contractFor(a.manifest,a.name),credits:a.credits,source:a.source}}catch(error){return {name,blocked:true,error:error.message}}
   });
   const post=result.actions.find(a=>a.name==='post'&&!a.blocked);
   if(post){
@@ -192,6 +195,16 @@ export function platformProfile(platform,action){
     else delete result.media;
   }
   return result;
+}
+
+// One installed-source snapshot, preserving normal local/Official precedence.
+// Bad individual manifests remain explicitly blocked, not a usable profile.
+export function allPlatformProfiles(){
+  const sources=platformSources();
+  return [...sources.keys()].sort().map(platform=>{
+    try{return profileFromOverlay(platform,overlay(platform,sources.get(platform)))}
+    catch(error){return {platform,blocked:true,error:error.message}}
+  });
 }
 
 export function actionDefinition(manifest, action) {

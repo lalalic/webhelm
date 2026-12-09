@@ -352,7 +352,8 @@ Usage:
 
 Subcommands:
   list                         List installed site platforms
-  profile PLATFORM             Report site fields and capabilities
+  profile PLATFORM [ACTION]    Report site fields and capabilities
+  profile --all                Report all installed platform profiles
   source PLATFORM ACTION       Print the Action's JavaScript source
   run PLATFORM ACTION [opts]   Execute a site Action in a browser Session
   sync                         Fast-forward local Action definitions

@@ -12,12 +12,15 @@ Example:
 
 Usage:
   webhelm platform profile PLATFORM [ACTION]
+  webhelm platform profile --all
 
 Arguments:
   PLATFORM    Site name from 'webhelm platform list'
 
 Output: JSON platform profile with available Action contracts, or a single
-Action contract when ACTION is supplied. Read it before building input.
+Action contract when ACTION is supplied. --all returns a JSON array of all
+installed platform profiles in a single read-only source snapshot. Read the
+contract before building input.
 
 Example:
   webhelm platform profile chatgpt`,

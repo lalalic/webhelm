@@ -212,3 +212,16 @@ actions:
   writeFileSync(path.join(site,'actions/_new_turn.mjs'),'export default async function run(){return true}');
  }
 });
+
+test('bulk platform profiles match individual profile contracts without browser dispatch',()=>{
+ const bulk=run('platform','profile','--all');
+ assert.equal(bulk.status,0,bulk.stderr);
+ const profiles=JSON.parse(bulk.stdout);
+ assert.deepEqual(profiles.map(p=>p.platform),['chatgpt','z']);
+ for(const p of profiles){
+   const one=run('platform','profile',p.platform);
+   assert.equal(one.status,0,one.stderr);
+   assert.deepEqual(p,JSON.parse(one.stdout));
+ }
+ assert.notEqual(run('platform','profile','--all','new-turn').status,0);
+});
