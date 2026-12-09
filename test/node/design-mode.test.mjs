@@ -373,3 +373,35 @@ test('Extension toolbar Exit is available without activating a tab',async()=>{
  assert.equal((await rpc('workspace.control.design.status',{sessionId:'s1'})).active,false);
  assert.equal(m.tabs.find(t=>t.id===11).groupId,9);
 });
+
+test('Exit restores the user Tab after a grown WebHelm group, not inside or left of it',async()=>{
+  const m=mockChrome(),mode=new DesignMode(m.chrome,m.manager,m.control);
+  const chat=m.tabs.find(t=>t.id===11);
+  chat.groupId=-1;
+  await mode.enter('s1');
+  // Real Chrome reindexes the entire strip as pool Tabs are inserted.
+  m.tabs.push({...m.tabs[0],id:41,index:2,splitViewId:-1});
+  m.tabs.push({...m.tabs[0],id:42,index:3,splitViewId:-1});
+  m.tabs.find(t=>t.id===12).index=4;
+  // Simulate Chrome moving the companion to the left on ungroup, and
+  // rejecting an ordinary Tab move into the middle of a group.
+  m.chrome.tabs.ungroup=async ids=>{
+    for(const id of ids){
+      const tab=m.tabs.find(t=>t.id===id), old=tab.index;
+      for(const t of m.tabs)if(t.id!==id&&t.index<old)t.index++;
+      tab.index=0;tab.groupId=-1;
+    }
+  };
+  m.chrome.tabs.move=async(id,{index})=>{
+    const tab=m.tabs.find(t=>t.id===id);
+    const others=m.tabs.filter(t=>t.id!==id).sort((a,b)=>a.index-b.index);
+    if(index>0&&index<others.length&&others[index-1].groupId>=0&&
+       others[index-1].groupId===others[index].groupId)return {...tab};
+    others.splice(index,0,tab);
+    others.forEach((t,i)=>t.index=i);
+    return {...tab};
+  };
+  assert.equal((await mode.exit('s1')).restored,true);
+  assert.deepEqual(m.tabs.slice().sort((a,b)=>a.index-b.index).map(t=>t.id),[10,41,42,11,12]);
+  assert.equal(chat.groupId,-1);
+});

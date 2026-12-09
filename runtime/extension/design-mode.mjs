@@ -201,8 +201,11 @@ export class DesignMode {
       throw Error('Second Tab is managed by WebHelm; choose a user-owned Tab');
 
     const allTabs=await this.chrome.tabs.query({});
+    const originalTabs=allTabs.filter(t=>t.windowId===chat.windowId).sort((a,b)=>a.index-b.index);
     const original={
       windowId:chat.windowId,index:chat.index,groupId:chat.groupId,
+      beforeTabId:originalTabs.find(t=>t.index===chat.index-1)?.id,
+      afterTabId:originalTabs.find(t=>t.index===chat.index+1)?.id,
       group:peerGroup?{title:peerGroup.title,color:peerGroup.color,collapsed:peerGroup.collapsed}:null,
     };
     const key=sessionId;
@@ -266,19 +269,55 @@ export class DesignMode {
       return;
     }
     if (chat.groupId >= 0) await this.chrome.tabs.ungroup([id]);
-    if (validId(original.windowId)) {
-      const windowExists = await this.chrome.windows.get(original.windowId).then(()=>true,()=>false);
-      if (windowExists) await this.chrome.tabs.move(id,{
-        windowId:original.windowId,index:Math.max(0,original.index),
-      });
+    const windowExists = validId(original.windowId) &&
+      await this.chrome.windows.get(original.windowId).then(()=>true,()=>false);
+    if (windowExists && chat.windowId!==original.windowId) {
+      await this.chrome.tabs.move(id,{windowId:original.windowId,index:-1});
     }
+    let groupId=-1;
     if (original.groupId >= 0 && original.group) {
       const oldGroup = await this.chrome.tabGroups.get(original.groupId).catch(()=>null);
-      const groupId = oldGroup
+      groupId = oldGroup && oldGroup.windowId===(windowExists?original.windowId:chat.windowId)
         ? await this.chrome.tabs.group({groupId:oldGroup.id,tabIds:[id]})
         : await this.chrome.tabs.group({tabIds:[id]});
-      if (!oldGroup) await this.chrome.tabGroups.update(groupId,original.group);
-      await this.chrome.tabs.move(id,{index:Math.max(0,original.index)});
+      if (groupId!==oldGroup?.id) await this.chrome.tabGroups.update(groupId,original.group);
+    }
+    if (windowExists) {
+      // Chrome may relocate an ungrouped Tab and managed groups may grow
+      // while Design Mode is active. Resolve the insertion slot against the
+      // current strip, excluding the moving Tab, rather than a stale index.
+      const tabs=(await this.chrome.tabs.query({windowId:original.windowId}))
+        .filter(t=>t.id!==id).sort((a,b)=>a.index-b.index);
+      const before=tabs.findIndex(t=>t.id===original.beforeTabId);
+      const after=tabs.findIndex(t=>t.id===original.afterTabId);
+      let index=before>=0?before+1:after>=0?after:Math.min(original.index,tabs.length);
+      const members=tabs.map((t,i)=>t.groupId===groupId?i:-1).filter(i=>i>=0);
+      if(groupId>=0 && members.length) {
+        index=Math.max(members[0],Math.min(index,members.at(-1)+1));
+      } else {
+        // An ordinary Tab cannot be inserted inside a different group.
+        // In particular, a companion formerly after WebHelm stays after
+        // the whole group even when new pool Tabs were added to its right.
+        const boundary=before>=0?tabs[before]:null;
+        if(boundary?.groupId>=0) {
+          index=Math.max(index,tabs.findLastIndex(t=>t.groupId===boundary.groupId)+1);
+        }
+        if(index>0 && index<tabs.length &&
+           tabs[index-1].groupId>=0 && tabs[index-1].groupId===tabs[index].groupId) {
+          const otherGroup=tabs[index].groupId;
+          index=tabs.findLastIndex(t=>t.groupId===otherGroup)+1;
+        }
+        index=Math.max(index,tabs.filter(t=>t.pinned).length);
+      }
+      if(groupId>=0 && !members.length && typeof this.chrome.tabGroups.move==='function') {
+        // Move a recreated singleton group as a group, not as a loose Tab.
+        await this.chrome.tabGroups.move(groupId,{index});
+      } else {
+        await this.chrome.tabs.move(id,{index});
+      }
+      const restored=await this.chrome.tabs.get(id);
+      if(restored.windowId!==original.windowId || restored.groupId!==groupId || restored.index!==index)
+        throw Error('Chrome did not restore the original Tab layout');
     }
     if (record.createdGroup) {
       await this.chrome.tabs.ungroup([record.agentTabId]).catch(()=>{});
