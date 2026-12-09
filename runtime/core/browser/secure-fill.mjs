@@ -48,7 +48,7 @@ export async function secureFillFromFile({
   if(page.protocol!=='https:'||page.origin!==input.origin||page.pathname!==input.path
     ||page.searchParams.get('redirect_uri')!==input.redirect_uri
     ||page.pathname!=='/authorize'
-    ||!/^https:\/\/(claude\.ai\/api\/mcp\/auth_callback|grok\.com\/connectors-oauth-exchange-code\/)$/.test(input.redirect_uri))
+    ||!/^https:\/\/(chatgpt\.com\/connector_platform_oauth_redirect|claude\.ai\/api\/mcp\/auth_callback|grok\.com\/connectors-oauth-exchange-code\/)$/.test(input.redirect_uri))
     throw err();
   // Atomic one-time claim prevents two independent Sessions from filling
   // using the same secret. Failure after claim must never allow a retry.

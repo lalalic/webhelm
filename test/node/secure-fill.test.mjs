@@ -115,3 +115,21 @@ test('secure_fill never assumes injection succeeded when the read-only confirmat
     assert.equal(fs.existsSync(f.file),false);
   }finally{f.cleanup()}
 });
+
+test('ChatGPT exact callback is accepted but callback hostname and path lookalikes are rejected',async()=>{
+ const callback='https://chatgpt.com/connector_platform_oauth_redirect';
+ const page='https://neo.example.test/authorize?redirect_uri='+encodeURIComponent(callback);
+ const f=fixture({overrides:{redirect_uri:callback}});
+ try{
+  let inserted=0;
+  const args={file:f.file,localRoot:f.root,pageURL:page,sessionId:'test-session',
+   focus:async()=>true,insertText:async()=>{inserted++}};
+  const refused=page.replace(encodeURIComponent(callback),encodeURIComponent(callback+'/not-allowed'));
+  await assert.rejects(secureFillFromFile({...args,pageURL:refused}));
+  assert.equal(inserted,0);
+  const result=await secureFillFromFile(args);
+  assert.equal(result.consumed,true);
+  assert.equal(inserted,1);
+  assert.equal(fs.existsSync(f.file),false);
+ }finally{f.cleanup()}
+});
