@@ -62,7 +62,12 @@ async function receive(msg){
         const active=()=>activeRecovery?.run===run;
         const helpers=sdk(names,()=>run);
         const log=(...items)=>emitLog(run,items.map(v=>typeof v==='string'?v:JSON.stringify(v)).join(' '));
-        const bound=recovery?recovery.registry.bind({helpers,config:recovery.config,log},active):{
+        const attempt=recovery;
+        const bound=attempt?attempt.registry.bind({helpers,config:attempt.config,log},active,(name,receipt)=>{
+          // Keep only the latest schema-validated result per exported name.
+          // The recovery Agent cannot supply or edit this verifier evidence.
+          attempt.receipts.set(name,receipt);
+        },name=>attempt.receipts.delete(name)):{
           tools:()=>[],invoke:async()=>{throw Error('No Action Helpers exported');},
         };
         activeRecovery={run,bound};
@@ -74,18 +79,20 @@ async function receive(msg){
       });
       value=await runScope.run(run,()=>executeVm(msg));
     }else{
+      const helperReceipts=msg.kind==='verify'&&recovery?.platform===platform&&recovery?.action===action
+        &&recovery?.file===resolved.file?Object.fromEntries(recovery.receipts):{};
       recovery=undefined;
       const helpers=sdk(names,()=>run);
       // A handoff terminates the Action invocation before an external Agent
       // uses the Session worker. No nested worker lock or continuation.
-      if(msg.kind==='action')helpers.ai={healagent:async({error,context}={})=>{
+      if(msg.kind==='action')helpers.ai={available:msg.healagentAvailable===true,healagent:async({error,context}={})=>{
         const request=new Error(JSON.stringify({error:String(error?.message??error??'Action recovery requested'),context:context??null}));
         request.name='HealAgentRequested';
         throw request;
       }};
       const log=(...items)=>emitLog(run,items.map(v=>typeof v==='string'?v:JSON.stringify(v)).join(' '));
       if(msg.kind==='verify')validateOutput(msg.output,msg.candidate);
-      value=await executeActionModule({file:resolved.file,bundle:resolved.bundle,platform,action,helpers,config,log,verify:msg.kind==='verify',candidate:msg.candidate,billingReservation:msg.billingReservation,onRecovery:value=>{recovery=value;}});
+      value=await executeActionModule({file:resolved.file,bundle:resolved.bundle,platform,action,helpers,config,log,verify:msg.kind==='verify',candidate:msg.candidate,billingReservation:msg.billingReservation,helperReceipts,onRecovery:value=>{recovery={...value,platform,action,file:resolved.file,receipts:new Map()};}});
     }
     result={type:'result',run,ok:true,value};
   }catch(error){

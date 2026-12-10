@@ -53,7 +53,7 @@ async function runPlatform(req,automatic=false,onResult=null,keepAlive=false) {
         }
         helpers=await makeExtendedHelpers(session);
         if(!heartbeat)try{installationStats().record(resolved,platform)}catch(error){console.warn("Action statistics write failed: "+error.message)}
-        try{value=await workerSupervisor.run(session,{kind:'action',platform,action,config,resolved:{file:resolved.file,bundle:resolved.bundle},billingReservation:reservation},helpers,logs,timeout);}
+        try{value=await workerSupervisor.run(session,{kind:'action',platform,action,config,healagentAvailable:Boolean(providerArgv),resolved:{file:resolved.file,bundle:resolved.bundle},billingReservation:reservation},helpers,logs,timeout);}
         catch(error){
           if(error.name!=='HealAgentRequested')throw error;
           if(!providerArgv){throw Error(JSON.parse(error.message).error);}

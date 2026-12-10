@@ -151,6 +151,17 @@ The existing recovery deadline, Tab restrictions, original result schema,
 and independent verifier remain authoritative. No Helper directly
 completes the original Action.
 
+The independent Action verifier receives optional `helperReceipts`, a
+Runtime-owned map of the latest schema-validated result for each Helper
+invoked during this borrowed recovery. It is not supplied by the agent,
+is cleared after verification, and is not available as workflow state to
+Helpers. Use it only as corroborating evidence of operations which
+independently verified their external results. Compare it against the
+candidate and independently recheck relevant external state. A fabricated
+candidate or missing evidence must fail closed; never repeat an ambiguous
+write to verify it. This is optional for legacy verifiers. Normal Actions
+can check `helpers.ai.available === true` before handing off a safe failure.
+
 ## Tests and rollout
 
 Test each Helper independently (no preceding Helper calls), from an

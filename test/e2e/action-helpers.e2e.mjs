@@ -60,7 +60,7 @@ export async function run({helpers}){
   try{await helpers.action.invoke('broken')}
   catch(error){return await helpers.ai.healagent({error})}
 }
-export async function verify({helpers,result}){return result.title==='Second document'&&await helpers.title()===result.title}
+export async function verify({helpers,result,helperReceipts}){return helperReceipts.navigate==='Second document'&&result.title==='Second document'&&await helpers.title()===result.title}
 `);
   const provider=path.join(root,'provider.mjs');
   await fs.writeFile(provider,`

@@ -54,7 +54,9 @@ export async function run({helpers}){
   if(await helpers.action.invoke('inspect_title',{suffix:'!'})!=='Original title-bound!')throw Error('normal helper failed');
   await helpers.ai.healagent({error:'fixture failure',context:{step:1}});
 }
-export async function verify({helpers,result}){return await helpers.title()===result.title}
+export async function verify({helpers,result,helperReceipts}){
+  return helperReceipts.inspect_title==='Original title-bound!'&&await helpers.title()===result.title;
+}
 `);
 const provider=path.join(root,'provider.mjs');
 fs.writeFileSync(provider,`

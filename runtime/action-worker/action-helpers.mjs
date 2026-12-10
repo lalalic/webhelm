@@ -32,7 +32,7 @@ export function actionHelperRegistry(definitions){
   json(metadata);
   return Object.freeze({
     tools:()=>structuredClone(metadata),
-    bind(context,isActive=()=>true){
+    bind(context,isActive=()=>true,onReceipt=()=>{},onBegin=()=>{}){
       let running=false;
       return Object.freeze({
         tools:()=>{if(!isActive())throw Error('Action Helper lease expired');return structuredClone(metadata);},
@@ -45,10 +45,12 @@ export function actionHelperRegistry(definitions){
           validateOutput(selected.contract.inputSchema,args);
           running=true;
           try{
+            onBegin(name);
             const result=await selected.execute({...context,config:structuredClone(context.config)},args);
             if(!isActive())throw Error('Action Helper lease expired; reconcile any effects');
             const receipt=json(result);
             validateOutput(selected.contract.outputSchema,receipt);
+            onReceipt(name,structuredClone(receipt));
             return receipt;
           }finally{running=false;}
         },

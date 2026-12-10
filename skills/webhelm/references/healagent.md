@@ -42,6 +42,10 @@ merely to prepare its page or hidden state. Check unmet business
 preconditions and satisfy them through separately authorized operations.
 If one Helper fails, reconcile uncertain effects and choose another
 Helper or general browser operations as appropriate.
+If the Action requires trusted Helper proof, invoke its listed verification
+Helpers and return their actual receipt fields. The Runtime independently
+retains validated recovery Helper receipts for the Action verifier; do not
+invent a proof or repeat an ambiguous operation.
 Await every call. Verify the complete original objective, not merely a
 Helper receipt. The same independent Action verifier still runs.
 Older Runtime/Action versions may not supply Action Helpers.
