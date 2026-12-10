@@ -259,6 +259,17 @@ function makeHelpers(s){
     if (!s.targets.has(tid)) throw Error('cannot activate a tab outside the active WebHelm session');
     return cdp(s,'Target.activateTarget',{targetId:tid});
   },
+  async set_focus_emulation(enabled){
+    if(typeof enabled!=='boolean')throw Error('Focus emulation must be a boolean');
+    const tid=s.targetId;
+    if(!tid||!s.targets.has(tid))throw Error('Focus emulation needs an owned active Session Tab');
+    // Chrome can block Gemini's Send handler when a leased tab is hidden.
+    // Emulate page visibility on the CDP Session instead of activating the
+    // window or stealing focus from the user. Action must reset in finally.
+    await cdp(s,'Emulation.setFocusEmulationEnabled',{enabled},tid);
+    const visible=await evaluate(s,'document.visibilityState === "visible"',tid);
+    return {enabled,visible:visible===true};
+  },
   events(){const e=s.events.filter(e=>e.target_id===s.targetId);s.events=s.events.filter(e=>e.target_id!==s.targetId);return e},
   async current_url(){return (await h.page_info()).url},
   async title(){return (await h.page_info()).title}
@@ -267,7 +278,7 @@ function makeHelpers(s){
  // A rejected async VM execution does not cancel browser operations it
  // already started. Keep their tab ownership until those operations settle.
  const effectHelpers=new Set(['js','goto_url','wait_for_response','new_tab','close_tab','fill_input','press_key','add_init_script','list_frames','js_in_frame',
-   'click','capture_screenshot','snapshot','type_text','upload_file','switch_tab','activate_tab','secure_fill','require_user_agree','show_progress',
+   'click','capture_screenshot','snapshot','type_text','upload_file','switch_tab','activate_tab','set_focus_emulation','secure_fill','require_user_agree','show_progress',
    'design_mode.enter','design_mode.exit']);
  const guardHelper=(helper,hasEffect)=>(...args)=>{
    if(s.poisoned || s.closing)throw Error('Session execution expired or closing');
