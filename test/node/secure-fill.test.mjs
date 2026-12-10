@@ -133,3 +133,28 @@ test('ChatGPT exact callback is accepted but callback hostname and path lookalik
   assert.equal(fs.existsSync(f.file),false);
  }finally{f.cleanup()}
 });
+
+test('Gemini exact dynamic OAuth relay is permitted; lookalikes are blocked',async()=>{
+ const callback='https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-d34d03a6c281870b96979948';
+ const page='https://neo.example.test/authorize?redirect_uri='+encodeURIComponent(callback);
+ const f=fixture({overrides:{redirect_uri:callback}});
+ try{
+   let writes=0;
+   const args={file:f.file,localRoot:f.root,pageURL:page,sessionId:'test-session',
+     focus:async()=>true,insertText:async()=>{writes++}};
+   for(const bad of [
+     callback.replace('googleusercontent.com','googleusercontent.com.evil.test'),
+     callback.replace('/r/','/unknown/'),
+     callback+'?evil=1',callback.replace('d34d','D34D'),
+     'https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-anything',
+   ]){
+     const other=fixture({overrides:{redirect_uri:bad}});
+     try{await assert.rejects(secureFillFromFile({...args,file:other.file,
+       pageURL:'https://neo.example.test/authorize?redirect_uri='+encodeURIComponent(bad)}));}
+     finally{other.cleanup()}
+   }
+   assert.equal(writes,0);
+   const result=await secureFillFromFile(args);
+   assert.equal(result.filled,true);assert.equal(writes,1);
+ }finally{f.cleanup()}
+});

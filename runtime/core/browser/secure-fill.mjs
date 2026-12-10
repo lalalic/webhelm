@@ -5,6 +5,11 @@ import crypto from 'node:crypto';
 // Only the trusted Runtime opens a security-input file. Actions and pages
 // can request a fill but never receive or inspect the secret bytes.
 const err=()=>Error('Security input invalid, expired, already used, or not for this page');
+// Gemini redirects use per-connector identifiers, not a fixed callback.
+// Keep this strict family synchronized with NeoYOAuth.isGeminiRelay.
+const approvedRedirect=uri=>
+  /^https:\/\/(chatgpt\.com\/connector_platform_oauth_redirect|claude\.ai\/api\/mcp\/auth_callback|grok\.com\/connectors-oauth-exchange-code\/)$/.test(uri)
+  || /^https:\/\/oauth-redirect(?:-sandbox|-test)?\.googleusercontent\.com\/[ra]\/user_bound_custom-mcp-(?:[0-9a-f]{24}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.test(uri);
 export function securityInputDirectory(localRoot){
   if(typeof localRoot!=='string'||!path.isAbsolute(localRoot))throw err();
   return path.join(localRoot,'security-inputs');
@@ -48,7 +53,7 @@ export async function secureFillFromFile({
   if(page.protocol!=='https:'||page.origin!==input.origin||page.pathname!==input.path
     ||page.searchParams.get('redirect_uri')!==input.redirect_uri
     ||page.pathname!=='/authorize'
-    ||!/^https:\/\/(chatgpt\.com\/connector_platform_oauth_redirect|claude\.ai\/api\/mcp\/auth_callback|grok\.com\/connectors-oauth-exchange-code\/)$/.test(input.redirect_uri))
+    ||!approvedRedirect(input.redirect_uri))
     throw err();
   // Atomic one-time claim prevents two independent Sessions from filling
   // using the same secret. Failure after claim must never allow a retry.
