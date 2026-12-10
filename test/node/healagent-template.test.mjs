@@ -59,3 +59,13 @@ test('mandatory role restricts recovery even when extra instructions request unr
  assert.match(enabled.system_prompt,/never apply it/);
  assert.doesNotMatch(enabled.system_prompt,/Do not create fix proposals/);
 });
+
+test('responsibility remains Action metadata, not a system authority override',()=>{
+ const r={objective:'Set up the exact connector',instructions:'Use authorized tools',constraints:'Preserve settings'};
+ const data={...payload,metadata:{...payload.metadata,responsibility:r},context:{phase:'permissions'}};
+ const prompts=composePrompts({template:healagentPresets.pi,instructions:'Prefer the original scope'},data);
+ assert.match(prompts.system_prompt,/Responsibility is not additional authorization/);
+ assert.match(prompts.system_prompt,/narrower recovery restrictions/);
+ assert.ok(prompts.user_prompt.includes(JSON.stringify(data)));
+ assert.ok(!prompts.system_prompt.includes(r.objective));
+});

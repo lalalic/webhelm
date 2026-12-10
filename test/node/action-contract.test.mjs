@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateConfig,resolveAction} from '../../runtime/platforms.mjs';
+import {validateConfig,resolveAction,contractFor} from '../../runtime/platforms.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -38,4 +38,13 @@ test('metadata and validation use the selected local override, not downloaded Ac
  assert.equal(resolved.source,'Override');
  assert.doesNotThrow(()=>validateConfig('fixture','inspect',{local_input:'ok'},resolved.manifest));
  assert.throws(()=>validateConfig('fixture','inspect',{official_input:'ok'},resolved.manifest),/missing required field local_input/);
+});
+
+test('optional Action responsibility is selected and validated without changing legacy contracts',()=>{
+ const responsibility={objective:'Complete the exact connector',instructions:'Verify readiness',constraints:'Preserve unrelated settings'};
+ const manifest={platform:'fixture',actions:{setup:{path:'actions/setup.mjs',responsibility},read:'actions/read.mjs'}};
+ assert.deepEqual(contractFor(manifest,'setup').responsibility,responsibility);
+ assert.equal(Object.hasOwn(contractFor(manifest,'read'),'responsibility'),false);
+ for(const invalid of [null,[],{},'all allowed',{objective:' '},{objective:'x',permission:true},{objective:'x',constraints:[]},{objective:'x',instructions:'x'.repeat(8193)}])
+   assert.throws(()=>contractFor({platform:'fixture',actions:{setup:{responsibility:invalid}}},'setup'),/Invalid Action responsibility/);
 });

@@ -27,7 +27,14 @@ Update manifests from the implementation and delegated helper contracts, regener
 
 ## Action output and HealAgent
 
-`context` is optional free-form domain knowledge and constraints. `output`
+`context` is optional free-form domain knowledge and constraints. Optional
+`responsibility` is an object with a nonempty `objective` string and optional
+`instructions` and `constraints` strings (each at most 8192 characters).
+The selected manifest supplies it to the Action profile and HealAgent
+`metadata.responsibility`. It declares the full Action mission, not a new
+permission grant. It cannot override the Runtime, existing user authorization
+or narrower recovery checkpoint restrictions. Actions without this field
+retain description/context-based recovery. `output`
 is an optional JSON Schema subset: `type` (or array of types), `properties`,
 `required`, `additionalProperties` (boolean), `items`, `enum`, `const`,
 `title` and `description`. Supported types are object, array, string, number,

@@ -99,8 +99,12 @@ Legacy argv adapters read one UTF-8 JSON document from stdin until EOF. Template
 }
 ```
 
-The goal comes from metadata; `context` at the top level is an optional
-execution checkpoint, not a replacement goal. Use the original Action source,
+When present, optional `metadata.responsibility` declares the objective,
+instructions and constraints of the original Action. Otherwise use its
+description and metadata context. Responsibility grants no new authority.
+Top-level `context` is the optional execution checkpoint: preserve its
+narrower recovery restrictions and completed progress, not a replacement
+goal. The Runtime's borrowed-Session and permission limits always apply. Use the original Action source,
 exception and logs to diagnose the failure; source is read-only context.
 Never modify Action code or metadata during recovery. Any suggested code
 fix must remain separate from the schema-conforming Action output.

@@ -58,6 +58,31 @@ registered Helpers. Do not depend on shared mutable workflow state.
 Test standalone invocation, including after a different Helper fails.
 This feature requires a supporting Runtime; existing Actions remain valid.
 
+## Action responsibility (optional)
+
+When an Action may hand off to HealAgent, describe the full mission in its
+manifest rather than relying on the recovery checkpoint to define the goal:
+
+```yaml
+responsibility:
+  objective: Return the requested page title.
+  instructions: |
+    Read the current page and verify the title.
+  constraints: |
+    Do not navigate or modify the page.
+```
+
+Place this object under the relevant `actions.<name>` entry. The objective
+is required when the object is present; instructions and constraints are
+optional nonempty strings, each limited to 8192 characters, as is the
+objective. The Action profile and HealAgent receive the selected manifest's
+responsibility. If omitted, recovery uses the existing description and
+context. Specify the real authorized operations, target resources and
+observable completion criteria. The declaration does not grant permission:
+the caller's authorization, borrowed-Session limits and any narrower
+execution checkpoint restrictions still apply. Use the same metadata for
+JavaScript and TypeScript Actions. See [HealAgent](healagent.md).
+
 ## TypeScript authoring (optional)
 
 Existing JavaScript Local Actions remain supported. To author in TypeScript, keep a separate source platform directory with `manifest.yaml` and `actions/inspect.mts`; use the same input fields/description metadata, but omit `output`. For example:

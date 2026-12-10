@@ -27,6 +27,10 @@ actions:
   read:
     path: actions/read.mjs
     credits: 0
+    responsibility:
+      objective: Read the original title
+      instructions: Use only the current tab
+      constraints: Do not navigate
     output:
       type: object
       properties:
@@ -58,6 +62,7 @@ import fs from 'node:fs';
 import {spawnSync} from 'node:child_process';
 const p=JSON.parse(fs.readFileSync(0,'utf8'));
 if(p.session_id!=='original'||p.target_id!=='tab'||p.context.step!==1)process.exit(3);
+if(p.metadata.responsibility?.objective!=='Read the original title'||p.metadata.responsibility?.constraints!=='Do not navigate')process.exit(8);
 if(process.env.WEBHELM_HEALAGENT_TOKEN)process.exit(4);
 const run=(...args)=>spawnSync(process.execPath,[p.cli,'session',...args],{input:'await title()',encoding:'utf8'});
 if(run('stop','original').status===0||run('exec','other').status===0)process.exit(5);

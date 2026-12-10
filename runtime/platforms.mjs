@@ -158,11 +158,27 @@ export function platformQueueFiles(root=PLATFORMS){
   return output;
 }
 
+// Optional declarative scope, not a permission grant. Reject invalid shapes
+// before handing them to any provider, including legacy stdin adapters.
+export function actionResponsibility(value){
+  if(value===undefined)return undefined;
+  const keys=['objective','instructions','constraints'];
+  if(!value||typeof value!=='object'||Array.isArray(value)||
+    Object.keys(value).some(k=>!keys.includes(k))||
+    typeof value.objective!=='string'||!value.objective.trim())
+    throw Error('Invalid Action responsibility: expected objective and optional instructions/constraints');
+  for(const k of keys)if(Object.hasOwn(value,k)&&
+    (typeof value[k]!=='string'||!value[k].trim()||value[k].length>8192||value[k].includes('\0')))
+    throw Error('Invalid Action responsibility '+k);
+  return Object.fromEntries(keys.filter(k=>Object.hasOwn(value,k)).map(k=>[k,value[k]]));
+}
+
 export function contractFor(manifest,action){
   const name=canonical(action);
   const entry=Object.entries(manifest.actions??{}).find(([key])=>canonical(key)===name)?.[1];
   const meta=entry&&typeof entry==='object'?entry:{};
   const ownFields=Object.hasOwn(meta,'fields'),ownMedia=Object.hasOwn(meta,'media');
+  const responsibility=actionResponsibility(meta.responsibility);
   for(const key of ['fields','media'])if(Object.hasOwn(meta,key)&&(!meta[key]||typeof meta[key]!=='object'||Array.isArray(meta[key])))throw Error(`invalid Action ${key}: ${manifest.platform}/${name}`);
   return {name,title:typeof meta.title==='string'?meta.title:name,
     description:typeof meta.description==='string'?meta.description:'',
@@ -170,6 +186,7 @@ export function contractFor(manifest,action){
     media:ownMedia?meta.media: name==='post'?manifest.media:undefined,
     ...(typeof meta.notes==='string'?{notes:meta.notes}:{}),
     ...(typeof meta.context==='string'?{context:meta.context}:{}),
+    ...(responsibility!==undefined?{responsibility}:{}),
     ...(meta.output!==undefined?{output:meta.output}:{})};
 }
 export function actionProfile(platform,action){
