@@ -179,6 +179,16 @@ acquired owned Session for each case and invoke the actual registered
 implementation. Do not replace the Runtime with Playwright or duplicate
 Helper logic in tests.
 
+Every local acceptance run must exercise every read-only Helper for the
+selected platform, including runs filtered to a modifying Helper. Make
+read-only acceptance the default. Run modifying Helpers only through an
+explicit happy-path test with disposable fixtures and verified teardown.
+Check each write's actual business precondition, successful receipt, and
+independent postcondition; a no-op or already-satisfied state is not proof
+of a successful mutation. Missing-prerequisite tests are supplemental, not
+positive acceptance. A blocked happy path must remain explicitly
+incomplete rather than reporting full acceptance.
+
 Every live test must automatically release its own Sessions and child tabs
 and remove its temporary files/registrations in a finally path. For writes,
 establish exclusive ownership of disposable fixtures before mutation,
