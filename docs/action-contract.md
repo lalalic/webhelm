@@ -130,6 +130,14 @@ JSON message. Set
 if needed; configure authorized non-interactive execution. Do not bypass
 sandbox or approval settings or wait for human approval.
 
+## Optional Platform Action Helpers
+
+See [Platform Action Helpers v1](platform-action-helpers.md) for the shared
+semantic operation contract, Action module export, runtime validation and
+borrowed-Session recovery API. Expose only authorized operations from the
+selected Action; use direct shared implementation functions across Actions.
+The optional `action_helpers` handoff field is metadata, not source.
+
 ## Maintainer development checkout
 
 On a trusted developer device, `webhelm pack link /absolute/path/to/webhelm-actions`

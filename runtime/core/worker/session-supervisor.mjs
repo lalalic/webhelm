@@ -40,7 +40,8 @@ export function createSessionSupervisor({entry=ENTRY}={}) {
     }
     function current(run){
       const active=worker.active;
-      if(!active||active.run!==run||worker.disposed||session.poisoned||session.closing)
+      if(!active||active.run!==run||worker.disposed||session.poisoned||session.closing||
+        (active.payload.borrowed&&session.healing!=='provider'))
         throw Error('Action worker capability expired');
       return active;
     }

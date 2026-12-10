@@ -16,6 +16,31 @@ Do not use another browser automation tool or raw CDP. This borrowed-Session
 contract takes precedence over the Skill's normal setup, Session start/stop,
 platform Action and ordinary Session lifecycle procedures. No new Session is needed.
 
+## Optional Action Helpers
+
+The handoff may include `action_helpers`, a list of semantic operations
+exported by the selected Action. Official implementation source is not
+exposed. Discover and invoke in the borrowed Session:
+
+```sh
+"$WEBHELM_HEALAGENT_CLI" session exec "$WEBHELM_HEALAGENT_SESSION_ID" <<'JS'
+await helpers.action.tools()
+JS
+"$WEBHELM_HEALAGENT_CLI" session exec "$WEBHELM_HEALAGENT_SESSION_ID" <<'JS'
+await helpers.action.invoke("inspect_connector", {})
+JS
+```
+
+Use only names actually listed. The original config is already bound;
+do not replace it or supply credentials. Prefer suitable semantic Helpers
+but use general browser Helpers when absent, unsuitable or broken.
+An exception or invalid output does not prove a write had no effect:
+inspect before retrying. Helpers can navigate the borrowed Tab across
+documents, but cannot acquire/switch Tabs or invoke other Actions.
+Await every call. Verify the complete original objective, not merely a
+Helper receipt. The same independent Action verifier still runs.
+Older Runtime/Action versions may not supply Action Helpers.
+
 ## Configure a trusted provider
 
 ```sh

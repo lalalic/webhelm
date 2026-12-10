@@ -35,6 +35,24 @@ The public reusable helpers are in [Core Action SDK](https://github.com/lalalic/
 
 See the public [Action contract](https://github.com/lalalic/webhelm/blob/main/docs/action-contract.md), [Browser Helpers](https://github.com/lalalic/webhelm/blob/main/docs/browser-helpers.md), and [Queue integration](https://github.com/lalalic/webhelm/blob/main/docs/QUEUE_INTEGRATION.md). Keep secrets, user files and browser records out of source control.
 
+## Optional Platform Action Helpers
+
+Prefer composing general WebHelm Helpers and reusable semantic Platform
+Helpers in Action code. Keep Actions mission-level, and share site
+operations across Actions and Heal Agent rather than duplicating them.
+For reusable semantic operations, share implementation functions within
+the platform and export an `actionHelpers` object from each Action module
+with only the operations relevant to its authority. Each definition has
+`description`, `effect: "read" | "write"`, `outputSchema`, optional
+`inputSchema` (closed empty object by default), and
+`execute(context, input)`. Both schemas use the Action JSON Schema subset.
+The deterministic Action and Heal Agent use `helpers.action.tools()` and
+`await helpers.action.invoke(name, input)`. Recovery inherits the original
+config and borrowed Session; general Helpers remain available if a
+semantic Helper fails. Never return secrets or blindly retry a write.
+See the complete [Platform Action Helpers contract](https://github.com/lalalic/webhelm/blob/main/docs/platform-action-helpers.md).
+This feature requires a supporting Runtime; existing Actions remain valid.
+
 ## TypeScript authoring (optional)
 
 Existing JavaScript Local Actions remain supported. To author in TypeScript, keep a separate source platform directory with `manifest.yaml` and `actions/inspect.mts`; use the same input fields/description metadata, but omit `output`. For example:

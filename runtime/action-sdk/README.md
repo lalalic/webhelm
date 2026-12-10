@@ -5,3 +5,7 @@ MIT-licensed, site-agnostic reusable Action modules. These files are the canonic
 - `_action_helpers.mjs`: timing, logging and generic Action context.
 - `_heartbeat_url.mjs`: protected-route login probe, with caller-owned classifier.
 - `_publish_guard.mjs`: publish intent validation, file integrity and receipt guards.
+
+For optional reusable platform operations, see the [Platform Action Helpers
+contract](../../docs/platform-action-helpers.md). Share implementation functions
+within platform adapters; do not add site-specific behavior to this SDK.

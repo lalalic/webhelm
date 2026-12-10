@@ -36,7 +36,20 @@ actions:
       additionalProperties: false
 `);
 fs.writeFileSync(path.join(dir,'actions/read.mjs'),`
-export async function run({helpers}){await helpers.ai.healagent({error:'fixture failure',context:{step:1}})}
+const outputSchema={type:'string'};
+export const actionHelpers={
+  inspect_title:{description:'Inspect title for original target',effect:'read',
+    inputSchema:{type:'object',properties:{suffix:{type:'string'}},required:['suffix'],additionalProperties:false},
+    outputSchema,execute:async({helpers,config},input)=>await helpers.title()+config.suffix+input.suffix},
+  broken:{description:'Simulate broken selector',effect:'write',outputSchema,
+    execute:async()=>{throw Error('selector broken')}},
+  forbidden:{description:'Attempt tab ownership change',effect:'write',outputSchema,
+    execute:async({helpers})=>helpers.new_tab()},
+};
+export async function run({helpers}){
+  if(await helpers.action.invoke('inspect_title',{suffix:'!'})!=='Original title-bound!')throw Error('normal helper failed');
+  await helpers.ai.healagent({error:'fixture failure',context:{step:1}});
+}
 export async function verify({helpers,result}){return await helpers.title()===result.title}
 `);
 const provider=path.join(root,'provider.mjs');
@@ -50,6 +63,22 @@ const run=(...args)=>spawnSync(process.execPath,[p.cli,'session',...args],{input
 if(run('stop','original').status===0||run('exec','other').status===0)process.exit(5);
 const blocked=spawnSync(process.execPath,[p.cli,'session','exec','original'],{input:'await new_tab()',encoding:'utf8'});
 if(blocked.status===0||!(blocked.stdout+blocked.stderr).includes('HealAgent cannot change Tab ownership'))process.exit(7);
+if(p.action_helpers.map(t=>t.name).join(',')!=='inspect_title,broken,forbidden'||JSON.stringify(p.action_helpers).includes('execute'))process.exit(8);
+const exec=code=>spawnSync(process.execPath,[p.cli,'session','exec','original'],{input:code,encoding:'utf8'});
+const tools=exec('await helpers.action.tools()');
+if(tools.status!==0||JSON.stringify(JSON.parse(tools.stdout).value)!==JSON.stringify(p.action_helpers))process.exit(9);
+const call=exec("await helpers.action.invoke('inspect_title',{suffix:'!'})");
+if(call.status!==0||JSON.parse(call.stdout).value!=='Original title-bound!')process.exit(10);
+for(const [code,error] of [
+  ["await helpers.action.invoke('unknown')",'Unknown Action Helper'],
+  ["await helpers.action.invoke('inspect_title',{suffix:4})",'type mismatch'],
+  ["await helpers.action.invoke('inspect_title',{suffix:'!',config:{suffix:'evil'}})",'Unexpected Action output field'],
+  ["await helpers.action.invoke('broken')",'selector broken'],
+  ["await helpers.action.invoke('forbidden')",'HealAgent cannot change Tab ownership'],
+]){
+  const rejected=exec(code);
+  if(rejected.status===0||!(rejected.stdout+rejected.stderr).includes(error))process.exit(11);
+}
 const r=run('exec','original');
 if(r.status!==0)process.exit(6);
 const value=JSON.parse(r.stdout).value;
@@ -72,7 +101,7 @@ test('original Action hands off to a real provider and existing CLI, verifies on
  let stopped=0;
  const {runPlatform}=createActionRunner({sessions,createSession:()=>{throw Error('must reuse Session')},stopSession:()=>{stopped++},makeExtendedHelpers:async()=>helpers,workerSupervisor:supervisor});
  writeSettings(process.env.WEBHELM_CONFIG_ROOT,true);
- const req={platform:'fixture',action:'read',session_id:'original',healagent:[process.execPath,provider]};
+ const req={platform:'fixture',action:'read',session_id:'original',config:{suffix:'-bound'},healagent:[process.execPath,provider]};
  const previous=process.env.WEBHELM_HEALAGENT;
  delete process.env.WEBHELM_HEALAGENT;
  try{
@@ -90,6 +119,9 @@ test('original Action hands off to a real provider and existing CLI, verifies on
  assert.equal(session.healing,null);
  assert.equal(stopped,0);
  await assert.rejects(execute({session_id:'original',borrowed_session:true,code:'await title()'}),/missing or closing/);
+ const expired=await execute({session_id:'original',code:'await helpers.action.tools()'});
+ assert.equal(expired.ok,false);
+ assert.match(expired.error,/active borrowed recovery Session/);
  const bad=await runPlatform({...req,healagent:[process.execPath,provider,'bad']});
  assert.equal(bad.result.ok,false);
  assert.match(bad.result.error,/failed Action verify/);

@@ -11,7 +11,7 @@ export function createSessionExecution({sessions,workerSupervisor}) {
       const receipt=()=>({session_id:s.session_id,workspace:s.workspace,target_id:s.targetId,stdout:logs.join('\n'),stderr:errors.join('\n')});
       try{
         const value=await workerSupervisor.run(s,{
-          kind:'exec',sessionId:s.session_id,code:req.code,timeout,
+          kind:'exec',sessionId:s.session_id,code:req.code,timeout,borrowed:s.healing==='provider'&&req.borrowed_session===true,
         },s.sessionHelpers,logs,timeout,errors);
         if(s.poisoned)throw Error('Session expired during execution');
         return {...receipt(),ok:true,...value};

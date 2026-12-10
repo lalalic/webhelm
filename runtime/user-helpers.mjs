@@ -64,7 +64,7 @@ export async function loadUserHelpers(dir,builtins,broker){
     const def=module.default;
     if(!def||!/^[_a-z][a-z0-9_]*$/.test(def.name)||typeof def.execute!=='function'||
        typeof def.name!=='string'||def.name in builtins||def.name in result||
-       ['__proto__','prototype','constructor','helpers','console','session_id','globalThis','process','require'].includes(def.name))
+       ['__proto__','prototype','constructor','helpers','action','console','session_id','globalThis','process','require'].includes(def.name))
       throw Error('Invalid or conflicting user helper: '+entry.name);
     result[def.name]=(...args)=>broker(def.execute,args);
   }

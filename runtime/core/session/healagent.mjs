@@ -71,7 +71,7 @@ export async function recoverAction({session,lease,req,providerArgv,resolved,met
     improve=readSettings(root).helpImproveActions;
     const payload={protocol:'webhelm.healagent.v1',cli:CLI,
       instructions:recoveryInstructions(improve),allow_fix_proposal:improve,
-      platform:req.platform,action:req.action,metadata,input:req.config||{},source,...(resolved.bundle?{compiled:true,source_kind:'public_contract'}:{}),session_id:session.session_id,target_id:lease.target,exception:handoff.error,context:handoff.context,logs:[...logs]};
+      platform:req.platform,action:req.action,metadata,input:req.config||{},source,...(resolved.bundle?{compiled:true,source_kind:'public_contract'}:{}),session_id:session.session_id,target_id:lease.target,exception:handoff.error,context:handoff.context,action_helpers:handoff.action_helpers??[],logs:[...logs]};
     const candidate=await provider(argv,payload,dir,improve);
     session.healing='verify';
     assertReady(session,lease);

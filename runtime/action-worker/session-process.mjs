@@ -9,7 +9,15 @@ import {createVmExecution} from './session-execution.mjs';
 
 const syncRequest=createSyncClient();
 const runScope=new AsyncLocalStorage();
-let pending=new Map(),serial=0,busy=false,executeVm;
+let pending=new Map(),serial=0,busy=false,executeVm,recovery,activeRecovery;
+const recoveryNamespace=Object.freeze({
+  tools(){return recoveryForRun().tools();},
+  invoke(name,input){return recoveryForRun().invoke(name,input);},
+});
+function recoveryForRun(){
+  if(!activeRecovery||activeRecovery.run!==runScope.getStore())throw Error('Action Helpers require the active borrowed recovery Session');
+  return activeRecovery.bound;
+}
 const channel=createJsonChannel(new net.Socket({fd:ASYNC_FD,readable:true,writable:true}),onMessage,()=>process.exit(0));
 const send=message=>channel.send(message);
 function call(run,name,args) {
@@ -49,13 +57,24 @@ async function receive(msg){
     if(msg.kind==='exec'){
       // Persistent helper aliases resolve against the invocation that called
       // them, not a mutable global token that a late callback could borrow.
+      if(!msg.borrowed)recovery=undefined;
+      if(msg.borrowed){
+        const active=()=>activeRecovery?.run===run;
+        const helpers=sdk(names,()=>run);
+        const log=(...items)=>emitLog(run,items.map(v=>typeof v==='string'?v:JSON.stringify(v)).join(' '));
+        const bound=recovery?recovery.registry.bind({helpers,config:recovery.config,log},active):{
+          tools:()=>[],invoke:async()=>{throw Error('No Action Helpers exported');},
+        };
+        activeRecovery={run,bound};
+      }
       executeVm ||= createVmExecution({
-        helpers:sdk(names,()=>runScope.getStore()),
+        helpers:Object.assign(sdk(names,()=>runScope.getStore()),{action:recoveryNamespace}),
         sessionId:msg.sessionId,
         log:(stream,line)=>emitLog(runScope.getStore(),line,stream),
       });
       value=await runScope.run(run,()=>executeVm(msg));
     }else{
+      recovery=undefined;
       const helpers=sdk(names,()=>run);
       // A handoff terminates the Action invocation before an external Agent
       // uses the Session worker. No nested worker lock or continuation.
@@ -66,7 +85,7 @@ async function receive(msg){
       }};
       const log=(...items)=>emitLog(run,items.map(v=>typeof v==='string'?v:JSON.stringify(v)).join(' '));
       if(msg.kind==='verify')validateOutput(msg.output,msg.candidate);
-      value=await executeActionModule({file:resolved.file,bundle:resolved.bundle,platform,action,helpers,config,log,verify:msg.kind==='verify',candidate:msg.candidate,billingReservation:msg.billingReservation});
+      value=await executeActionModule({file:resolved.file,bundle:resolved.bundle,platform,action,helpers,config,log,verify:msg.kind==='verify',candidate:msg.candidate,billingReservation:msg.billingReservation,onRecovery:value=>{recovery=value;}});
     }
     result={type:'result',run,ok:true,value};
   }catch(error){
@@ -75,6 +94,7 @@ async function receive(msg){
       terminal:msg.kind==='exec'&&error?.code==='ERR_SCRIPT_EXECUTION_TIMEOUT',
     }};
   }
+  activeRecovery=undefined;
   busy=false;
   try{await send(result);}
   catch(error){

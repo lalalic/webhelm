@@ -29,5 +29,9 @@ or disturb unrelated Sessions/tabs. Report unverified behavior accurately.
 Design, Planner, Implementation and Reviewer use this entry and only relevant current references. Use the discovered `code-intelligence` Skill for targeted implementation evidence; use the actual checkout and tests to resolve discrepancies. Do not bulk-read source or historical evidence.
 
 Read [Action contracts](docs/action-contract.md) for manifest metadata, discovery and validation.
+Action design should compose general WebHelm Helpers with reusable Platform
+Helpers and expose useful semantic operations to HealAgent; see the
+[Platform Action Helpers contract](docs/platform-action-helpers.md).
+Keep Core site-agnostic and retain general Helper fallback.
 
 Read [Queue integration](docs/QUEUE_INTEGRATION.md) for queue/session work and [Demo engine](docs/demo-engine.md) for demo changes; verify applicable details against current runtime code. Audit/evidence docs are not default context.
