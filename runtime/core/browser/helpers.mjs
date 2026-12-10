@@ -91,6 +91,47 @@ function makeHelpers(s){
   },
   async fill_input(selector,text){if(!await h.wait_for_element(selector))throw Error(`element not found: ${selector}`);return evaluate(s,`(()=>{const e=document.querySelector(${JSON.stringify(selector)});const set=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value')?.set;if(set)set.call(e,${JSON.stringify(String(text))});else e.textContent=${JSON.stringify(String(text))};e.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:${JSON.stringify(String(text))}}));e.dispatchEvent(new Event('change',{bubbles:true}));return true})()`)},
   async click(selector){if(!await h.wait_for_element(selector))throw Error(`element not found: ${selector}`);return evaluate(s,`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.click();return true})()`)},
+  async native_click(selector){
+    if(typeof selector!=='string'||selector.length<1||selector.length>512)
+      throw Error('Native click requires an exact CSS selector');
+    const tid=s.targetId;
+    if(!tid||!s.targets.has(tid)||s.poisoned||s.closing)
+      throw Error('Native click requires an owned active Session Tab');
+    const position=await evaluate(s,`(()=>{
+      if(document.visibilityState!=='visible')return null;
+      const elements=[...document.querySelectorAll(${JSON.stringify(selector)})];
+      if(elements.length!==1)return null;
+      const e=elements[0],r=e.getBoundingClientRect(),style=getComputedStyle(e);
+      if(e.matches(':disabled')||e.getAttribute('aria-disabled')==='true'
+        ||e.closest('[inert],[aria-disabled="true"]')
+        ||style.visibility!=='visible'||style.display==='none'||style.pointerEvents==='none'
+        ||r.width<3||r.height<3||r.left<0||r.top<0||r.right>innerWidth||r.bottom>innerHeight)
+        return null;
+      const x=Math.round(r.left+r.width/2),y=Math.round(r.top+r.height/2);
+      const hit=document.elementFromPoint(x,y);
+      if(!hit||(hit!==e&&!e.contains(hit)))return null;
+      return {x,y};
+    })()`,tid);
+    if(!position||!Number.isInteger(position.x)||!Number.isInteger(position.y))
+      throw Error('Native click target ambiguous, hidden, disabled, or obstructed');
+    if(s.targetId!==tid||!s.targets.has(tid))throw Error('Native click Session changed');
+    await cdp(s,'Input.dispatchMouseEvent',{type:'mouseMoved',x:position.x,y:position.y},tid);
+    await cdp(s,'Input.dispatchMouseEvent',{
+      type:'mousePressed',x:position.x,y:position.y,button:'left',clickCount:1,
+    },tid);
+    try {
+      await cdp(s,'Input.dispatchMouseEvent',{
+        type:'mouseReleased',x:position.x,y:position.y,button:'left',clickCount:1,
+      },tid);
+    } catch(error){
+      // Best-effort recovery after a held mouse press; never press twice.
+      await cdp(s,'Input.dispatchMouseEvent',{
+        type:'mouseReleased',x:position.x,y:position.y,button:'left',clickCount:1,
+      },tid).catch(()=>{});
+      throw error;
+    }
+    return {clicked:true};
+  },
   async capture_screenshot(pathname){const b=await connectBrowser();if(s.poisoned || s.closing)throw Error('Session execution expired or closing');const data=await b.send('Page.captureScreenshot',{format:'png'},sidFor(s));if(s.poisoned || s.closing)throw Error('Session execution expired or closing');if(pathname)fs.writeFileSync(pathname,Buffer.from(data.data,'base64'));return data.data},
   async snapshot(interactive_only=false){return browserSnapshot(s,{evaluate,cdp},interactive_only)},
   async 'design_mode.enter'(){
@@ -277,7 +318,7 @@ function makeHelpers(s){
  // Revoke even helper references retained by unresolved async VM scripts.
  // A rejected async VM execution does not cancel browser operations it
  // already started. Keep their tab ownership until those operations settle.
- const effectHelpers=new Set(['js','goto_url','wait_for_response','new_tab','close_tab','fill_input','press_key','add_init_script','list_frames','js_in_frame',
+ const effectHelpers=new Set(['js','goto_url','wait_for_response','new_tab','close_tab','fill_input','native_click','press_key','add_init_script','list_frames','js_in_frame',
    'click','capture_screenshot','snapshot','type_text','upload_file','switch_tab','activate_tab','set_focus_emulation','secure_fill','require_user_agree','show_progress',
    'design_mode.enter','design_mode.exit']);
  const guardHelper=(helper,hasEffect)=>(...args)=>{
