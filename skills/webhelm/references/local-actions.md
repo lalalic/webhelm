@@ -55,7 +55,7 @@ Each exported Helper must work independently of previous Helper calls:
 own its navigation, state inspection, preconditions and postcondition;
 report unmet business prerequisites without silently executing other
 registered Helpers. Do not depend on shared mutable workflow state.
-Test standalone invocation, including after a different Helper fails.
+Test standalone invocation, including after a different Helper fails. Require a local-only native WebHelm browser acceptance case for each Helper; use signed-in Profiles explicitly, fresh owned Sessions, and verified automatic teardown even on failure. No authenticated live tests in CI; block writes without safe teardown.
 This feature requires a supporting Runtime; existing Actions remain valid.
 
 ## Action responsibility (optional)

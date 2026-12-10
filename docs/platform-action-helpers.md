@@ -170,6 +170,24 @@ preconditions, already-satisfied state, valid/invalid inputs and outputs,
 missing/unsupported Helpers, uncertain writes, cross-document navigation,
 recovery fallback and scope revocation. Use a disposable browser fixture
 before real-site validation.
+
+Require an independent WebHelm-native live-browser acceptance case for
+every exposed Helper. Authenticated provider acceptance runs only on a
+local signed-in WebHelm Profile, explicitly opted in by a maintainer; never
+put provider credentials or live authenticated tests in CI. Use a freshly
+acquired owned Session for each case and invoke the actual registered
+implementation. Do not replace the Runtime with Playwright or duplicate
+Helper logic in tests.
+
+Every live test must automatically release its own Sessions and child tabs
+and remove its temporary files/registrations in a finally path. For writes,
+establish exclusive ownership of disposable fixtures before mutation,
+restore settings and delete only test-created artifacts, then independently
+verify teardown. If cleanup is uncertain, fail the test, retain a private
+redacted reconciliation journal, and do not retry uncertain writes.
+Never run a positive write test without an implemented safe teardown.
+A skipped/blocked or negative prerequisite case does not constitute
+positive-path acceptance.
 Old Actions need no changes; use the namespace only with a supporting
 Runtime. The `action` namespace is reserved; rename any conflicting
 custom user helper. The Node Runtime implements this optional contract; other
