@@ -37,6 +37,11 @@ but use general browser Helpers when absent, unsuitable or broken.
 An exception or invalid output does not prove a write had no effect:
 inspect before retrying. Helpers can navigate the borrowed Tab across
 documents, but cannot acquire/switch Tabs or invoke other Actions.
+Each Helper is independently callable; do not replay earlier Helpers
+merely to prepare its page or hidden state. Check unmet business
+preconditions and satisfy them through separately authorized operations.
+If one Helper fails, reconcile uncertain effects and choose another
+Helper or general browser operations as appropriate.
 Await every call. Verify the complete original objective, not merely a
 Helper receipt. The same independent Action verifier still runs.
 Older Runtime/Action versions may not supply Action Helpers.

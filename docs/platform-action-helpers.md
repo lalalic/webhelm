@@ -19,6 +19,36 @@ forcing it to reproduce the same site logic. Do not create trivial
 wrappers around every browser primitive or a parallel recovery-only
 implementation. Use general Helpers to adapt when a Platform Helper fails.
 
+## Mandatory independence
+
+Every exported Action Helper must be independently callable from any
+starting document in the original authorized Session, including after
+another Helper failed or partially completed. Its only required inputs are
+the bound Action context and its own declared input. It must not require
+another registered Helper to have run first, share mutable workflow
+state, depend on a previous page/DOM reference, or invoke another
+registered Helper or Action. It may reuse private stateless implementation
+functions and general WebHelm Helpers. This does not extend the original
+Session lease or permit bypassing authentication or consent.
+
+Each Helper must locate or navigate to its own target, inspect current
+state, validate authorization and semantic preconditions, perform its own
+operation, and verify its own postcondition. Independence does not remove
+real business prerequisites: if a connector must exist before it can be
+connected, the connect Helper must detect its absence and return an
+explicit unmet-precondition result, not silently create it or assume the
+create Helper already ran. A write already satisfied should return
+verified success without repeating the mutation. Unknown effects require
+reconciliation before any retry. A Helper must not take over orchestration
+or perform unrelated writes to satisfy missing prerequisites.
+
+Actions and HealAgent own sequencing and decide how to satisfy missing
+preconditions. They may invoke any suitable authorized Helper directly,
+without replaying earlier steps. An ordinary Helper failure must not prevent other
+Helpers from being invoked while the Session remains valid; recovery may use general WebHelm Helpers to
+replace the failed operation. Document preconditions, postconditions,
+unsupported states and uncertain effects in the individual Helper contract.
+
 ## Export contract
 
 Export an `actionHelpers` object from the selected Action module (Local or
@@ -27,42 +57,47 @@ The same implementation can be called directly by deterministic Actions
 or through the registered interface; never duplicate site logic for healing.
 
 ```js
-// helpers/account.mjs — shared within the platform
-async function inspectAccount({helpers, config}) {
-  // Navigate/inspect the exact configured account; return verified state.
+// helpers/page.mjs — shared within the platform
+async function inspectPage({helpers, config}) {
+  // Example: inspect an authorized, configured page from any starting page.
+  if ((await helpers.page_info()).url !== config.url) {
+    await helpers.goto_url(config.url);
+  }
   const page = await helpers.page_info();
-  return {url: page.url, name: config.account};
+  if (page.url !== config.url) throw Error("Configured page not reached");
+  return {url: page.url, title: page.title};
 }
 
-export const inspect_account = {
-  description: "Inspect the configured account; read only",
+export const inspect_page = {
+  description: "Inspect the configured page; navigate if needed; read only",
   effect: "read",
   inputSchema: {type: "object", properties: {}, additionalProperties: false},
   outputSchema: {
     type: "object",
-    properties: {url: {type: "string"}, name: {type: "string"}},
-    required: ["url", "name"],
+    properties: {url: {type: "string"}, title: {type: "string"}},
+    required: ["url", "title"],
     additionalProperties: false
   },
-  execute: inspectAccount
+  execute: inspectPage
 };
 ```
 
 ```js
-// actions/check-account.mjs
-import {inspect_account} from "../helpers/account.mjs";
-export const actionHelpers = {inspect_account};
+// actions/check-page.mjs
+import {inspect_page} from "../helpers/page.mjs";
+export const actionHelpers = {inspect_page};
 
 export async function run({helpers}) {
   try {
-    return await helpers.action.invoke("inspect_account");
+    return await helpers.action.invoke("inspect_page");
   } catch (error) {
     return await helpers.ai.healagent({error, context: {step: "inspect"}});
   }
 }
 export async function verify({helpers, config, result}) {
-  const observed = await inspect_account.execute({helpers, config});
-  return result.url === observed.url && result.name === observed.name;
+  const observed = await helpers.page_info();
+  return observed.url === config.url &&
+    result.url === observed.url && result.title === observed.title;
 }
 ```
 
@@ -83,12 +118,9 @@ export async function verify({helpers, config, result}) {
   when they already belong to the original config. Use trusted secure
   input mechanisms; return redacted evidence only.
 - Bind each operation to the authorized target and verify preconditions
-  and postconditions. Prefer independently callable, cross-document
-  operations that locate their own UI. Do not rely on page-local globals
-  or the deterministic Action's stack. Same borrowed Tab only during
-  recovery; no new/switch/activate/close Tab, nested Action, billing,
-  or nested HealAgent. Direct internal functions can call one another;
-  do not call another registered Helper recursively.
+  and postconditions; follow Mandatory independence above. Same borrowed
+  Tab only during recovery; no new/switch/activate/close Tab, nested Action, billing,
+  or nested HealAgent.
 - For writes, require explicit authorization from the original Action.
   Prefer idempotent reconciliation. If outcomes are ambiguous, expose
   `effect: "unknown"` in a structured receipt (or throw); never silently
@@ -106,7 +138,7 @@ During recovery, in the original borrowed Session:
 
 ```js
 await helpers.action.tools()
-await helpers.action.invoke("inspect_account", {})
+await helpers.action.invoke("inspect_page", {})
 ```
 
 Both calls are also available to the exporting deterministic Action.
@@ -121,9 +153,12 @@ completes the original Action.
 
 ## Tests and rollout
 
-Test valid/invalid inputs and outputs, missing/unsupported Helpers,
-uncertain writes, cross-document navigation, recovery fallback, and scope
-revocation. Use a disposable browser fixture before real-site validation.
+Test each Helper independently (no preceding Helper calls), from an
+unrelated starting document and after another Helper failed. Cover unmet
+preconditions, already-satisfied state, valid/invalid inputs and outputs,
+missing/unsupported Helpers, uncertain writes, cross-document navigation,
+recovery fallback and scope revocation. Use a disposable browser fixture
+before real-site validation.
 Old Actions need no changes; use the namespace only with a supporting
 Runtime. The `action` namespace is reserved; rename any conflicting
 custom user helper. The Node Runtime implements this optional contract; other

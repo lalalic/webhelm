@@ -51,6 +51,11 @@ The deterministic Action and Heal Agent use `helpers.action.tools()` and
 config and borrowed Session; general Helpers remain available if a
 semantic Helper fails. Never return secrets or blindly retry a write.
 See the complete [Platform Action Helpers contract](https://github.com/lalalic/webhelm/blob/main/docs/platform-action-helpers.md).
+Each exported Helper must work independently of previous Helper calls:
+own its navigation, state inspection, preconditions and postcondition;
+report unmet business prerequisites without silently executing other
+registered Helpers. Do not depend on shared mutable workflow state.
+Test standalone invocation, including after a different Helper fails.
 This feature requires a supporting Runtime; existing Actions remain valid.
 
 ## TypeScript authoring (optional)
