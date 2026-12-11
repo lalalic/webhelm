@@ -1,7 +1,7 @@
 // Strictly scoped interface for persistent HTTP Idle pages.
 // All Chrome management APIs remain inaccessible to ordinary websites.
 import {validIdleOrigin} from "./idle-bridge.mjs";
-import {ads,publicStats} from "./commerce-config.mjs";
+import {ads,publicStats,STATS_PATH,ADS_ASSIGN_PATH} from "./commerce-config.mjs";
 
 export async function authorizeIdleSender(chromeApi,manager,sender) {
   const url = sender?.url || "";
@@ -23,9 +23,9 @@ export async function remoteIdleResource(request) {
   if (typeof path !== "string" || JSON.stringify(request.args).length > 8_000_000)
     throw Error("Invalid Idle resource request");
   // No arbitrary URLs, credentials, or unreviewed daemon operations.
-  if (path === "/api/v3/apps/webhelm/stats" && body === undefined && token === undefined)
+  if (path === STATS_PATH && body === undefined && token === undefined)
     return publicStats();
-  if (path === "/api/v3/apps/webhelm/ads/assign" && body &&
+  if (path === ADS_ASSIGN_PATH && body &&
       typeof body.installationId === "string" && token === undefined)
     return ads("assign",body);
   throw Error("Unsupported Idle resource request");

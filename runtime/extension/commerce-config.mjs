@@ -2,6 +2,10 @@ import {persistentIdlePage,idleRemote} from "./idle-bridge.mjs";
 // The production API is independent from the legacy test service.
 // Live billing is enabled only after separately verified production setup.
 export const BASE="https://api.qili2.com/commerce";
+// Share canonical API route paths with the strictly scoped HTTP Idle bridge.
+// URL migrations must not require independent changes to the bridge allowlist.
+export const STATS_PATH=new URL(BASE+"/v3/apps/webhelm/stats").pathname;
+export const ADS_ASSIGN_PATH=new URL(BASE+"/v3/apps/webhelm/ads/assign").pathname;
 export const LIVE_RECEIPT_PUBLIC_KEY="7bDZbCZnk5qrNScnknMDhEtLKrHDnZthj9Pnm2mvW2I="; // Independent production receipt verification key.
 export const LIVE_PAYMENTS_CONFIGURED=typeof LIVE_RECEIPT_PUBLIC_KEY==="string"&&LIVE_RECEIPT_PUBLIC_KEY.length>0;
 export function productionBilling(data){

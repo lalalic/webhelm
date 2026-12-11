@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {WorkspaceState,PERSISTENT_IDLE_ORIGIN,PERSISTENT_IDLE_KEY} from '../../runtime/extension/workspace-state.mjs';
 import {authorizeIdleSender,remoteIdleResource} from '../../runtime/extension/idle-external.mjs';
+import {BASE,STATS_PATH,ADS_ASSIGN_PATH} from '../../runtime/extension/commerce-config.mjs';
 
 function fixture(){
  const state={[PERSISTENT_IDLE_KEY]:PERSISTENT_IDLE_ORIGIN};
@@ -51,7 +52,36 @@ test('external HTTP Idle calls require exact tab URL, configured Workspace, and 
  tab.url=PERSISTENT_IDLE_ORIGIN+'/helm.html?workspace=WebHelm&role=lease&tabId=81';
  await assert.rejects(authorizeIdleSender(chrome,manager,{url,tab:{id:81}}),/ownership changed/);
 });
-test('Idle remote proxy rejects unknown paths and unsafe inputs',async()=>{
+test('HTTP Idle allowlist follows canonical Commerce prefix for stats and ad assignment',async()=>{
+ assert.equal(STATS_PATH,'/commerce/v3/apps/webhelm/stats');
+ assert.equal(ADS_ASSIGN_PATH,'/commerce/v3/apps/webhelm/ads/assign');
+ const requested=[],oldFetch=globalThis.fetch;
+ globalThis.fetch=async (url,options)=>{
+  requested.push({url,options});
+  if(url===BASE+'/v3/apps/webhelm/stats')return Response.json({totalUsers:12,totalCalls:558});
+  if(url===BASE+'/v3/apps/webhelm/ads/assign')return Response.json({sponsor:null,expiresAt:'2026-12-12T00:00:00Z'});
+  throw Error('Unexpected Commerce request: '+url);
+ };
+ try{
+  assert.deepEqual(await remoteIdleResource({args:{path:STATS_PATH}}),{totalUsers:12,totalCalls:558});
+  assert.equal(requested[0].options.method,'GET');
+  assert.equal(requested[0].options.credentials,'omit');
+  const assigned=await remoteIdleResource({args:{path:ADS_ASSIGN_PATH,body:{installationId:'00000000-0000-4000-8000-000000000001',locale:'en'}}});
+  assert.equal(assigned.sponsor,null);
+  assert.equal(requested[1].options.method,'POST');
+  assert.deepEqual(JSON.parse(requested[1].options.body),{installationId:'00000000-0000-4000-8000-000000000001',locale:'en'});
+ }finally{globalThis.fetch=oldFetch}
+});
+
+test('Idle remote proxy rejects legacy, unknown paths and unsafe inputs',async()=>{
+ await assert.rejects(remoteIdleResource({args:{path:'/api/v3/apps/webhelm/stats'}}),/Unsupported/);
+ await assert.rejects(remoteIdleResource({args:{path:'/api/v3/apps/webhelm/ads/assign',body:{installationId:'x'}}}),/Unsupported/);
+ await assert.rejects(remoteIdleResource({args:{path:STATS_PATH,body:{}}}),/Unsupported/);
+ await assert.rejects(remoteIdleResource({args:{path:STATS_PATH,token:'secret'}}),/Unsupported/);
+ await assert.rejects(remoteIdleResource({args:{path:ADS_ASSIGN_PATH}}),/Unsupported/);
+ await assert.rejects(remoteIdleResource({args:{path:ADS_ASSIGN_PATH,body:{installationId:'x'},token:'secret'}}),/Unsupported/);
+ await assert.rejects(remoteIdleResource({args:{path:ADS_ASSIGN_PATH,body:{locale:'en'}}}),/Unsupported/);
+
  await assert.rejects(remoteIdleResource({args:{path:'https://example.com/secret'}}),/Unsupported/);
  await assert.rejects(remoteIdleResource({args:{path:'/api/v3/apps/webhelm/ads/remove'}}),/Unsupported/);
  await assert.rejects(remoteIdleResource({args:{path:"/api/v3/apps/webhelm/ads/catalog"}}),/Unsupported/);
