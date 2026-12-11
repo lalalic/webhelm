@@ -10,7 +10,7 @@ test('default-on, persisted counters and id, per-app payload, 15 minute interval
  const file=path.join(root,'stats.sqlite3');
  let now=1000000,fail=false;
  const requests=[];
- const opts={now:()=>now,fetcher:async(url,opt)=>{assert.match(url,/\/api\/v3\/apps\/webhelm\/stats$/);assert.equal(opt.credentials,'omit');requests.push(JSON.parse(opt.body));if(fail)throw Error('offline');return Response.json({totalUsers:2,totalCalls:10})}};
+ const opts={now:()=>now,fetcher:async(url,opt)=>{assert.match(url,/\/commerce\/v3\/apps\/webhelm\/stats$/);assert.equal(opt.credentials,'omit');requests.push(JSON.parse(opt.body));if(fail)throw Error('offline');return Response.json({totalUsers:2,totalCalls:10})}};
  let store=new InstallationStats(file,opts);
  const action={source:'Official',name:'inspect'};
  assert.equal(store.status().enabled,true);assert.equal(store.status().adsEnabled,true);
@@ -37,7 +37,7 @@ test('Action counters and anonymous ad receipts share one persistent 15-minute u
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'wh-ad-stats-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const file=path.join(root,'stats.sqlite3'),reports=[];let now=1000000,offline=false;
  const opts={now:()=>now,fetcher:async(url,opt)=>{
-  assert.match(url,/\/api\/v3\/apps\/webhelm\/stats$/);reports.push(JSON.parse(opt.body));
+  assert.match(url,/\/commerce\/v3\/apps\/webhelm\/stats$/);reports.push(JSON.parse(opt.body));
   if(offline)throw Error('offline');return Response.json({totalUsers:1,totalCalls:1});
  }};
  let s=new InstallationStats(file,opts);

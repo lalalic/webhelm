@@ -69,4 +69,4 @@ test('local date and time rendering retains zero and respects midnight/DST',()=>
  }finally{if(prior===undefined)delete process.env.TZ;else process.env.TZ=prior}
 });
 
- test("only official house URL permits SVG",async()=>{const fetcher=async()=>new Response("<svg/>",{headers:{"content-type":"image/svg+xml"}});const url="https://webhelm-commerce-production.lalalic-48f.workers.dev/api/v2/house-image?locale=zh";assert.equal((await loadAdImage(url,{fetcher,officialHouse:true})).type,"image/svg+xml");await assert.rejects(loadAdImage(url,{fetcher}));await assert.rejects(loadAdImage("https://example.test/ad.svg",{fetcher,officialHouse:true}));});
+ test("only official house URL permits SVG",async()=>{const fetcher=async()=>new Response("<svg/>",{headers:{"content-type":"image/svg+xml"}});const url="https://api.qili2.com/commerce/v2/house-image?locale=zh";assert.equal((await loadAdImage(url,{fetcher,officialHouse:true})).type,"image/svg+xml");await assert.rejects(loadAdImage(url,{fetcher}));await assert.rejects(loadAdImage("https://example.test/ad.svg",{fetcher,officialHouse:true}));});

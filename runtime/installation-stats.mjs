@@ -5,7 +5,7 @@ import path from 'node:path';
 import {SHARED_CONFIG_ROOT,PROFILE_NAME} from './config-paths.mjs';
 
 export const STATS_INTERVAL_MS=15*60*1000;
-const BASE='https://webhelm-commerce-production.lalalic-48f.workers.dev/api/v3/apps/webhelm/stats';
+const BASE='https://api.qili2.com/commerce/v3/apps/webhelm/stats';
 const KEY=/^[a-z0-9][a-z0-9-]{0,63}\.[a-z0-9][a-z0-9-]{0,79}$/;
 const MAX_KEYS=512,MAX_CALLS=1_000_000_000;
 const OTHER_CALLS="local.calls";

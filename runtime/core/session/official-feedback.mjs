@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {officialFeedbackConsent,officialFeedbackAuthorized} from '../../webhelm-settings.mjs';
-const URL='https://webhelm-commerce-production.lalalic-48f.workers.dev/api/v3/apps/webhelm/feedback';
+const URL='https://api.qili2.com/commerce/v3/apps/webhelm/feedback';
 const safe=v=>typeof v==='string'&&v.trim()&&Buffer.byteLength(v)<=2048&&!/(?:https?:\/\/|www\.|[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b(?:bearer|password|api[_ -]?key|secret|token|cookie)\s*[:=]\s*\S+|github_pat_|gh[pousr]_|sk-[a-z0-9]|sk_(?:live|test)_|-----BEGIN |\/Users\/|\/home\/|[A-Z]:\\|<!--|@(?:everyone|here))/i.test(v);
 export function officialFeedbackPayload(record){
  if(!record||typeof record.platform!=='string'||typeof record.action!=='string'||record.action_origin!=='official'||!/^[a-f0-9]{40}$/.test(record.bundle_version??'')||typeof record.recovery_verified!=='boolean')return null;

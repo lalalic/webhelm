@@ -3,12 +3,12 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 
 export async function runSponsorScenario({attach, cdp, evaluate, first, request, waitFor, ws}) {
-    const sid=await attach(first.target_id),base='https://webhelm-commerce-production.lalalic-48f.workers.dev';
-    const statsUrl=base+'/api/v3/apps/webhelm/stats',slotUrl=base+'/api/v2/slot',imageUrl=base+'/fixture/banner.png',destination='https://example.com/';
-    const houseUrl=base+'/api/v2/house-image?locale=en',houseSvg=fs.readFileSync(new URL('../../runtime/extension/ad-placeholder.svg',import.meta.url)).toString('base64');
+    const sid=await attach(first.target_id),base='https://api.qili2.com/commerce';
+    const statsUrl=base+'/v3/apps/webhelm/stats',slotUrl=base+'/v2/slot',imageUrl=base+'/fixture/banner.png',destination='https://example.com/';
+    const houseUrl=base+'/v2/house-image?locale=en',houseSvg=fs.readFileSync(new URL('../../runtime/extension/ad-placeholder.svg',import.meta.url)).toString('base64');
     const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1WcAAAAASUVORK5CYII=';
     let hits=0,interceptionError,fixture=false,checkoutCalls=0,workerSid,advanceSid;
-    const checkoutUrl=base+"/api/v3/apps/webhelm/ads/checkout";
+    const checkoutUrl=base+"/v3/apps/webhelm/ads/checkout";
     const listener=event=>{
       const msg=JSON.parse(event.data);if(msg.method!=='Fetch.requestPaused'||![sid,workerSid,advanceSid].includes(msg.sessionId))return;
       const {requestId,request:r}=msg.params;
@@ -23,7 +23,7 @@ export async function runSponsorScenario({attach, cdp, evaluate, first, request,
           assert.equal(r.method,'GET');assert.ok(!Object.keys(r.headers).some(k=>['cookie','authorization','referer'].includes(k.toLowerCase())));
           respond('application/json',Buffer.from(JSON.stringify({totalCalls:12345,totalUsers:87})).toString('base64')).catch(e=>{interceptionError=e});return
         }
-        if(r.url===slotUrl.replace('/api/v2/slot','/api/v3/apps/webhelm/ads/catalog')){
+        if(r.url===slotUrl.replace('/v2/slot','/v3/apps/webhelm/ads/catalog')){
           respond('application/json',Buffer.from(JSON.stringify({unitCents:2,minBudgetCents:500,maxBudgetCents:100000,billingEnabled:true,today:new Date().toISOString().slice(0,10)})).toString('base64')).catch(e=>{interceptionError=e});return
         }
         if(r.url===slotUrl){hits++;assert.ok(!Object.keys(r.headers).some(k=>['cookie','authorization','referer'].includes(k.toLowerCase())),'anonymous sponsor request');
@@ -35,10 +35,10 @@ export async function runSponsorScenario({attach, cdp, evaluate, first, request,
       cdp('Fetch.continueRequest',{requestId},msg.sessionId).catch(e=>{interceptionError=e});
     };
     ws.addEventListener('message',listener);
-    await cdp('Fetch.enable',{patterns:[{urlPattern:checkoutUrl},{urlPattern:slotUrl},{urlPattern:imageUrl},{urlPattern:houseUrl},{urlPattern:statsUrl},{urlPattern:base+'/api/v3/apps/webhelm/ads/assign'},{urlPattern:slotUrl.replace('/api/v2/slot','/api/v3/apps/webhelm/ads/catalog')}]},sid);
+    await cdp('Fetch.enable',{patterns:[{urlPattern:checkoutUrl},{urlPattern:slotUrl},{urlPattern:imageUrl},{urlPattern:houseUrl},{urlPattern:statsUrl},{urlPattern:base+'/v3/apps/webhelm/ads/assign'},{urlPattern:slotUrl.replace('/v2/slot','/v3/apps/webhelm/ads/catalog')}]},sid);
     const worker=await waitFor(async()=>(await cdp('Target.getTargets')).targetInfos.find(t=>t.type==='service_worker'&&t.url.endsWith('/service-worker.mjs')),'Extension worker for Idle proxy');
     workerSid=await attach(worker.targetId);
-    await cdp('Fetch.enable',{patterns:[{urlPattern:checkoutUrl},{urlPattern:slotUrl},{urlPattern:statsUrl},{urlPattern:slotUrl.replace('/api/v2/slot','/api/v3/apps/webhelm/ads/*')}]},workerSid);
+    await cdp('Fetch.enable',{patterns:[{urlPattern:checkoutUrl},{urlPattern:slotUrl},{urlPattern:statsUrl},{urlPattern:slotUrl.replace('/v2/slot','/v3/apps/webhelm/ads/*')}]},workerSid);
     const stopped=await request({op:'stop',session_id:first.session_id});assert.equal(stopped.returned_to_idle,true);
     await cdp('Target.activateTarget',{targetId:first.target_id});
     await waitFor(()=>evaluate(sid,"document.title==='WebHelm · Idle' && !document.getElementById('sponsor-area').hidden && document.getElementById('sponsor-image').naturalWidth===840"),'official image without installation identity',150);
@@ -69,7 +69,7 @@ export async function runSponsorScenario({attach, cdp, evaluate, first, request,
     await save('idle-placeholder-image.png');
     const advance=(await cdp('Target.createTarget',{url:'chrome-extension://kkkpgmhpoeceojalkpfdidffdfnlgdog/actions.html'})).targetId;
     advanceSid=await attach(advance);
-    await cdp('Fetch.enable',{patterns:[{urlPattern:checkoutUrl},{urlPattern:imageUrl},{urlPattern:base+'/api/v3/apps/webhelm/ads/catalog'}]},advanceSid);
+    await cdp('Fetch.enable',{patterns:[{urlPattern:checkoutUrl},{urlPattern:imageUrl},{urlPattern:base+'/v3/apps/webhelm/ads/catalog'}]},advanceSid);
     await cdp('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false},advanceSid);
     const ev=expression=>evaluate(advanceSid,expression);
     await waitFor(()=>ev("!!document.getElementById('sponsor-tab')?.onclick"),'Advance ready');

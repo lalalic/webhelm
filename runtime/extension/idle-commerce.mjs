@@ -59,7 +59,7 @@ if(params.get("role")==="idle"&&params.get("workspace")){
   const request=generation;
   if(renderedExpires<=Date.now())hideContent();else area.hidden=false;
   const locale=t("ui_language","en").startsWith("zh")?"zh":"en";
-  const house={kind:"house",imageUrl:BASE+"/api/v2/house-image?locale="+locale,destination:"https://webhelm.qili2.com/"};
+  const house={kind:"house",imageUrl:BASE+"/v2/house-image?locale="+locale,destination:"https://webhelm.qili2.com/"};
   const current=()=>request===generation&&visible();
   async function render(sponsor,expiry){
    const destination=httpsUrl(sponsor.destination),blob=await loadAdImage(sponsor.imageUrl,{officialHouse:sponsor.kind==="house"});
