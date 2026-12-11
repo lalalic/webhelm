@@ -419,3 +419,50 @@ test("restoring and ensuring a workspace never collapses a user's selected group
   assert.equal(state.collapsed,false);
   assert.equal((await chrome.tabs.get(created.tabIds[0])).active,true);
 });
+
+
+test("restored legacy eight-tab pool compacts to one idle seed without reducing capacity",async()=>{
+ const chrome=fakeChrome(),manager=new WorkspaceManager(chrome);
+ const outside=await chrome.tabs.create({url:'https://example.com/user-tab',active:true});
+ const state=await manager.create('WebHelm',8);
+ const preserved=state.tabIds[0];
+ await chrome.tabs.update(preserved,{active:true});
+ for(let i=1;i<8;i++){
+  const tab=await chrome.tabs.create({url:manager.idleUrl('WebHelm'),active:false});
+  await chrome.tabs.group({groupId:state.groupId,tabIds:[tab.id]});
+ }
+ assert.equal((await manager.status('WebHelm')).idle,8);
+ manager.setOwnershipProvider(async()=>[]);
+ await manager.restoreConfiguredWorkspaces();
+ const result=await manager.status('WebHelm');
+ assert.equal(result.poolSize,8);
+ assert.deepEqual(result.tabIds,[preserved]);
+ assert.equal(result.idle,1);
+ assert.equal((await chrome.tabs.get(outside.id)).url,'https://example.com/user-tab');
+ const first=await manager.acquireIdentity('WebHelm');
+ const second=await manager.acquireIdentity('WebHelm');
+ assert.notEqual(first.tabId,second.tabId,'lazy pool expands for concurrent work');
+});
+
+test("legacy idle compaction fails closed if daemon ownership is unknown and preserves leased tabs",async()=>{
+ const chrome=fakeChrome(),manager=new WorkspaceManager(chrome);
+ const state=await manager.create('WebHelm',8);
+ const leased=await manager.acquireIdentity('WebHelm');
+ const leasedId=leased.tabId;
+ const old=[];
+ for(let i=0;i<4;i++){
+  const tab=await chrome.tabs.create({url:manager.idleUrl('WebHelm'),active:false});
+  await chrome.tabs.group({groupId:state.groupId,tabIds:[tab.id]});old.push(tab.id);
+ }
+ const before=await manager.status('WebHelm');
+ assert.equal(before.idle,4);
+ await manager.ensureWorkspace('WebHelm');
+ assert.equal((await manager.status('WebHelm')).idle,4,'unknown ownership must not close tabs');
+ manager.setOwnershipProvider(async()=>[{tabId:old[0],tabIds:[]}]);
+ await manager.ensureWorkspace('WebHelm');
+ const after=await manager.status('WebHelm');
+ assert.ok(after.tabIds.includes(leasedId));
+ assert.ok(after.tabIds.includes(old[0]),'Session-owned idle identity is retained');
+ assert.equal(after.leased,1);
+ assert.equal(after.idle,2,'one seed and one occupied idle tab remain');
+});

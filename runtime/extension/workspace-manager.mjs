@@ -107,15 +107,25 @@ export class WorkspaceManager extends WorkspaceAdoption {
 
   async reconcilePool(name, groupId, poolSize) {
     const tabs = await this.groupTabs(groupId);
-    const { idle } = this.classify(name, tabs);
+    const { idle, leased } = this.classify(name, tabs);
 
-    // poolSize is a maximum concurrent capacity, not a target tab count.
-    // Only remove surplus idle tabs when shrinking; never refill a lazy pool.
-    const removableIdle = idle.filter(tab => !tab.active);
-    if (this.poolTabCount(tabs) > poolSize && removableIdle.length) {
-      const removable = Math.min(removableIdle.length, this.poolTabCount(tabs) - poolSize);
-      await this.chrome.tabs.remove(removableIdle.slice(0, removable).map((tab) => tab.id));
-    }
+    // Older releases eagerly created poolSize Idle Tabs. Capacity is now lazy:
+    // keep one idle seed (or the active idle tab) and expand only on demand.
+    // Never compact if daemon ownership is unknown: a Session can temporarily
+    // display an idle URL while still owning its tab.
+    if (idle.length <= 1 && this.poolTabCount(tabs) <= poolSize) return;
+    const sessions = await this.getDaemonSessions();
+    if (!Array.isArray(sessions)) return;
+    const occupied = new Set(sessions.flatMap(s => [s.tabId, ...(s.tabIds || [])])
+      .filter(id => Number.isInteger(Number(id)) && id !== null).map(Number));
+    const seed = idle.find(tab => tab.active) || idle.find(tab => !occupied.has(tab.id));
+    const keep = new Set(seed ? [seed.id] : []);
+    const removable = idle.filter(tab => !tab.active && !occupied.has(tab.id) && !keep.has(tab.id));
+    // Do not remove leased Tabs or tabs owned by other Chrome groups. If the
+    // pool was shrunk below the number of leased tabs, let releases drain it.
+    const wantedIdle = leased.length >= poolSize ? 0 : 1;
+    const excess = Math.max(0, idle.length - wantedIdle);
+    if (excess) await this.chrome.tabs.remove(removable.slice(0, excess).map(tab => tab.id));
   }
 
   async status(name) {

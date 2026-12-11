@@ -39,6 +39,10 @@ test('persistent Idle server exposes only the public asset allowlist',async t=>{
  assert.equal(await (await fetch(origin+'/health')).text(),'webhelm-idle-v1');
  const page=await fetch(origin+'/helm.html?role=idle&workspace=WeChat');
  assert.equal(page.status,200);assert.equal(page.headers.get('x-frame-options'),'DENY');
+ const csp=page.headers.get('content-security-policy');
+ assert.match(csp,/connect-src 'self' https:\/\/api\.qili2\.com;/);
+ assert.doesNotMatch(csp,/webhelm-commerce-production/);
+ assert.match(csp,/img-src 'self' https: blob: data:/);
  assert.equal((await fetch(origin+'/manifest.json')).status,404);
  assert.equal((await fetch(origin+'/service-worker.mjs')).status,404);
  assert.equal((await fetch(origin+'/health',{method:'POST'})).status,403);
