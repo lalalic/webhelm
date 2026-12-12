@@ -269,6 +269,23 @@ test('regression: idle and WebHelm management tabs never appear as user Sessions
   assert.deepEqual(result.sessions,rows,'UI filtering must not mutate daemon Session data');
 });
 
+test('credits topup accepts every published catalog price including $1 and rejects unsupported prices',async()=>{
+ for(const cents of [100,500,1000,2000]){
+  const {channel}=build();
+  await channel.poll([]);
+  const command=await channel.requestCommerce('credits-topup',cents);
+  const pending=await channel.poll([]);
+  assert.equal(command.id,pending.id);
+  assert.equal(pending.cents,cents);
+  assert.equal(pending.action,'credits-topup');
+ }
+ for(const cents of [0,99,101,250,3000]){
+  const {channel}=build();
+  await channel.poll([]);
+  await assert.rejects(channel.requestCommerce('credits-topup',cents),/Invalid topup amount/);
+ }
+});
+
 test('pack-remove carries validated identity and completion data without requiring a version',async()=>{
  const {channel}=build();await channel.poll([]);
  await assert.rejects(channel.requestCommerce('pack-remove',undefined,'../bad',undefined,'Official'),/Invalid pack/);

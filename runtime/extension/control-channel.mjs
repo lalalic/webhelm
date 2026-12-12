@@ -120,7 +120,7 @@ export class ControlChannel {
         const template=healagent&&typeof healagent==='object'&&!Array.isArray(healagent)&&Object.keys(healagent).every(k=>['template','instructions','system_prompt','user_prompt'].includes(k))&&validString(healagent.template)&&healagent.template.includes('{system_prompt}')&&healagent.template.includes('{user_prompt}')&&[healagent.instructions??'',healagent.system_prompt??'',healagent.user_prompt??''].every(v=>typeof v==='string'&&v.length<=16386&&!v.includes('\0'));
         if(!legacy&&!template)throw Error('Invalid HealAgent command');
       }
-      if(action==='credits-topup'&&![500,1000,2000].includes(cents))throw Error('Invalid topup amount');
+      if(action==='credits-topup'&&![100,500,1000,2000].includes(cents))throw Error('Invalid topup amount');
       const state=this.normalize(await this.read());
       if(state.request)throw Error('Another WebHelm operation is already running');
       if(!Number.isFinite(state.daemon?.seenAt)||this.now()-state.daemon.seenAt>=FRESH_MS)throw Error('WebHelm daemon is not responding');
