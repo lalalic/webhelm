@@ -192,3 +192,13 @@ trusted human event, and must not be used for mandatory human-only consent.
 It does not submit the surrounding form or invoke an Escalator.
 
 Progress messages are plain text, limited to 500 characters. The overlay is scoped to the selected owned tab, has a Cancel button (observed by the next call; callers must check the flag), and is cleared when the Action returns. Reissue the current message after navigation. Never include secrets. Use a direct Action deadline via `--timeout-ms` for bounded interactive waits.
+
+## Platform-neutral operator-mediated security input
+
+Use prepare_secure_input({origin, path, selector}) in an owned tab to prepare
+a native HTML password input for the operator or browser password manager.
+It verifies exact HTTPS origin/path and a unique visible enabled password
+field, focuses it without reading its value, and returns the versioned receipt
+{"version":1,"status":"user_input_required","filled":false}. This is not an
+automatic credential fill. The caller stops for the operator and does not
+inspect or submit during entry. Existing OAuth secure_fill is unchanged.

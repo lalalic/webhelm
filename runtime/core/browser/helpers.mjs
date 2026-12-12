@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import {SHARED_LOCAL_ROOT} from '../../config-paths.mjs';
 import {secureFillFromFile} from './secure-fill.mjs';
 import {appendOperationReceipt} from '../demo/operation-events.mjs';
+import {prepareSecureInput} from './prepare-secure-input.mjs';
 import {browserSnapshot} from './snapshot.mjs';
 import {progressExpression,progressId} from './progress-overlay.mjs';
 import {validateExtensionCommand,loadUserHelpers} from '../../user-helpers.mjs';
@@ -204,6 +205,14 @@ function makeHelpers(s){
       return {checked:true,clicked:true};
     })()`,target);
   },
+  async prepare_secure_input(input){
+    const target=s.targetId;
+    return prepareSecureInput({
+      target:input,
+      owned:()=>!!target&&!s.poisoned&&!s.closing&&s.targetId===target&&s.targets.has(target),
+      evaluate:expression=>evaluate(s,expression,target),
+    });
+  },
   async secure_fill(securityInputFile){
     const target=s.targetId;
     const current=async()=>evaluate(s,'location.href',target);
@@ -334,7 +343,7 @@ function makeHelpers(s){
  // A rejected async VM execution does not cancel browser operations it
  // already started. Keep their tab ownership until those operations settle.
  const effectHelpers=new Set(['js','goto_url','wait_for_response','new_tab','close_tab','fill_input','native_click','press_key','add_init_script','list_frames','js_in_frame',
-   'click','capture_screenshot','snapshot','type_text','upload_file','switch_tab','activate_tab','set_focus_emulation','secure_fill','require_user_agree','show_progress',
+   'click','capture_screenshot','snapshot','type_text','upload_file','switch_tab','activate_tab','set_focus_emulation','secure_fill','prepare_secure_input','require_user_agree','show_progress',
    'design_mode.enter','design_mode.exit']);
  const guardHelper=(helper,hasEffect)=>(...args)=>{
    if(s.poisoned || s.closing)throw Error('Session execution expired or closing');
