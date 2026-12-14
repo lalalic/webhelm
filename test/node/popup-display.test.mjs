@@ -30,6 +30,18 @@ test('popup displays persisted Keep Alive sites even if old worker omits keptSit
   assert.deepEqual((await readKeptSites(chrome,[{...site,status:'login_required'}]))[0].status,'login_required');
 });
 
+test('popup migrates historic unknown failures without a red login or paused state',async()=>{
+  const site={id:'https://creator.xiaohongshu.com',url:'https://creator.xiaohongshu.com',
+    enabled:true,revision:'current'};
+  const chrome=fakeChrome([site]);
+  chrome.snapshot.local[SITE_STATUS_KEY]={[site.id]:{
+    revision:'current',status:'failed',reason:'unknown',paused:true}};
+  const [check]=await readKeptSites(chrome);
+  assert.equal(check.status,'unknown');
+  assert.equal(check.paused,undefined);
+  assert.equal(check.reason,'unknown');
+});
+
 test('Keep Alive site fallback ignores invalid state and removes only requested site',async()=>{
   const a={id:'https://channels.weixin.qq.com',url:'https://channels.weixin.qq.com',enabled:true};
   const b={id:'https://www.tiktok.com',url:'https://www.tiktok.com',enabled:true};

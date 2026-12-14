@@ -34,7 +34,7 @@ test('kept website stores its page path but not query tokens or lease state',asy
   assert.equal(JSON.stringify(local).includes('secret'),false);
   const saved=(await listKeptSites(chrome))[0];
   await reportKeptSite(chrome,{id:site.id,revision:saved.revision,status:'login_required',platform:'xhs'});
-  assert.equal((await sitesWithStatus(chrome))[0].status,'failed');
+  assert.equal((await sitesWithStatus(chrome))[0].status,'login_required');
   await setKeptSite(chrome,site.url,false);
   assert.equal((await listKeptSites(chrome)).length,0);
   await setKeptSite(chrome,site.url,true);
@@ -60,18 +60,19 @@ test('scheduler checks one site at a time, handles login-required, throttles ret
   assert.deepEqual(await scheduler.tick(),{deferred:true});
   assert.equal(runs,0);
   allowed=true;
-  assert.equal((await scheduler.tick()).status,'failed');
+  assert.equal((await scheduler.tick()).status,'login_required');
   assert.equal(runs,1);
-  assert.equal(reports[0].status,'failed');
-  timestamp+=299999;
-  assert.deepEqual(await scheduler.tick(),{idle:true});
-  timestamp+=86400000;
+  assert.equal(reports[0].status,'login_required');
+  timestamp+=1799999;
   assert.deepEqual(await scheduler.tick(),{idle:true});
   assert.equal(runs,1);
-  assert.equal(reports[0].paused,true);
-  registration={...site,revision:'two'};
-  assert.equal((await scheduler.tick()).status,'failed');
+  timestamp+=1;
+  assert.equal((await scheduler.tick()).status,'login_required');
   assert.equal(runs,2);
+  assert.equal(reports[0].paused,false);
+  registration={...site,revision:'two'};
+  assert.equal((await scheduler.tick()).status,'login_required');
+  assert.equal(runs,3);
 });
 
 test('scheduler does not guess login success if platform returns no recognized status',async()=>{
@@ -79,7 +80,7 @@ test('scheduler does not guess login success if platform returns no recognized s
   const scheduler=createSiteKeepaliveScheduler({listSites:async()=>[site],report:async r=>reports.push(r),
     resolve,run:async()=>({ok:true})});
   await scheduler.tick();
-  assert.equal(reports[0].status,'failed');
+  assert.equal(reports[0].status,'unknown');
 });
 
 test('extension popup can toggle only a live leased tab; site opens saved path without query',async()=>{
@@ -125,19 +126,25 @@ test('keep-alive registration is restricted to the WebHelm workspace, including 
   assert.deepEqual(await listKeptSites(chrome),[]);
 });
 
-test('every non-alive result pauses immediately, only alive schedules again',async()=>{
+test('transient failures retry with bounded delay and recover without manual resume',async()=>{
   for (const reason of ['unknown','login_required','error','invalid']) {
     let timestamp=1000,runs=0,registration={...site,revision:'one'};
     const reports=[];
     const scheduler=createSiteKeepaliveScheduler({listSites:async()=>[registration],report:async r=>reports.push(r),
-      resolve,now:()=>timestamp,run:async()=>{runs++;if(runs===1&&reason==='error')throw Error('transient');return {status:runs===1?reason:'alive'};}});
-    assert.equal((await scheduler.tick()).status,'failed');
-    assert.equal(reports.at(-1).paused,true);
-    timestamp+=86400000;
+      resolve,now:()=>timestamp,run:async()=>{
+        runs++;
+        if(runs===1&&reason==='error')throw Error('transient');
+        return {status:runs===1?reason:'alive'};
+      }});
+    const expected=reason==='invalid'?'unknown':reason;
+    assert.equal((await scheduler.tick()).status,expected);
+    assert.equal(reports.at(-1).paused,false);
+    const delay=expected==='login_required'?1800000:300000;
+    timestamp+=delay-1;
     assert.deepEqual(await scheduler.tick(),{idle:true});
-    assert.equal(runs,1);
-    registration={...site,revision:'two'};
+    timestamp+=1;
     assert.equal((await scheduler.tick()).status,'alive');
+    assert.equal(runs,2);
     timestamp+=1800000;
     assert.equal((await scheduler.tick()).status,'alive');
   }
@@ -148,7 +155,7 @@ test('release failure fences even a new revision and retries only original clean
   const scheduler=createSiteKeepaliveScheduler({listSites:async()=>[registration],report:async()=>{},
     resolve,now:()=>timestamp,recover:async id=>{assert.equal(id,'old-session');return ++releases===2;},
     run:async()=>{runs++;return runs===1?{status:'release_error',releaseSessionId:'old-session'}:{status:'alive'};}});
-  assert.equal((await scheduler.tick()).status,'failed');
+  assert.equal((await scheduler.tick()).status,'release_error');
   registration={...site,revision:'two'};
   timestamp+=60000;
   assert.deepEqual(await scheduler.tick(),{idle:true});
@@ -158,7 +165,7 @@ test('release failure fences even a new revision and retries only original clean
   assert.equal(runs,2);
 });
 
-test('paused state survives daemon restart and explicit resume invalidates stale reports',async()=>{
+test('legacy paused failure recovers on daemon restart and old revisions remain fenced',async()=>{
   const {chrome,session}=mockChrome();
   const registered=await setKeptSite(chrome,site.url,true);
   const revision=registered.sites[0].revision;
@@ -167,13 +174,13 @@ test('paused state survives daemon restart and explicit resume invalidates stale
   let runs=0;
   const scheduler=createSiteKeepaliveScheduler({listSites:()=>sitesWithStatus(chrome),report:r=>reportKeptSite(chrome,r),
     resolve,run:async()=>{runs++;return {status:'alive'};}});
-  assert.deepEqual(await scheduler.tick(),{idle:true});
-  assert.equal(runs,0);
-  await setKeptSite(chrome,site.url,true);
-  assert.equal((await sitesWithStatus(chrome))[0].paused,false);
-  assert.deepEqual(await reportKeptSite(chrome,{id:site.id,revision,status:'login_required',paused:true}),{ignored:true});
   assert.equal((await scheduler.tick()).status,'alive');
   assert.equal(runs,1);
+  assert.equal((await sitesWithStatus(chrome))[0].paused,false);
+  await setKeptSite(chrome,site.url,true);
+  assert.deepEqual(await reportKeptSite(chrome,{id:site.id,revision,status:'login_required',paused:true}),{ignored:true});
+  assert.equal((await scheduler.tick()).status,'alive');
+  assert.equal(runs,2);
 });
 
 test('active-tab add works without a leased session, deduplicates and verifies the current page',async()=>{
@@ -203,10 +210,10 @@ test('active-tab add works without a leased session, deduplicates and verifies t
   tab={id:11,url:'chrome://settings/',title:'Settings'};
   await assert.rejects(rpc('workspace.control.site.addActive',args),/Active HTTPS tab changed/);
 });
-test('offline means heartbeat failure, not pending or unsupported',()=>{
-  for(const status of ['failed','login_required','unknown','error','release_error'])
-    assert.equal(siteIsOffline({status}),true,status);
-  for(const status of ['alive','pending','unsupported'])
+test('offline means confirmed login required, never inconclusive heartbeat',()=>{
+  assert.equal(siteIsOffline({status:'login_required'}),true);
+  assert.equal(siteIsOffline({status:'failed',reason:'login_required'}),true);
+  for(const status of ['failed','unknown','error','release_error','alive','pending','unsupported'])
     assert.equal(siteIsOffline({status}),false,status);
   assert.equal(documentTitle('https://example.com/?token=private'),'');
   assert.equal(documentTitle('  Example document  '),'Example document');

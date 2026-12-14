@@ -13,6 +13,11 @@ export async function runWorkspaceScenario({RUNTIME_VERSION, attach, beforeMigra
   console.log('PRIVATE CDP PASS: default CDP absent, local diagnostics helper works, forbidden lifecycle command rejected');
 
   workerSid=await attach(worker.targetId);
+  // New installations use the loopback Idle origin; older Chrome profiles
+  // may still use the extension URL. Both must preserve the same leased tab.
+  const idleOrigin=await evaluate(workerSid,
+    "chrome.storage.local.get('webhelm.idle-origin.v1').then(r=>r['webhelm.idle-origin.v1'])");
+  const idleUrl=name=>`${idleOrigin||'chrome-extension://'+EXTENSION_ID}/helm.html?workspace=${encodeURIComponent(name)}&role=idle`;
   const badgeText=()=>evaluate(workerSid,'chrome.action.getBadgeText({})');
   assert.equal(await waitFor(async()=>await badgeText()==='1'?'1':null,'badge one Session'),'1');
   await waitFor(async()=>{
@@ -31,7 +36,7 @@ export async function runWorkspaceScenario({RUNTIME_VERSION, attach, beforeMigra
   const recoveryLease=await rpc(workerSid,'workspace.acquireIdentity',{name:'WebHelm'});
   await rpc(workerSid,'workspace.release',{name:'WebHelm',tabId:recoveryLease.tabId});
   const recoveredOrphan=await evaluate(workerSid,`chrome.tabs.get(${orphanTab.id})`);
-  assert.equal(recoveredOrphan.url,`chrome-extension://${EXTENSION_ID}/helm.html?workspace=WebHelm&role=idle`);
+  assert.equal(recoveredOrphan.url,idleUrl('WebHelm'));
   assert.equal(recoveredOrphan.id,orphanTab.id,'orphan recovery navigates the original Chrome tab');
   assert.equal((await rpc(workerSid,'workspace.status',{name:'WebHelm'})).physicalTabs,beforeRecovery,
     'orphan recovery neither replaces nor adds a managed tab');
@@ -59,13 +64,13 @@ export async function runWorkspaceScenario({RUNTIME_VERSION, attach, beforeMigra
   assert.equal(stopped.closed_tabs,0);
   const info=(await cdp('Target.getTargetInfo',{targetId:preservedTargetId})).targetInfo;
   assert.equal(info.targetId,preservedTargetId);
-  assert.equal(info.url,`chrome-extension://${EXTENSION_ID}/helm.html?workspace=WebHelm&role=idle`);
+  assert.equal(info.url,idleUrl('WebHelm'));
   assert.equal(await waitFor(async()=>await badgeText()==='0'?'0':null,'badge zero Sessions'),'0');
   console.log('SESSION CLOSE PASS: original CDP tab retained at helm.html idle:',preservedTargetId);
 
   const preLease=await rpc(workerSid,'workspace.acquireIdentity',{name:'WebHelm'});
   assert.match(preLease.identityUrl,new RegExp('tabId='+preLease.tabId+'(?:&|$)'));
-  assert.equal(preLease.idleUrl,`chrome-extension://${EXTENSION_ID}/helm.html?workspace=WebHelm&role=idle`);
+  assert.equal(preLease.idleUrl,idleUrl('WebHelm'));
   await rpc(workerSid,'workspace.release',{name:'WebHelm',tabId:preLease.tabId});
 
   await assert.rejects(request({op:'start',workspace:'VlogMusic'}),/does not exist|must provision/);
@@ -221,16 +226,14 @@ export async function runWorkspaceScenario({RUNTIME_VERSION, attach, beforeMigra
     'valid title changes are persisted');
   const loginRequired=await waitFor(async()=>{
     const state=await rpc(workerSid,'workspace.control.status');
-    return state.keptSites.find(entry=>entry.id===registeredOrigin && entry.status==='failed' && entry.reason==='login_required') || null;
+    return state.keptSites.find(entry=>entry.id===registeredOrigin && entry.status==='login_required' && entry.reason==='login_required') || null;
   },'platform heartbeat reports login required');
   assert.equal(loginRequired.platform,'e2e-platform');
-  const compact=await waitFor(async()=>evaluate(popupSid,`(()=>{const row=document.querySelector('.keepalive-row'),dot=row?.querySelector('.keepalive-status'),label=row?.querySelector('.keepalive-name'),remove=row?.querySelector('.keepalive-remove[aria-label^="Remove "]');return dot?.dataset.status==='offline'&&label&&remove&&row.children.length===4?{rowHeight:row.getBoundingClientRect().height,dotColor:getComputedStyle(dot).backgroundColor,greenLabel:label.classList.contains('is-logged-in'),removeLabel:remove.getAttribute('aria-label'),text:row.innerText,children:row.children.length}:null})()`),
+  const compact=await waitFor(async()=>evaluate(popupSid,`(()=>{const row=document.querySelector('.keepalive-row'),dot=row?.querySelector('.keepalive-status'),label=row?.querySelector('.keepalive-name'),remove=row?.querySelector('.keepalive-remove[aria-label^="Remove "]');return dot?.dataset.status==='offline'&&label&&remove&&row.children.length===3?{rowHeight:row.getBoundingClientRect().height,dotColor:getComputedStyle(dot).backgroundColor,greenLabel:label.classList.contains('is-logged-in'),removeLabel:remove.getAttribute('aria-label'),text:row.innerText,children:row.children.length}:null})()`),
     'compact red login-required site row');
   assert.ok(compact.rowHeight <= 32,'one-line site row stays compact');
-  assert.equal(compact.children,4,'paused row includes explicit resume control');
-  assert.equal(loginRequired.paused,true);
-  const resumeLabel=await evaluate(popupSid,"document.querySelector('.keepalive-row button[aria-label^=\"Resume heartbeat\"]')?.getAttribute('aria-label')");
-  assert.match(resumeLabel,/Resume heartbeat/);
+  assert.equal(compact.children,3,'automatic recovery does not require a resume control');
+  assert.equal(loginRequired.paused,false);
   assert.equal(compact.greenLabel,false);
   assert.equal(compact.dotColor,'rgb(174, 56, 73)');
   await waitFor(async()=>evaluate(workerSid,"chrome.action.getTitle({}).then(t=>t.includes('1 Keep Alive site offline'))"),'red toolbar offline indicator');
@@ -381,7 +384,7 @@ export async function runWorkspaceScenario({RUNTIME_VERSION, attach, beforeMigra
   const stillMain=(await cdp('Target.getTargetInfo',{targetId:main.target_id})).targetInfo;
   assert.equal(stillMain.targetId,main.target_id);
   const customIdle=(await cdp('Target.getTargetInfo',{targetId:custom.target_id})).targetInfo;
-  assert.equal(customIdle.url,`chrome-extension://${EXTENSION_ID}/helm.html?workspace=Custom&role=idle`);
+  assert.equal(customIdle.url,idleUrl('Custom'));
   console.log('GROUP CLEAN PASS: Custom session stopped; WebHelm session preserved');
 
   await waitFor(async()=>evaluate(popupSid,`(()=>{const row=[...document.querySelectorAll('.workspace-row')].find(r=>r.querySelector('.workspace-title strong')?.textContent==='Custom');return !!row&&!row.querySelector('.workspace-title button')&&document.querySelector('#message').textContent==='';})()`),'empty workspace hides clear control and success message');

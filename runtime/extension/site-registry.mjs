@@ -40,7 +40,19 @@ export function documentTitle(title, rawUrl) {
 }
 
 export function siteIsOffline(site) {
-  return ['failed','login_required','unknown','error','release_error'].includes(site?.status);
+  return site?.status==='login_required' ||
+    (site?.status==='failed' && site?.reason==='login_required');
+}
+
+// Legacy daemons stored every inconclusive heartbeat as "failed". Preserve
+// its specific evidence rather than labeling a timeout as a logged-out site.
+export function siteCheckStatus(state) {
+  const status=state?.status;
+  if (status==='failed')
+    return ['login_required','unknown','error','release_error'].includes(state.reason)
+      ?state.reason:'error';
+  return ['alive','login_required','unknown','error','release_error','unsupported','pending'].includes(status)
+    ?status:'pending';
 }
 
 export async function activeKeepAliveTab(chromeApi) {
@@ -115,10 +127,10 @@ export async function sitesWithStatus(chromeApi) {
     const old=legacy[SITE_STATUS_KEY]?.[site.id];
     const state=durable?.revision===site.revision ? durable :
       (!durable && old && (!old.checkedAt || old.checkedAt>=site.addedAt) ? old : {});
-    const failed=['failed','login_required','unknown','error','release_error'].includes(state.status);
-    return {...site,status:failed?'failed':state.status || 'pending',
-      paused:failed || state.paused===true,
-      ...(failed ? {reason:state.reason || state.status} : {}),
+    const status=siteCheckStatus(state);
+    return {...site,status,
+      paused:status==='unsupported',
+      ...(['login_required','unknown','error','release_error'].includes(status)?{reason:status}:{}),
       ...(state.checkedAt ? {checkedAt:state.checkedAt} : {}),
       ...(state.platform ? {platform:state.platform} : {})};
   });

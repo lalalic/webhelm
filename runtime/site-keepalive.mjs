@@ -9,6 +9,7 @@ export function heartbeatPageTitle(page,siteId) {
 
 const MAX_INTERVAL_MINUTES = 24 * 60;
 const MIN_INTERVAL_MINUTES = 5;
+const RETRY_INTERVAL_MS = 5 * 60000;
 
 function matchingOrigin(pattern, origin) {
   try { return new URL(String(pattern).replaceAll('*','webhelm-wildcard')).origin === origin; }
@@ -44,8 +45,8 @@ export function resolveSiteHeartbeat(site, names=listPlatforms, manifestFor=plat
   return null;
 }
 
-// Only positive login evidence permits another heartbeat. All failures pause
-// until a new registration revision is explicitly requested.
+// Transient page/Action failures must not permanently freeze monitoring.
+// Only positive login evidence is ever displayed as alive.
 export function createSiteKeepaliveScheduler({listSites, report, run, resolve=resolveSiteHeartbeat,
   now=Date.now, canRun=async()=>true, recover=async()=>true}) {
   const next = new Map();
@@ -70,7 +71,7 @@ export function createSiteKeepaliveScheduler({listSites, report, run, resolve=re
           if (cleanup.has(site.id)) continue;
           const previous=next.get(site.id);
           const current=previous?.revision === site.revision ? previous : null;
-          if (site.paused || current?.paused || (current && now() < current.at)) continue;
+          if (current?.paused || (current && now() < current.at)) continue;
           let plan;
           try {plan = resolve(site);} catch {plan=null; }
           if (!plan) {
@@ -87,12 +88,16 @@ export function createSiteKeepaliveScheduler({listSites, report, run, resolve=re
             title=documentTitle(result?.title);
             reason=['alive','login_required','unknown','release_error'].includes(result?.status)?result.status:'unknown';
           } catch { /* No secret URLs, cookies, or Action traces in the popup. */ }
-          const status=reason==='alive'?'alive':'failed';
-          const paused=status==='failed';
+          const status=['alive','login_required','unknown','release_error'].includes(reason)?reason:'error';
+          // Retry inconclusive checks soon; actual logout evidence is rechecked
+          // on the normal interval. A failed release fences further checks.
+          const intervalMs=['unknown','error'].includes(status)
+            ?Math.min(plan.intervalMs,RETRY_INTERVAL_MS):plan.intervalMs;
           if (reason==='release_error' && releaseSessionId)
             cleanup.set(site.id,{sessionId:releaseSessionId,at:now()+60000});
-          next.set(site.id,{at:paused?Infinity:now()+plan.intervalMs,revision:site.revision,paused});
-          await report({id:site.id,revision:site.revision,platform:plan.platform,status,reason,paused,...(status==='alive'&&title?{title}:{})});
+          next.set(site.id,{at:now()+intervalMs,revision:site.revision});
+          await report({id:site.id,revision:site.revision,platform:plan.platform,status,reason,paused:false,
+            ...(status==='alive'&&title?{title}:{})});
           return {id:site.id,status};
         }
         return {idle:true};

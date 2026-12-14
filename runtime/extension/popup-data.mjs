@@ -1,6 +1,6 @@
 // Pure display shaping. Keep pending work intact: folding never acknowledges,
 // cancels, retries or removes an entry from the durable queue.
-import {documentTitle, sitePage, activeKeepAliveTab} from "./site-registry.mjs";
+import {documentTitle, sitePage, activeKeepAliveTab, siteCheckStatus} from "./site-registry.mjs";
 export const SITE_STORAGE_KEY = 'webhelm.keepalive.sites.v1';
 export const SITE_STATUS_KEY = 'webhelm.keepalive.status.v1';
 
@@ -21,8 +21,9 @@ export function mergeKeptSites(persisted, statusById, reported) {
     if (validSite(site)) {
       const state=statusById?.[site.id];
       const valid=state && (state.revision===undefined || state.revision===site.revision);
-      const failed=valid&&['failed','login_required','unknown','error','release_error'].includes(state.status);
-      sites.set(site.id, {...site,status:failed?'failed':valid?state.status:'pending',...(failed||valid&&state.paused?{paused:true}:{}),...(failed?{reason:state.reason||state.status}:{})});
+      const status=valid?siteCheckStatus(state):'pending';
+      sites.set(site.id, {...site,status,...(status==='unsupported'?{paused:true}:{}),
+        ...(['login_required','unknown','error','release_error'].includes(status)?{reason:status}:{})});
     }
   }
   for (const site of Array.isArray(reported) ? reported : []) {
