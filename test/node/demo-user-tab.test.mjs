@@ -10,7 +10,13 @@ function harness() {
     {id:5,windowId:2,groupId:8,active:true,url:'https://www.youtube.com/watch?v=zyxwvutsrqp',title:'Another user video'},
     {id:6,windowId:1,groupId:7,active:false,url:'https://www.youtube.com/watch?v=anotherVideo',title:'Agent-owned Tab'},
   ];
+  let preparedState={};
+  let nextTabId=20;
   const chromeApi={
+    storage:{session:{
+      get:async key=>({[key]:preparedState[key]}),
+      set:async values=>{preparedState={...preparedState,...values}}
+    }},
     tabs:{
       get:async id=>({...tabs.find(t=>t.id===id)}),
       query:async filter=>tabs.filter(t=>
@@ -21,6 +27,14 @@ function harness() {
         if(props.active){for(const t of tabs)if(t.windowId===target.windowId)t.active=false}
         Object.assign(target,props);
         return {...target};
+      },
+      create:async props=>{
+        const tab={id:nextTabId++,windowId:props.windowId,groupId:-1,active:true,url:props.url};
+        for(const other of tabs)if(other.windowId===tab.windowId)other.active=false;
+        tabs.push(tab);return {...tab};
+      },
+      remove:async id=>{const index=tabs.findIndex(t=>t.id===id);
+        if(index>=0)tabs.splice(index,1);
       },
     },
     windows:{
@@ -74,4 +88,44 @@ test('rejects managed tabs, ambiguous targets, missing URLs and unsafe protocols
   await assert.rejects(demoUserTab(deps,{action:'select',url:'https://www.youtube.com/watch?v=zyxwvutsrqp'}),/ambiguous/);
   deps.setDisconnected();
   await assert.rejects(demoUserTab(deps,{action:'status'}),/disconnected/);
+});
+
+
+test('prepare/release owns only its new Demo Tab, preserves existing user and Session Tabs',async()=>{
+  const deps=harness();
+  const url='https://www.youtube.com/watch?v=yQNEKTOL_oA';
+  const prepared=await demoUserTab(deps,{action:'prepare',url});
+  assert.equal(prepared.prepared,true);
+  assert.equal(prepared.reused,false);
+  assert.equal((await demoUserTab(deps,{action:'verify',url})).match,true);
+  assert.equal(deps.tabs.find(t=>t.id===3).url,'https://www.youtube.com/watch?v=abcdefghijk');
+  await assert.rejects(demoUserTab(deps,{action:'release',tabId:3}),/unowned user Tab/);
+  await assert.rejects(demoUserTab(deps,{action:'release',tabId:4}),/unowned user Tab/);
+  const again=await demoUserTab(deps,{action:'prepare',url});
+  assert.equal(again.reused,true);
+  assert.equal(again.tab_id,prepared.tab_id);
+  const result=await demoUserTab(deps,{action:'release',tabId:prepared.tab_id});
+  assert.equal(result.closed,true);
+  assert.equal(deps.tabs.some(t=>t.id===prepared.tab_id),false);
+  assert.equal(deps.tabs.some(t=>t.id===3),true);
+  assert.equal(deps.tabs.some(t=>t.id===4),true);
+  await assert.rejects(demoUserTab(deps,{action:'release',tabId:prepared.tab_id}),/unowned/);
+});
+
+test('release refuses to close a Demo Tab navigated by user, even if owned',async()=>{
+  const deps=harness();
+  const tab=await demoUserTab(deps,{action:'prepare',url:'https://www.youtube.com/watch?v=yQNEKTOL_oA'});
+  const actual=deps.tabs.find(t=>t.id===tab.tab_id);
+  actual.url='https://example.com/user-navigation';
+  await assert.rejects(demoUserTab(deps,{action:'release',tabId:tab.tab_id}),/changed identity/);
+  assert.ok(deps.tabs.some(t=>t.id===tab.tab_id));
+});
+
+test('prepare rejects working from a leased Tab or a disconnected Extension',async()=>{
+  const deps=harness();
+  deps.tabs[0].active=false;
+  deps.tabs[1].active=true;
+  await assert.rejects(demoUserTab(deps,{action:'prepare',url:'https://www.youtube.com/watch?v=yQNEKTOL_oA'}),/ordinary user Tab/);
+  deps.setDisconnected();
+  await assert.rejects(demoUserTab(deps,{action:'prepare',url:'https://www.youtube.com/watch?v=yQNEKTOL_oA'}),/disconnected/);
 });

@@ -139,6 +139,8 @@ test('Demo user Tab control is available ONLY under webhelm demo, not as a gener
   assert.match(doc.stdout,/user_tab status/);
   assert.match(doc.stdout,/user_tab verify --url/);
   assert.match(doc.stdout,/user_tab select --url/);
+  assert.match(doc.stdout,/user_tab prepare --url/);
+  assert.match(doc.stdout,/user_tab release --tab-id/);
   for(const params of [
     ['demo','user_tab'],['demo','user_tab','select'],
     ['demo','user_tab','verify'],['demo','user_tab','status','--url','https://example.com'],

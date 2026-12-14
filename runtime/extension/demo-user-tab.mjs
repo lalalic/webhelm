@@ -1,6 +1,7 @@
-// Daemon-only, read-only/status + explicit exact-URL user Tab selection.
-// This is not a WebHelm Session helper: it can never lease, navigate or
-// close any user Tab and cannot activate agent-owned Workspace Tabs.
+// Demo-only ordinary user Tab management: explicit prepare/cleanup may
+// create and close a *recorded task-owned* temporary tab, never a user tab
+// that existed before the recording or any leased/agent-owned tab.
+const PREPARED_KEY = 'webhelm.demo.preparedTabs.v1';
 function exactHttpsUrl(raw) {
   if (typeof raw !== 'string' || raw.length > 2048) throw Error('An exact HTTPS user Tab URL is required');
   const url = new URL(raw);
@@ -9,7 +10,7 @@ function exactHttpsUrl(raw) {
 }
 export async function demoUserTab({chromeApi,manager,control},args={}) {
   const action = args.action;
-  if (!['status','verify','select'].includes(action)) throw Error('Unsupported Demo user Tab action');
+  if (!['status','verify','select','prepare','release'].includes(action)) throw Error('Unsupported Demo user Tab action');
   const state = await control.status();
   if (!state.connected) throw Error('WebHelm extension is disconnected from Runtime');
   const leased = new Set((state.sessions || []).flatMap(s => Array.isArray(s.tabIds) ? s.tabIds : [s.tabId])
@@ -34,7 +35,54 @@ export async function demoUserTab({chromeApi,manager,control},args={}) {
       window_id:visible?.windowId ?? null,url:visible?.url ?? null,
       title:visible?.title ?? null,chrome_window_focused:focused};
   }
+  // Records survive service-worker suspension, but never an Extension reload.
+  // Without the record, release must fail closed rather than close a user Tab.
+  const storage=chromeApi.storage?.session;
+  const saved=async()=>{
+    if (!storage) throw Error('Demo-owned user Tab session storage unavailable');
+    const value=(await storage.get(PREPARED_KEY))?.[PREPARED_KEY];
+    return value && typeof value==='object' ? value : {};
+  };
+  const persist=async value=>storage.set({[PREPARED_KEY]:value});
+  if (action==='release') {
+    const id=args.tabId;
+    if (!Number.isSafeInteger(id)||id<1)throw Error('A task-owned Demo Tab ID is required');
+    const tracked=await saved();
+    const previous=tracked[String(id)];
+    if (!previous)throw Error('Refusing to close an unowned user Tab');
+    const current=await chromeApi.tabs.get(id).catch(()=>null);
+    if(current && (current.url!==previous.url || !(await isUserTab(current))))
+      throw Error('Demo Tab changed identity or ownership; refuse to close it');
+    if(current) await chromeApi.tabs.remove(id);
+    delete tracked[String(id)];
+    await persist(tracked);
+    return {released:true,tab_id:id,closed:Boolean(current)};
+  }
   const exact = exactHttpsUrl(args.url);
+  if (action==='prepare') {
+    if(!focused || !visible)throw Error('Focus an existing ordinary user Tab before preparing a Demo Tab');
+    const tracked=await saved();
+    for(const [key,record] of Object.entries(tracked)){
+      if(record?.url!==exact)continue;
+      const existing=await chromeApi.tabs.get(Number(key)).catch(()=>null);
+      if(existing?.url===exact && await isUserTab(existing)){
+        await chromeApi.tabs.update(existing.id,{active:true});
+        await chromeApi.windows.update(existing.windowId,{focused:true});
+        return {prepared:true,reused:true,tab_id:existing.id,window_id:existing.windowId,url:exact};
+      }
+      delete tracked[key];
+    }
+    // Only this newly created tab is eligible for later release. Neither
+    // Session tabs nor unrelated preexisting user tabs can be closed.
+    const created=await chromeApi.tabs.create({windowId:last.id,url:exact,active:true});
+    if(!Number.isSafeInteger(created?.id)||!Number.isSafeInteger(created?.windowId)) {
+      throw Error('Cannot confirm newly prepared Demo Tab');
+    }
+    tracked[String(created.id)]={url:exact,window_id:created.windowId};
+    await persist(tracked);
+    return {prepared:true,reused:false,tab_id:created.id,window_id:created.windowId,
+      url:exact,physical_screen_unlocked:'CHECK_WITH_NEO_APP_DEMO'};
+  }
   if (action === 'verify') {
     return {match:visible?.url === exact,focused_user_tab:Boolean(visible),
       tab_id:visible?.id ?? null,url:visible?.url ?? null,chrome_window_focused:focused};

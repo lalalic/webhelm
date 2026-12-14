@@ -32,6 +32,18 @@ Overlays work without recording and are represented only in captured frame compo
 `webhelm demo user_tab verify --url https://www.youtube.com/watch?v=...`
 compares its exact URL and focused window against the expected user Tab.
 `webhelm demo user_tab select --url https://www.youtube.com/watch?v=...`
+For fully code-driven Demos where an ordinary Tab does not yet exist in
+the WebHelm managed Chrome profile, use `webhelm demo user_tab prepare
+--url https://www.youtube.com/watch?v=...` to open a *temporary Demo-owned
+ordinary user Tab* and record its returned `tab_id`. This is NOT a leased
+Session. After finishing the Demo, call `webhelm demo user_tab release
+--tab-id ID`. Release closes only the exact task-created Tab whose ID/URL
+are registered in the Extension's temporary storage; it refuses to close a
+preexisting user Tab, managed Tab, or any Tab the user navigated away from
+its original URL. Status/select/verify never navigate. If the Extension
+reloads and loses its temporary registry, release fails closed rather than
+close a different tab; the orphan can be closed manually.
+
 activates one **existing**, uniquely matching HTTPS user Tab and verifies the
 result. The last action deliberately changes focus; use only when the Demo
 requires showing user browsing. Neither command opens a new Tab, navigates,
