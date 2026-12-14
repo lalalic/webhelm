@@ -179,7 +179,7 @@ Commands:
   clear|pause|resume|status
   wait --ms 0..30000
   start_recording --output-dir DIR [--fps 1..30]
-  stop_recording --output-dir DIR --markcut PATH [--render|--no-render] [--no-voice]
+  stop_recording --output-dir DIR --markcut PATH [--render|--no-render] [--no-voice] [--layers composited|separate]
 
 Start uses daemon-owned live CDP screencast frames before Demo events and errors
 when actual video is unavailable. stop writes capture.mp4, timeline.json and

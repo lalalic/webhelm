@@ -79,8 +79,12 @@ test('encodes live CDP JPEG frames into a valid bounded H.264 capture', async() 
       protocol: 'webhelm.demo/1', recording_started_at_unix_ms: capture.startedWall + 10,
       recording_ended_at_unix_ms: Date.now(), screen_points: { width: 320, height: 180 }, events: [],
     };
-    const result = await capture.stop({ destination: output, timeline, markcut, voice: false });
+    timeline.events.push({command:'caption',relative_ms:200,text:'This localized caption belongs to the Capture MD'});
+    const result = await capture.stop({ destination: output, timeline, markcut, voice: false, layers:'separate' });
     assert.equal(result.verified, true);
+    assert.equal(timeline.layer_mode,'separate');
+    const sourceMetadata=JSON.parse(await fs.readFile(path.join(output,'markcut/events.json'),'utf8'));
+    assert.match(sourceMetadata.overlay,/separate: original video/);
     const probe = spawnSync('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', path.join(output, 'capture.mp4')], { encoding: 'utf8' });
     assert.equal(probe.status, 0, probe.stderr);
     const media = JSON.parse(probe.stdout);

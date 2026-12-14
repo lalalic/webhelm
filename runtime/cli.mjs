@@ -345,10 +345,14 @@ async function main(args = process.argv.slice(2)) {
   if (group === 'demo') {
     const sessionId = command;
     const demoCommand = args[2];
+    const optionLayerInvalid = argv => {
+      const index = argv.indexOf('--layers');
+      return index !== -1 && !['composited', 'separate'].includes(argv[index + 1]);
+    };
     const valueOptions={step:['--title'],spotlight:['--ref','--label','--text'],annotate:['--ref','--label','--text'],
       caption:['--text'],say:['--text'],cursor:['--ref','--label'],highlight:['--ref','--label'],wait:['--ms'],
       clear:[],pause:[],resume:[],status:[],start_recording:['--output-dir','--fps'],
-      stop_recording:['--output-dir','--markcut']};
+      stop_recording:['--output-dir','--markcut','--layers']};
     const allowed=valueOptions[demoCommand];
     if(!allowed)throw Error(`unknown Demo command: ${String(demoCommand||'')}`);
     const booleanOptions=demoCommand==='stop_recording'?['--render','--no-render','--no-voice']:[];
@@ -360,6 +364,7 @@ async function main(args = process.argv.slice(2)) {
       }else if(!booleanOptions.includes(option))throw Error(`unsupported ${demoCommand} option: ${option}`);
     }
     if(has(args,'--render')&&has(args,'--no-render'))throw Error('Choose --render or --no-render, not both');
+    if (optionLayerInvalid(args)) throw Error('--layers must be composited or separate');
     await requireCliSession(sessionId);
     const option = name => arg(args, name);
     return emit(await request({
@@ -369,7 +374,7 @@ async function main(args = process.argv.slice(2)) {
         label:option('--label'), ms:option('--ms') === undefined ? undefined : Number(option('--ms')),
       },
       output_dir:option('--output-dir'), markcut:option('--markcut'),
-      render:has(args,'--render') || !has(args,'--no-render'), voice:!has(args,'--no-voice'),
+      render:has(args,'--render') || !has(args,'--no-render'), voice:!has(args,'--no-voice'), layers:option('--layers')||'composited',
       fps:option('--fps') === undefined ? undefined : Number(option('--fps')),
     }));
   }

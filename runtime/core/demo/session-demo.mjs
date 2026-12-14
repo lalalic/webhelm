@@ -143,6 +143,7 @@ async function demoRequest(req) {
             markcut: req.markcut,
             render: req.render === true,
             voice: req.voice !== false,
+            layers: req.layers || 'composited',
             fps: integerOption(req.fps === undefined ? 15 : req.fps, 'fps', 1, 30),
             markcut: requiredPathOption(req.markcut, 'markcut'),
           });

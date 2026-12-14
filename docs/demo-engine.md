@@ -26,6 +26,19 @@ Fresh `data-ref` values come from `snapshot()` and are resolved only against the
 
 Overlays work without recording and are represented only in captured frame composition. Step and caption persist until replaced or cleared. Spotlight/annotation persist until replaced/cleared; highlight expires after 650 ms; cursor is shown for 480 ms. FFmpeg scales CSS-pixel target frames to actual screencast pixel dimensions, and the encoder adds a short last-frame hold only when needed so recorded events and visible effects are not clipped.
 
+## Localization without baked-in overlays
+
+Use the optional Demo stop flag --layers separate. This preserves the original
+CDP H.264 recording with no FFmpeg overlay composition; the full timed Demo event
+timeline still includes observed target frames and text, and narration audio is
+a separate Markcut track. The existing default --layers composited is backward
+compatible. For a Market Capture, after the default video is VERIFIED, import the transient timeline evidence into
+the Capture ID's own Markcut MD (localization frontmatter) via the Market
+capture-localization script. Native timeline.json and the generated Markcut
+video.md are evidence/export artifacts, not another editable localization
+source. Localization uses Markcut native variant overrides as post-production from the verified default video. This does not change the fact that CDP records only the Session tab;
+use Neo.app Demo for full-display recordings.
+
 ## Safety and cleanup
 
 Each command is serialized on the owning Session mutex. CDP screencast callbacks filter by CDP `sessionId`, so another Session or tab is untouched. Capture brings the Session's active target to the foreground so CDP can render it; switching targets during recording is rejected. Outside recording, Demo follows the Session's current active target. Normal stop, close, idle expiry, export failure, capture failure, and daemon process cleanup dispose the encoder, remove its listener, and clear Demo state before tab release; release failure leaves Session ownership available for retry without closing unrelated tabs or changing the signed-in profile.

@@ -175,7 +175,7 @@ export async function exportMarkcut(captureFile, timeline, outputDir, options = 
   const videoMd = path.join(output, 'video.md');
   await fs.writeFile(videoMd, `${lines.join('\n')}\n`, { mode: 0o600 });
   const manifest={protocol:timeline.protocol,recording:timeline,video:meta,generated_speech:generatedSpeech,
-    overlay:'already composited by WebHelm FFmpeg into screen.mp4',
+    overlay:options.layers === 'separate' ? 'separate: original video has no demo overlays; events are for locale-specific rendering' : 'already composited by WebHelm FFmpeg into screen.mp4',
     unspoken_say_events:generatedSpeech.some(item=>Object.hasOwn(item,'pending_text'))};
   await fs.writeFile(path.join(output, 'events.json'), JSON.stringify(manifest, null, 2), { mode: 0o600 });
   await run(markcut, ['verify', videoMd], 60000);
@@ -280,7 +280,8 @@ export class DemoCapture {
     if (this.captureError) throw this.captureError;
   }
 
-  async stop({ destination, timeline, markcut, render, voice }) {
+  async stop({ destination, timeline, markcut, render, voice, layers = 'composited' }) {
+    if (!['composited','separate'].includes(layers)) throw Error('Unsupported Demo layers mode');
     if (!this.active) throw new Error('Demo capture not started');
     this.active = false;
     clearTimeout(this.timer);
@@ -295,7 +296,7 @@ export class DemoCapture {
       timeline.duration = sourceMeta.duration;
       timeline.width = sourceMeta.width;
       timeline.height = sourceMeta.height;
-      const filters = annotationFilters(timeline);
+      const filters = layers === 'composited' ? annotationFilters(timeline) : '';
       const captureFile = path.join(destination, 'capture.mp4');
       const requiredEnd = Math.max(0, ...(timeline.events || []).map(event => {
         const start = ((event.relative_ms || 0) + Number(timeline.video_time_offset_ms || 0)) / 1000;
@@ -304,14 +305,18 @@ export class DemoCapture {
       const pad = Math.max(0, requiredEnd + 0.1 - sourceMeta.duration);
       const tail = pad ? `tpad=stop_mode=clone:stop_duration=${pad.toFixed(3)},` : '';
       const vf = ['-vf', `${filters ? `${filters},` : ''}${tail}scale=trunc(iw/2)*2:trunc(ih/2)*2:in_range=pc:out_range=tv,format=yuv420p`];
+      // Clean-layer mode omits the annotation filters, but still normalizes
+      // MJPEG full-range H.264 to Markcut-compatible yuv420p for default video.
+      // Post-process localization variants reuse these same unmarked pixels.
       await run('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', this.sourceFile, ...vf, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '22', '-fs', String(MAX_CAPTURE_BYTES), '-pix_fmt', 'yuv420p', '-movflags', '+faststart', captureFile], 120000);
       await fs.chmod(captureFile, 0o600);
       await fs.unlink(this.sourceFile).catch(() => {});
       const finalMeta = await probeMedia(captureFile);
       timeline.duration = finalMeta.duration;
       timeline.achieved_fps = finalMeta.fps;
+      timeline.layer_mode = layers;
       await fs.writeFile(path.join(destination, 'timeline.json'), JSON.stringify(timeline, null, 2), { mode: 0o600 });
-      const exportResult = await exportMarkcut(captureFile, timeline, destination, { markcut, render, voice });
+      const exportResult = await exportMarkcut(captureFile, timeline, destination, { markcut, render, voice, layers });
       await fs.unlink(this.ownerFile).catch(() => {});
       this.succeeded = true;
       return { capture_mp4: captureFile, capture_return_code: 0, ...exportResult };
