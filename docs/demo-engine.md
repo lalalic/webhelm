@@ -24,7 +24,7 @@ webhelm session stop "$SESSION_ID"
 
 Fresh `data-ref` values come from `snapshot()` and are resolved only against the owning Session's currently active target. Labels use case-insensitive substring matching over safe accessible names on visible interactive nodes. Ref and label are mutually exclusive; missing, stale, ambiguous, invisible, zero-area, and cross-Session targets fail before Demo state changes. Target evaluation is read-only: Demo adds no DOM nodes/styles, focus, clicks, or listeners. WebHelm's ordinary `snapshot()` may set its existing temporary ref attributes, but the Demo Engine itself does not.
 
-Overlays work without recording and are represented only in captured frame composition. Step and caption persist until replaced or cleared. Spotlight/annotation persist until replaced/cleared; highlight expires after 650 ms; cursor is shown for 480 ms. FFmpeg scales CSS-pixel target frames to actual screencast pixel dimensions, and the encoder adds a short last-frame hold only when needed so recorded events and visible effects are not clipped.
+Overlays work without recording and are represented only in captured frame composition. Step and caption persist until replaced or cleared. Spotlight/annotation persist until replaced/cleared; highlight expires after 650 ms; cursor is a high-contrast yellow pointer guide: it travels for the first 450 ms and stays visible for 1,200 ms total. It cannot move the real mouse or click. Its timing and measured position remain in the clean-layer semantic timeline. FFmpeg scales CSS-pixel target frames to actual screencast pixel dimensions, and the encoder adds a short last-frame hold only when needed so recorded events and visible effects are not clipped.
 
 ## Ordinary user Tab control (Demo-only)
 
@@ -75,3 +75,28 @@ real H.264 encoding, probe failure, artifact layout and overwrite refusal.
 The real browser integration remains `node test/e2e/demo-engine.e2e.mjs`.
 These media gates are separate from the dependency-free npm publication tests;
 do not interpret a passing default test suite as proof of media encoding.
+
+## Real Action operation timeline for audio post-production
+
+When a WebHelm CLI Session performs actual supported click/fill/type/key
+helpers, its Demo records an execution-boundary time window, *not* the time an
+Agent submitted the command or the response it eventually read. Invoke
+`webhelm demo SESSION_ID operation_track_start`, then
+`webhelm demo SESSION_ID operation_track_stop` to capture independent
+`command:operation` events. The normal video Demo also stores these events
+on its own timeline while recording. Each event includes:
+`operation` (click/type/key), `at_unix_ms`, `earliest_ms`,
+`latest_ms`, `uncertainty_ms`, `timing_basis` and `relative_ms`.
+Only confirmed transport dispatch or DOM input callbacks are recorded;
+`secure_fill` never emits typing events and no input value, selector or key
+contents are stored. Direct arbitrary JavaScript operations that bypass
+instrumented helpers are not automatically claimed.
+
+For WebHelm's own video, convert to media time using
+`(event.at_unix_ms - capture_origin_unix_ms) / 1000`; this incorporates its
+already-exported `video_time_offset_ms`. For Neo.app whole-display video,
+use the **verified** Neo.app recording video origin instead. The timestamp
+window measures browser input dispatch acknowledgment, not pixel-perfect
+screen presentation. Do not add sound.operation before frame alignment and
+actual action evidence have been reviewed. Import or author audio clips only
+in the Capture ID's existing Markcut MD with native trackId:sound.operation.

@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {SHARED_LOCAL_ROOT} from '../../config-paths.mjs';
 import {secureFillFromFile} from './secure-fill.mjs';
+import {appendOperationReceipt} from '../demo/operation-events.mjs';
 import {browserSnapshot} from './snapshot.mjs';
 import {progressExpression,progressId} from './progress-overlay.mjs';
 import {validateExtensionCommand,loadUserHelpers} from '../../user-helpers.mjs';
@@ -89,8 +90,20 @@ function makeHelpers(s){
     }
     return false;
   },
-  async fill_input(selector,text){if(!await h.wait_for_element(selector))throw Error(`element not found: ${selector}`);return evaluate(s,`(()=>{const e=document.querySelector(${JSON.stringify(selector)});const set=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value')?.set;if(set)set.call(e,${JSON.stringify(String(text))});else e.textContent=${JSON.stringify(String(text))};e.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:${JSON.stringify(String(text))}}));e.dispatchEvent(new Event('change',{bubbles:true}));return true})()`)},
-  async click(selector){if(!await h.wait_for_element(selector))throw Error(`element not found: ${selector}`);return evaluate(s,`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.click();return true})()`)},
+  async fill_input(selector,text){
+    if(!await h.wait_for_element(selector))throw Error('element not found: '+selector);
+    const first_ms=Date.now();
+    const value=await evaluate(s,`(()=>{const e=document.querySelector(${JSON.stringify(selector)});const set=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value')?.set;if(set)set.call(e,${JSON.stringify(String(text))});else e.textContent=${JSON.stringify(String(text))};e.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:${JSON.stringify(String(text))}}));e.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+    if(value===true)appendOperationReceipt(s,{kind:'type',first_ms,last_ms:Date.now(),source:'dom_dispatch_ack',target_id:s.targetId});
+    return value;
+  },
+  async click(selector){
+    if(!await h.wait_for_element(selector))throw Error('element not found: '+selector);
+    const first_ms=Date.now();
+    const value=await evaluate(s,`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.click();return true})()`);
+    if(value===true)appendOperationReceipt(s,{kind:'click',first_ms,last_ms:Date.now(),source:'dom_dispatch_ack',target_id:s.targetId});
+    return value;
+  },
   async native_click(selector){
     if(typeof selector!=='string'||selector.length<1||selector.length>512)
       throw Error('Native click requires an exact CSS selector');
@@ -224,7 +237,9 @@ function makeHelpers(s){
       },
       insertText:async(secret)=>{
         if(s.targetId!==target)throw Error('Security input Session changed');
-        await cdp(s,'Input.insertText',{text:secret},target);
+        s.demoOperationSuppressed=true;
+        try { await cdp(s,'Input.insertText',{text:secret},target); }
+        finally { s.demoOperationSuppressed=false; }
       },
     });
   },

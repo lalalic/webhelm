@@ -362,7 +362,7 @@ async function main(args = process.argv.slice(2)) {
     };
     const valueOptions={step:['--title'],spotlight:['--ref','--label','--text'],annotate:['--ref','--label','--text'],
       caption:['--text'],say:['--text'],cursor:['--ref','--label'],highlight:['--ref','--label'],wait:['--ms'],
-      clear:[],pause:[],resume:[],status:[],start_recording:['--output-dir','--fps'],
+      clear:[],pause:[],resume:[],status:[],operation_track_start:[],operation_track_status:[],operation_track_stop:[],start_recording:['--output-dir','--fps'],
       stop_recording:['--output-dir','--markcut','--layers']};
     const allowed=valueOptions[demoCommand];
     if(!allowed)throw Error(`unknown Demo command: ${String(demoCommand||'')}`);

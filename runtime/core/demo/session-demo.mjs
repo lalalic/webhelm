@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {DemoCapture,requireMediaCommands} from '../../demo-capture.mjs';
 import {DemoEngine} from '../../demo-engine.mjs';
+import {operationTrackCommand} from './operation-events.mjs';
 export function createSessionDemo({sessions,evaluate,connectBrowser,sidFor}) {
 function demoTransport(s) {
   return {
@@ -83,6 +84,7 @@ async function demoRequest(req) {
       if (s.closing || s.poisoned) throw Error('session closing or expired');
       s.last_used_at = Date.now();
       const demoCommand = String(req.command || '');
+      if(demoCommand.startsWith('operation_track_'))return operationTrackCommand(s,demoCommand);
       if (String(req.command || '') === 'start_recording') {
         requiredPathOption(req.output_dir, 'start_recording output_dir');
         integerOption(req.fps === undefined ? 15 : req.fps, 'fps', 1, 30);

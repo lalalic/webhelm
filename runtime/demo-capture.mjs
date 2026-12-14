@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import {CURSOR_MS} from './demo-engine.mjs';
 
 const MAX_CAPTURE_BYTES = 256 * 1024 * 1024;
 const MAX_FRAME_BYTES = 16 * 1024 * 1024;
@@ -111,10 +112,17 @@ function annotationFilters(timeline) {
       const to = { x: target.x + Math.round(target.width / 2), y: target.y + Math.round(target.height / 2) };
       const from = cursor || { x: (points.width || 0) * scaleX / 2, y: (points.height || 0) * scaleY * 0.82 };
       const start=startAt(event);
-      const progress=`((t-${start.toFixed(3)})/0.48)`;
-      const x=`(${from.x}-9)+(${to.x}-${from.x})*${progress}`;
-      const y=`(${from.y}-9)+(${to.y}-${from.y})*${progress}`;
-      filters.push(`drawbox=x='${x}':y='${y}':w=18:h=18:color=lime@0.95:t=fill:${enabled(event, index, start + 0.48)}`);
+      // Move for 450ms, then hold a 1.2s high-contrast target marker.
+      // This is rendered only in post: it never moves the real OS pointer.
+      const duration=Math.max(0.1,Math.min(10,Number(event.duration_ms||CURSOR_MS)/1000));
+      const progress=`min(1,max(0,(t-${start.toFixed(3)})/0.45))`;
+      const cx=`min(iw-24,max(24,${from.x}+(${to.x}-${from.x})*${progress}))`;
+      const cy=`min(ih-24,max(24,${from.y}+(${to.y}-${from.y})*${progress}))`;
+      for(const [diameter,color] of [[44,'black@0.92'],[38,'yellow@0.98'],[10,'black@1'],[5,'white@1']]){
+        const x=`${cx}-${Math.round(diameter/2)}`;
+        const y=`${cy}-${Math.round(diameter/2)}`;
+        filters.push(`drawbox=x='${x}':y='${y}':w=${diameter}:h=${diameter}:color=${color}:t=fill:${enabled(event,index,start+duration)}`);
+      }
       cursor = to;
     }
   }
@@ -300,7 +308,7 @@ export class DemoCapture {
       const captureFile = path.join(destination, 'capture.mp4');
       const requiredEnd = Math.max(0, ...(timeline.events || []).map(event => {
         const start = ((event.relative_ms || 0) + Number(timeline.video_time_offset_ms || 0)) / 1000;
-        return start + (event.command === 'highlight' ? 0.65 : event.command === 'cursor' ? 0.48 : 0);
+        return start + (event.command === 'highlight' ? 0.65 : event.command === 'cursor' ? Number(event.duration_ms||CURSOR_MS)/1000 : 0);
       }));
       const pad = Math.max(0, requiredEnd + 0.1 - sourceMeta.duration);
       const tail = pad ? `tpad=stop_mode=clone:stop_duration=${pad.toFixed(3)},` : '';

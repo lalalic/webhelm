@@ -3,7 +3,7 @@ const TEXT_LIMIT = 1500;
 const WAIT_LIMIT = 30000;
 const EVENT_LIMIT = 5000;
 const HIGHLIGHT_MS = 650;
-const CURSOR_MS = 480;
+export const CURSOR_MS = 1200;
 const MAX_RECORDING_MS = 300000;
 
 const DEMO_COMMANDS = new Set([
@@ -259,6 +259,9 @@ export class DemoEngine {
       overlay.tooltip = command === 'annotate' ? event.text : undefined;
       overlay.expires_at_ms = command === 'highlight' ? event.at_unix_ms + HIGHLIGHT_MS : undefined;
     } else if (command === 'cursor') {
+      // Attention only: never synthesize pointer/click input or steal focus.
+      // Persist this duration with the measured DOM frame for clean-layer edits.
+      event.duration_ms = CURSOR_MS;
       const previous = overlay.cursor || {
         x: this.state.viewport.width / 2,
         y: this.state.viewport.height * 0.82,
