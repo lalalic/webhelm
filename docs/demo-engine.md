@@ -28,16 +28,19 @@ Overlays work without recording and are represented only in captured frame compo
 
 ## Localization without baked-in overlays
 
-Use the optional Demo stop flag --layers separate. This preserves the original
-CDP H.264 recording with no FFmpeg overlay composition; the full timed Demo event
-timeline still includes observed target frames and text, and narration audio is
-a separate Markcut track. The existing default --layers composited is backward
-compatible. For a Market Capture, after the default video is VERIFIED, import the transient timeline evidence into
-the Capture ID's own Markcut MD (localization frontmatter) via the Market
-capture-localization script. Native timeline.json and the generated Markcut
-video.md are evidence/export artifacts, not another editable localization
-source. Localization uses Markcut native variant overrides as post-production from the verified default video. This does not change the fact that CDP records only the Session tab;
-use Neo.app Demo for full-display recordings.
+WebHelm Demo supports optional --layers separate when stopping a recording. This
+omits FFmpeg's live annotation filters from the original CDP-tab video while
+preserving observed target positions, timestamps and speech events as read-only
+source evidence. The default --layers composited remains unchanged.
+
+For Market, the Capture Agent reads this evidence and authors the source-language
+positioned Overlay (component) and narration (script) nodes **directly within
+the Capture ID's own Markcut # video**, alongside verified original media. Only
+after the default video is VERIFIED can a Localization role add Markcut's
+native zh / zh-jsx overrides and # zh root in the **same** Capture MD. No
+conversion script or second editable timeline; recorder-generated timeline.json
+and video.md remain export receipts. Markcut owns Variant rendering. CDP
+captures only a Session tab; use Neo.app Demo for full macOS display footage.
 
 ## Safety and cleanup
 
