@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {demoUserTab} from '../../runtime/extension/demo-user-tab.mjs';
+import {readFile} from 'node:fs/promises';
 
 function harness() {
   let focused=true,windowID=1;
@@ -128,4 +129,10 @@ test('prepare rejects working from a leased Tab or a disconnected Extension',asy
   await assert.rejects(demoUserTab(deps,{action:'prepare',url:'https://www.youtube.com/watch?v=yQNEKTOL_oA'}),/ordinary user Tab/);
   deps.setDisconnected();
   await assert.rejects(demoUserTab(deps,{action:'prepare',url:'https://www.youtube.com/watch?v=yQNEKTOL_oA'}),/disconnected/);
+});
+
+
+test('daemon forwards exact task-owned tab ID to Extension for release',async()=>{
+  const daemon=await readFile(new URL('../../runtime/node-daemon.mjs',import.meta.url),'utf8');
+  assert.match(daemon,/case'demo-user-tab':return extensionCall\(null,'workspace\.control\.demo\.userTab',\{action:req\.action,url:req\.url,tabId:req\.tabId\}\)/);
 });
