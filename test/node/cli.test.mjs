@@ -133,6 +133,26 @@ test('help avoids setup, network and executing Actions even without a checkout',
   assert.equal(existsSync(empty),false);
 });
 
+test('Demo user Tab control is available ONLY under webhelm demo, not as a general Session API',()=>{
+  const doc=run('demo','--help');
+  assert.equal(doc.status,0,doc.stderr);
+  assert.match(doc.stdout,/user_tab status/);
+  assert.match(doc.stdout,/user_tab verify --url/);
+  assert.match(doc.stdout,/user_tab select --url/);
+  for(const params of [
+    ['demo','user_tab'],['demo','user_tab','select'],
+    ['demo','user_tab','verify'],['demo','user_tab','status','--url','https://example.com'],
+    ['demo','user_tab','select','--url'],['demo','user_tab','verify','--url','--other'],
+  ]){
+    const result=run(...params);
+    assert.equal(result.status,1,params.join(' '));
+    assert.match(result.stderr,/Usage: webhelm demo user_tab/);
+  }
+  const unknown=run('session','user_tab','status');
+  assert.equal(unknown.status,1);
+  assert.match(unknown.stderr,/unknown command: session user_tab status|usage:/i);
+});
+
 test('session tools validates arguments before IPC',()=>{
   for(const args of [['session','tools'],['session','tools','abc','--discovery-ms','5001'],['session','tools','abc','--discovery-ms','x'],['session','tools','abc','--other']]){
     const result=run(...args);

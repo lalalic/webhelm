@@ -26,6 +26,23 @@ Fresh `data-ref` values come from `snapshot()` and are resolved only against the
 
 Overlays work without recording and are represented only in captured frame composition. Step and caption persist until replaced or cleared. Spotlight/annotation persist until replaced/cleared; highlight expires after 650 ms; cursor is shown for 480 ms. FFmpeg scales CSS-pixel target frames to actual screencast pixel dimensions, and the encoder adds a short last-frame hold only when needed so recorded events and visible effects are not clipped.
 
+## Ordinary user Tab control (Demo-only)
+
+`webhelm demo user_tab status` reads the actual Chrome focused ordinary Tab.
+`webhelm demo user_tab verify --url https://www.youtube.com/watch?v=...`
+compares its exact URL and focused window against the expected user Tab.
+`webhelm demo user_tab select --url https://www.youtube.com/watch?v=...`
+activates one **existing**, uniquely matching HTTPS user Tab and verifies the
+result. The last action deliberately changes focus; use only when the Demo
+requires showing user browsing. Neither command opens a new Tab, navigates,
+closes a Tab, touches another agent's managed/leased Session, or changes a
+profile. This is a Demo-only command, not a generic Session helper. The
+Extension's Demo RPC is daemon-only; browser Pages cannot invoke it.
+
+Chrome Tab focus alone does not prove a physical Mac screen is unlocked: for
+whole-screen capture pair it with Neo.app Demo `check_unlock`, and inspect real
+decoded frames before accepting video evidence.
+
 ## Localization without baked-in overlays
 
 WebHelm Demo supports optional --layers separate when stopping a recording. This

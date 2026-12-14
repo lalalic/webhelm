@@ -180,6 +180,9 @@ Commands:
   wait --ms 0..30000
   start_recording --output-dir DIR [--fps 1..30]
   stop_recording --output-dir DIR --markcut PATH [--render|--no-render] [--no-voice] [--layers composited|separate]
+  user_tab status                     Read focused ordinary Chrome user Tab
+  user_tab verify --url HTTPS_URL     Verify exact existing foreground user Tab
+  user_tab select --url HTTPS_URL     Activate exact unique existing user Tab (no navigation)
 
 Start uses daemon-owned live CDP screencast frames before Demo events and errors
 when actual video is unavailable. stop writes capture.mp4, timeline.json and

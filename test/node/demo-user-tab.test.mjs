@@ -1,0 +1,77 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {demoUserTab} from '../../runtime/extension/demo-user-tab.mjs';
+
+function harness() {
+  let focused=true,windowID=1;
+  const tabs=[
+    {id:3,windowId:1,groupId:-1,active:true,url:'https://www.youtube.com/watch?v=abcdefghijk',title:'Video'},
+    {id:4,windowId:1,groupId:7,active:false,url:'https://x.com/compose/post',title:'Leased Session'},
+    {id:5,windowId:2,groupId:8,active:true,url:'https://www.youtube.com/watch?v=zyxwvutsrqp',title:'Another user video'},
+    {id:6,windowId:1,groupId:7,active:false,url:'https://www.youtube.com/watch?v=anotherVideo',title:'Agent-owned Tab'},
+  ];
+  const chromeApi={
+    tabs:{
+      get:async id=>({...tabs.find(t=>t.id===id)}),
+      query:async filter=>tabs.filter(t=>
+        (filter.windowId===undefined||t.windowId===filter.windowId)&&
+        (filter.active===undefined||t.active===filter.active)).map(t=>({...t})),
+      update:async(id,props)=>{
+        const target=tabs.find(t=>t.id===id);
+        if(props.active){for(const t of tabs)if(t.windowId===target.windowId)t.active=false}
+        Object.assign(target,props);
+        return {...target};
+      },
+    },
+    windows:{
+      getLastFocused:async()=>({id:windowID,focused}),
+      update:async id=>{windowID=id;focused=true},
+    },
+    tabGroups:{get:async id=>id===7?{title:'WebHelm'}:{title:'Other'}},
+  };
+  const manager={
+    designCompanionTabIds:new Set(),
+    isOwnedTab:tab=>tab.id===6,
+    configuredWorkspace:async name=>({entry:name==='WebHelm'?{}:null}),
+  };
+  const control={status:async()=>({connected:true,sessions:[{session_id:'owner1',tabId:4,tabIds:[4]}]})};
+  return {chromeApi,manager,control,tabs,setFocused:value=>focused=value,
+    setDisconnected:()=>control.status=async()=>({connected:false,sessions:[]})};
+}
+
+test('status reads only focused user Tab and never exposes a managed tab as user',async()=>{
+  const deps=harness();
+  assert.deepEqual(await demoUserTab(deps,{action:'status'}),{
+    focused_user_tab:true,tab_id:3,window_id:1,
+    url:'https://www.youtube.com/watch?v=abcdefghijk',title:'Video',chrome_window_focused:true,
+  });
+  deps.setFocused(false);
+  assert.equal((await demoUserTab(deps,{action:'status'})).focused_user_tab,false);
+  deps.setFocused(true);
+  deps.tabs[0].active=false;deps.tabs[1].active=true;
+  assert.equal((await demoUserTab(deps,{action:'status'})).focused_user_tab,false);
+});
+
+test('select switches exact existing HTTPS user Tab and verifies actual Chrome focus',async()=>{
+  const deps=harness();
+  const url='https://www.youtube.com/watch?v=zyxwvutsrqp';
+  const result=await demoUserTab(deps,{action:'select',url});
+  assert.equal(result.selected,true);
+  assert.equal(result.tab_id,5);
+  assert.equal(result.physical_screen_unlocked,'CHECK_WITH_NEO_APP_DEMO');
+  assert.equal((await demoUserTab(deps,{action:'verify',url})).match,true);
+  assert.equal((await demoUserTab(deps,{action:'verify',url:'https://other.test/'})).match,false);
+});
+
+test('rejects managed tabs, ambiguous targets, missing URLs and unsafe protocols',async()=>{
+  const deps=harness();
+  await assert.rejects(demoUserTab(deps,{action:'select',url:'https://x.com/compose/post'}),/managed, leased/);
+  await assert.rejects(demoUserTab(deps,{action:'select',url:'https://www.youtube.com/watch?v=anotherVideo'}),/managed, leased/);
+  await assert.rejects(demoUserTab(deps,{action:'select',url:'http://example.com/'}),/HTTPS/);
+  await assert.rejects(demoUserTab(deps,{action:'select',url:'chrome://settings/'}),/HTTPS/);
+  await assert.rejects(demoUserTab(deps,{action:'select',url:'https://no-such-tab.example/'}),/No existing user Tab/);
+  deps.tabs.push({...deps.tabs[2],id:20,active:false});
+  await assert.rejects(demoUserTab(deps,{action:'select',url:'https://www.youtube.com/watch?v=zyxwvutsrqp'}),/ambiguous/);
+  deps.setDisconnected();
+  await assert.rejects(demoUserTab(deps,{action:'status'}),/disconnected/);
+});

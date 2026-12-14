@@ -342,6 +342,17 @@ async function main(args = process.argv.slice(2)) {
       return;
     }
   }
+  if (group === 'demo' && command === 'user_tab') {
+    // Browser-native extension control; never AppleScript, CDP tab stealing,
+    // lease mutation or reusing a background Session tab as a user tab.
+    const action=args[2];
+    if (!['status','verify','select'].includes(action)) throw Error('Usage: webhelm demo user_tab status | verify --url HTTPS_URL | select --url HTTPS_URL');
+    const url=arg(args,'--url');
+    const allowed=action==='status'?args.length===3:
+      args.length===5&&args[3]==='--url'&&Boolean(url)&&!url.startsWith('--');
+    if (!allowed) throw Error('Usage: webhelm demo user_tab status | verify --url HTTPS_URL | select --url HTTPS_URL');
+    return emit(await request({op:'demo-user-tab',action,url}));
+  }
   if (group === 'demo') {
     const sessionId = command;
     const demoCommand = args[2];

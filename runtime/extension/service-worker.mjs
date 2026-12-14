@@ -139,6 +139,7 @@ const APPLICATION_ONLY_METHODS = new Set([
   "workspace.acquire", "workspace.acquireIdentity",
   "workspace.release", "workspace.releaseAll",
   "workspace.control.design.enter", "workspace.control.design.status",
+  "workspace.control.demo.userTab",
 ]);
 async function idleUsageRequest(sender){
  const state=await control.status();

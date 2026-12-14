@@ -17,7 +17,7 @@ const FILES=[
   'manifest.json','service-worker.mjs','activity-footprint.mjs','workspace-manager.mjs','workspace-names.mjs','workspace-state.mjs','workspace-adoption.mjs','workspace.html','helm.html','workspace-page.mjs',
   'commerce-config.mjs','idle-commerce.mjs','idle-bridge.mjs','idle-external.mjs','ad-placeholder.svg','ad-creative.mjs','usage.mjs','platform-install-state.mjs','platform-summary.mjs',
   'actions.html','actions.mjs','actions.css','action-filters.mjs','sponsor.mjs',
-  'control-channel.mjs','control-rpc.mjs','design-mode.mjs','site-registry.mjs','popup-data.mjs','workspace-summary.mjs','session-badge.mjs','popup.html','popup.mjs',
+  'control-channel.mjs','control-rpc.mjs','demo-user-tab.mjs','design-mode.mjs','site-registry.mjs','popup-data.mjs','workspace-summary.mjs','session-badge.mjs','popup.html','popup.mjs',
   ...[16,32,48,128].map(size => `icons/webhelm-${size}.png`),
   ...[16,32].map(size => `icons/webhelm-offline-${size}.png`),
   ...["red","orange","gray","green"].flatMap(state => [16,32].map(size => `icons/webhelm-${state}-${size}.png`)),
