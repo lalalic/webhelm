@@ -122,6 +122,23 @@ test('release refuses to close a Demo Tab navigated by user, even if owned',asyn
   assert.ok(deps.tabs.some(t=>t.id===tab.tab_id));
 });
 
+test('explicit Demo prepare focuses managed Chrome only for owned user Tab when another app is foreground',async()=>{
+  const deps=harness();
+  deps.setFocused(false);
+  const before=await demoUserTab(deps,{action:'status'});
+  assert.equal(before.chrome_window_focused,false);
+  const prepared=await demoUserTab(deps,{action:'prepare',
+    url:'https://www.youtube.com/watch?v=yQNEKTOL_oA&t=6s'});
+  assert.equal(prepared.prepared,true);
+  assert.equal(prepared.reused,false);
+  assert.equal((await demoUserTab(deps,{action:'status'})).chrome_window_focused,true);
+  assert.equal((await demoUserTab(deps,{action:'verify',
+    url:'https://www.youtube.com/watch?v=yQNEKTOL_oA&t=6s'})).match,true);
+  const result=await demoUserTab(deps,{action:'release',tabId:prepared.tab_id});
+  assert.equal(result.closed,true);
+  assert.equal(deps.tabs.find(t=>t.id===3).url,'https://www.youtube.com/watch?v=abcdefghijk');
+});
+
 test('prepare from a leased active Tab creates only an owned ordinary Demo Tab and rejects disconnected Extension',async()=>{
   const deps=harness();
   deps.tabs[0].active=false;

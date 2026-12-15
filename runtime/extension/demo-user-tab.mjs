@@ -60,7 +60,17 @@ export async function demoUserTab({chromeApi,manager,control},args={}) {
   }
   const exact = exactHttpsUrl(args.url);
   if (action==='prepare') {
-    if(!focused || !Number.isSafeInteger(last?.id))throw Error('Focus a managed Chrome window before preparing an owned Demo Tab');
+    if(!Number.isSafeInteger(last?.id))
+      throw Error('No managed Chrome normal window available for Demo prepare');
+    if(!focused) {
+      // Explicit Demo prepare is authorized to bring the owned ordinary
+      // presentation Tab to the foreground; ordinary background Sessions
+      // must NEVER call this path or change the user's active window.
+      await chromeApi.windows.update(last.id,{focused:true});
+      const actual=await chromeApi.windows.getLastFocused({windowTypes:['normal']});
+      if(actual?.id!==last.id||actual.focused!==true)
+        throw Error('Could not focus managed Chrome window for explicit Demo prepare');
+    }
     const tracked=await saved();
     for(const [key,record] of Object.entries(tracked)){
       if(record?.url!==exact)continue;
