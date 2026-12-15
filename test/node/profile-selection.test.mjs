@@ -15,7 +15,12 @@ test('default Chrome remains unchanged; named profiles are explicit, isolated an
  assert.equal(run('profile','create','../escape').status,1);
  assert.equal(run('profile','create','default').status,1);
  assert.equal(run('--profile','missing','profile','status').status,1);
- const created=read('profile','create','work');
+ assert.match(run('profile','create','work').stderr,/Extension Advance/);
+ assert.equal(read('profile','list').profiles.length,1);
+ // Synthetic fixture only: construct pre-existing user-owned layout.
+ fs.mkdirSync(path.join(config,'profiles/work'),{recursive:true});
+ fs.mkdirSync(path.join(local,'profiles/work'),{recursive:true});
+ const created=read('profile','list').profiles[1];
  assert.equal(created.profile_dir,path.join(local,'profiles','work','chrome'));
  assert.equal(fs.existsSync(created.profile_dir),false);
  assert.equal(read('profile','status','work').running,false);

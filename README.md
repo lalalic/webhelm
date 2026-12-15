@@ -77,15 +77,14 @@ Setup installs the Runtime automatically; no manual repository checkout is neede
 
 ### Multiple Chrome profiles
 
-Your existing Chrome remains the default. To isolate another account, create a named profile and select it:
+Your existing Chrome remains the default. To isolate another account, the user creates a named Profile in any WebHelm Extension’s **Advance → Profiles**, then selects it:
 
 ```sh
-webhelm profile create work
 webhelm profile list
 webhelm session start --profile work
 ```
 
-Named profiles start automatically, retain their own sign-ins and ports, and share the installed Actions and wallet. Groups are titled `WebHelm - NAME`; the default remains `WebHelm`. Local usage is per Profile; uploads aggregate by installation ID. Reuse `--profile work` for subsequent commands on that Session. Shared maintenance currently requires idle named Runtimes to be stopped with `webhelm profile stop work`; their Chrome windows remain open. To permanently remove a named Profile, use **Delete Profile** in its WebHelm toolbar menu after all Sessions and Queues are idle. The default Profile cannot be deleted through WebHelm.
+Named profiles start automatically, retain their own sign-ins and ports, and share the installed Actions and wallet. Groups are titled `WebHelm - NAME`; the default remains `WebHelm`. Local usage is per Profile; uploads aggregate by installation ID. Reuse `--profile work` for subsequent commands on that Session. Shared maintenance currently requires idle named Runtimes to be stopped with `webhelm profile stop work`; their Chrome windows remain open. To permanently remove a named Profile, use **Delete Profile** in any WebHelm Extension’s Advance → Profiles list after all Sessions and Queues are idle. The default Profile cannot be deleted through WebHelm.
 
 ## Trust and boundaries
 

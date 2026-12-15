@@ -79,14 +79,28 @@ export class ControlChannel {
     });
   }
 
-  async requestProfileDelete() {
+  async requestProfileDelete(expectedProfile) {
     return this.serialize(async()=>{
       const state=this.normalize(await this.read());
       if(state.request)throw Error('Another WebHelm operation is already running');
       if(!Number.isFinite(state.daemon?.seenAt)||this.now()-state.daemon.seenAt>=FRESH_MS)throw Error('WebHelm daemon is not responding');
+      if(expectedProfile!==state.daemon.profile)throw Error('Profile identity changed');
       if(!/^[a-z][a-z0-9-]{0,19}$/.test(state.daemon.profile||'')||state.daemon.profile==='default')throw Error('Default Profile cannot be deleted');
       if(state.daemon.sessions?.length||state.queue?.length)throw Error('Finish active Sessions and Queue work before deleting this Profile');
       const request={id:this.makeId(),action:'profile-delete',state:'pending',createdAt:this.now()};
+      await this.save({...state,request,lastResult:null});
+      return {id:request.id,state:'pending'};
+    });
+  }
+
+  async requestProfile(action,name) {
+    return this.serialize(async()=>{
+      if(!['profiles-list','profiles-create','profiles-delete'].includes(action))throw Error('Invalid Profile action');
+      if(action!=='profiles-list'&&(!/^[a-z][a-z0-9-]{0,19}$/.test(name||'')||name==='default'))throw Error('Invalid named Profile');
+      const state=this.normalize(await this.read());
+      if(state.request)throw Error('Another WebHelm operation is already running');
+      if(!Number.isFinite(state.daemon?.seenAt)||this.now()-state.daemon.seenAt>=FRESH_MS)throw Error('WebHelm daemon is not responding');
+      const request={id:this.makeId(),action,name,state:'pending',createdAt:this.now()};
       await this.save({...state,request,lastResult:null});
       return {id:request.id,state:'pending'};
     });
@@ -150,7 +164,7 @@ export class ControlChannel {
         : state.request || null;
       await this.save({...state, request, daemon: {seenAt: this.now(), sessions,profile}, queue});
       return request?.state === 'processing' && state.request?.state === 'pending'
-        ? {id: request.id, action: request.action, ...(request.sessionId ? {sessionId:request.sessionId} : {}),
+        ? {id: request.id, action: request.action, ...(request.action.startsWith("profiles-")?{name:request.name}:{}), ...(request.sessionId ? {sessionId:request.sessionId} : {}),
           ...(request.workspace ? {workspace:request.workspace} : {}), ...(request.queueId ? {queueId:request.queueId} : {}), ...(request.action==="setup-healagent"?{healagent:request.healagent}:{}),...(request.action==="credits-topup"?{cents:request.cents}:{}),...(["pack-install","pack-remove"].includes(request.action)?{slug:request.slug,version:request.version,registry:request.registry,...(request.platform?{platform:request.platform}:{})}:{})}
         : null;
     });
@@ -164,7 +178,7 @@ export class ControlChannel {
       const errors = response?.errors || [];
       const errorText = response?.error || errors.map(e => e.error || String(e)).join('; ');
       const lastResult = response?.ok
-        ? {id, ok: errors.length === 0, stoppedCount, errors, ...(response.deleting ? {deleting:true} : {}), ...(response.queue_id ? {queue_id:response.queue_id,state:response.state} : {}), ...(errors.length ? {error: errorText} : {}), ...((state.request.action.startsWith("credits-")||["actions-catalog","pack-install","pack-remove","stats-status","setup-status","setup-improve-enable","setup-improve-disable","setup-healagent"].includes(state.request.action))?{data:response.data}:{})}
+        ? {id, ok: errors.length === 0, stoppedCount, errors, ...(response.deleting ? {deleting:true} : {}), ...(response.queue_id ? {queue_id:response.queue_id,state:response.state} : {}), ...(errors.length ? {error: errorText} : {}), ...((state.request.action.startsWith("profiles-")||state.request.action.startsWith("credits-")||["actions-catalog","pack-install","pack-remove","stats-status","setup-status","setup-improve-enable","setup-improve-disable","setup-healagent"].includes(state.request.action))?{data:response.data}:{})}
         : {id, ok: false, stoppedCount, errors, error: String(errorText || 'Unable to complete WebHelm action')};
       await this.save({...state, request: null, lastResult});
       return lastResult;

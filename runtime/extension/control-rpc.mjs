@@ -155,7 +155,11 @@ export function createControlRpc({control, manager, design=null, activity=null, 
         return result;
       }
       case "workspace.control.profileDelete":
-        return control.requestProfileDelete();
+        return control.requestProfileDelete(args.profile);
+      case "workspace.control.profileStatus":
+        return control.status();
+      case "workspace.control.profileRequest":
+        return control.requestProfile(args.action,args.name);
       case "workspace.control.requestStop":
         return control.requestStop(args.action, args.sessionId, args.workspace);
       case "workspace.control.queueCancel":

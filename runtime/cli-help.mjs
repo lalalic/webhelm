@@ -17,7 +17,6 @@ Usage:
 Commands:
   webhelm setup                            Set up managed Chrome and local Actions
   webhelm profile list                     List Chrome Profiles (default is current)
-  webhelm profile create NAME              Create an isolated Profile
   webhelm profile start NAME               Optional: start a Profile before use
   webhelm profile status NAME              Inspect Profile without starting it
   webhelm profile stop NAME                Stop idle named Runtime; keep Chrome open
@@ -109,13 +108,13 @@ The npm updater defers when Rust is selected; no remote Rust upgrade yet.
 
 Usage:
   webhelm profile list
-  webhelm profile create NAME
   webhelm profile start NAME
   webhelm profile status NAME
   webhelm profile stop NAME
   webhelm --profile NAME session start --url URL
   webhelm platform run PLATFORM ACTION --profile NAME --auto-session
 
+Create and delete Profiles in Extension Advance → Profiles only.
 Default is the existing managed Chrome, unchanged. Named Profiles use independent
 Chrome, Sessions, Queues and Extension storage. Actions, settings, credits and
 statistics are shared. Stop named Runtimes before shared maintenance; Chrome and

@@ -20,7 +20,7 @@ import { installRegistryPack, rollbackRegistryPack, installAllOfficialActions, d
 import { installPublicPack } from './public-packs.mjs';
 import {linkOfficialCheckout,unlinkOfficialCheckout} from './official-dev-link.mjs';
 import {PROFILE_NAME,PROFILE_DIR,CLI_WORKSPACE} from './config-paths.mjs';
-import {DEFAULT_PROFILE,createProfile,listProfiles,withSharedMaintenance,lockSharedMaintenance} from './profile-selection.mjs';
+import {DEFAULT_PROFILE,listProfiles,withSharedMaintenance} from './profile-selection.mjs';
 import {setTimeout as sleep} from 'node:timers/promises';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -118,7 +118,6 @@ async function main(args = process.argv.slice(2)) {
   if (group === '--version' || group === '-V') return console.log(JSON.parse(fs.readFileSync(path.join(ROOT,'..','package.json'),'utf8')).version);
   if(group==='profile'){
     if(command==='list'&&args.length===2)return emit({default:DEFAULT_PROFILE,selected:PROFILE_NAME,profiles:listProfiles()});
-    if(command==='create'&&args.length===3&&PROFILE_NAME===DEFAULT_PROFILE){const unlock=lockSharedMaintenance();try{return emit({status:'created',...createProfile(args[2])})}finally{unlock()}}
     if(command==='status'&&args.length===2){
       let live;try{live=await request({op:'ping'},false)}catch{}
       return emit({profile:PROFILE_NAME,profile_dir:PROFILE_DIR,running:!!live?.ok,...(live?.ok?{version:live.version,daemon_pid:live.pid,managed_chrome:live.managed_chrome}: {})});
@@ -139,7 +138,7 @@ async function main(args = process.argv.slice(2)) {
       }
       throw Error('Profile Runtime shutdown unconfirmed; inspect profile status');
     }
-    throw Error('profile list | create NAME | start NAME | status NAME | stop NAME (named only)');
+    throw Error('Profile management is available in Extension Advance → Profiles; CLI: profile list | start NAME | status NAME | stop NAME (named only)');
   }
   if(PROFILE_NAME!==DEFAULT_PROFILE&&['setup','upgrade','engine','pack'].includes(group))
     throw Error('Shared setup, Runtime upgrades and Action Pack maintenance must use the default Profile');

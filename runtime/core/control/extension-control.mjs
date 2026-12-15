@@ -1,3 +1,4 @@
+import {profileView,createManagedProfile,deleteOtherProfile} from './profile-management.mjs';
 import {PROFILE_NAME,SHARED_CONFIG_ROOT} from '../../config-paths.mjs';
 import {DEFAULT_PROFILE,lockSharedMaintenance,assertSharedMaintenanceAllowed} from '../../profile-selection.mjs';
 import {readSettings,writeSettings,writeHealagent,setupView} from '../../webhelm-settings.mjs';
@@ -56,7 +57,13 @@ async function pollExtensionControl() {
         if(PROFILE_NAME!==DEFAULT_PROFILE)throw Error('Manage shared Action Packs in the default Profile');
         releaseShared=lockSharedMaintenance();assertSharedMaintenanceAllowed();
       }
-      if(action==='profile-delete'){
+      if(action==='profiles-list'){
+        response={ok:true,data:profileView()};
+      }else if(action==='profiles-create'){
+        response={ok:true,data:createManagedProfile(pendingAction.name)};
+      }else if(action==='profiles-delete'&&pendingAction.name!==PROFILE_NAME){
+        response={ok:true,data:await deleteOtherProfile(pendingAction.name)};
+      }else if(action==='profile-delete'||action==='profiles-delete'){
         if(PROFILE_NAME===DEFAULT_PROFILE||!prepareDelete)throw Error('Default Profile cannot be deleted');
         finishDelete=await prepareDelete();response={ok:true,deleting:true};
       } else if (action === 'stop-all') {

@@ -245,5 +245,11 @@
   "sponsor_campaign": {"message": "Campaign configuration"},
   "sponsor_description": {"message": "Support WebHelm and introduce your product to its users. Your linked image appears on available Idle pages after payment and approval. Choose a start date, duration and daily audience budget; actual reach depends on available installations."},
   "sponsor_preview_placeholder": {"message": "Example Idle placement"},
-  "payments_unavailable": {"message": "Payments are not available yet."}
+  "payments_unavailable": {"message": "Payments are not available yet."},
+  "profiles_tab": {"message": "Profiles"},
+  "profiles_description": {"message": "Profiles on this device · User-managed browser environments"},
+  "profile_name": {"message": "Profile name"},
+  "create_profile": {"message": "Create Profile"},
+  "current_profile": {"message": "Current"},
+  "default_profile": {"message": "Default"}
 }

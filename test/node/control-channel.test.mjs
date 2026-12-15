@@ -329,19 +329,36 @@ test('Global HealAgent configuration preserves argv across the control mailbox',
 
 test('Profile deletion is available only for an online idle named Profile',async()=>{
  const {channel,advance}=build();
- await assert.rejects(channel.requestProfileDelete(),/not responding/);
+ await assert.rejects(channel.requestProfileDelete("work"),/not responding/);
  await channel.poll([],[],'default');
  assert.equal((await channel.status()).profile,'default');
- await assert.rejects(channel.requestProfileDelete(),/Default Profile/);
+ await assert.rejects(channel.requestProfileDelete("default"),/Default Profile/);
  await channel.poll(sessions,[],'work');
- await assert.rejects(channel.requestProfileDelete(),/Finish active/);
+ await assert.rejects(channel.requestProfileDelete("work"),/Finish active/);
  await channel.poll([],[{id:'queued'}],'work');
- await assert.rejects(channel.requestProfileDelete(),/Finish active/);
+ await assert.rejects(channel.requestProfileDelete("work"),/Finish active/);
  await channel.poll([],[],'work');
  assert.equal((await channel.status()).profile,'work');
- const req=await channel.requestProfileDelete();
+ await assert.rejects(channel.requestProfileDelete('other'),/identity changed/);
+ const req=await channel.requestProfileDelete("work");
  assert.deepEqual(await channel.poll([],[],'work'),{id:req.id,action:'profile-delete'});
  await channel.complete(req.id,{ok:false,error:'Chrome did not exit'});
  assert.equal((await channel.status()).lastResult.error,'Chrome did not exit');
- advance(8000);await assert.rejects(channel.requestProfileDelete(),/not responding/);
+ advance(8000);await assert.rejects(channel.requestProfileDelete("work"),/not responding/);
+});
+
+test('Advance Profile mailbox validates names and carries list, create, delete receipts',async()=>{
+ const {channel}=build();await channel.poll([],[],'work');
+ for(const name of ['default','../escape','a/b','']){
+  await assert.rejects(channel.requestProfile('profiles-create',name),/Invalid named Profile/);
+  await assert.rejects(channel.requestProfile('profiles-delete',name),/Invalid named Profile/);
+ }
+ for(const action of ['profiles-list','profiles-create','profiles-delete']){
+  const name=action==='profiles-list'?undefined:'another';
+  const req=await channel.requestProfile(action,name);
+  assert.deepEqual(await channel.poll([],[],'work'),{id:req.id,action,name});
+  const data={current:'work',profiles:[{name:'default'},{name:'work'}]};
+  await channel.complete(req.id,{ok:true,data});
+  assert.deepEqual((await channel.status()).lastResult.data,data);
+ }
 });

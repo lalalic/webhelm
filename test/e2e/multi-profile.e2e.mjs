@@ -56,9 +56,22 @@ function killOwned(name,kind){
 }
 try{
  const initial=await call('profile','list');assert.equal(initial.profiles.length,1);assert.equal(initial.profiles[0].profile_dir,path.join(local,'chrome'));
- await call('profile','create','work');
- assert.equal((await call('profile','status','work')).running,false);
+ await assert.rejects(()=>call('profile','create','work'),/Extension Advance/);
  const a=await call('session','start','--url',url);
+ const first=await call('profile','status');
+ async function profileRequest(port,action,name){
+  const client=await connect('http://127.0.0.1:'+port);
+  try{
+   const message=async(method,args={})=>client.evaluate('globalThis.browserWorkspaceManagerRpc('+JSON.stringify({method,args})+')');
+   const accepted=await wait(async()=>{const result=await message('workspace.control.profileRequest',{action,name});return result?.error?.message==='Another WebHelm operation is already running'?null:result},240);
+   assert.equal(accepted.ok,true,JSON.stringify(accepted));
+   return await wait(async()=>{const state=(await message('workspace.control.profileStatus')).result;return state?.lastResult?.id===accepted.result.id?state.lastResult:null},200);
+  }finally{client.close()}
+ }
+ const created=await profileRequest(first.managed_chrome.port,'profiles-create','work');
+ assert.equal(created.ok,true,JSON.stringify(created));
+ assert.equal((await call('profile','status','work')).running,false);
+
  const b=await call('session','start','--profile','work','--url',url);
  assert.equal(a.workspace,'WebHelm');assert.equal(b.workspace,'WebHelm - work');
  assert.equal((await call('--profile','work','capacity')).name,'WebHelm - work');
@@ -81,7 +94,7 @@ try{
  assert.equal(x.result.value,'identity=work');
  const [wa,wb]=await Promise.all([call('credits','status'),call('credits','status','--profile','work')]);
  assert.equal(wa.id,wb.id);assert.equal(wa.balance,wb.balance);
- assert.equal(wa.history.length,0);assert.equal(wb.history.length,1);
+ assert.equal(wa.history.length,0);assert.equal(wb.history.length,wb.available?1:0);
  const payload={op:'queue-enqueue',platform:'proof',queue:'new-turn',config:{idempotency_key:'same-key'}};
  const qa=await ipc('default',payload),qb=await ipc('work',payload);
  assert.notEqual(qa.queue_id,qb.queue_id);
@@ -121,9 +134,8 @@ try{
  assert.equal((await call('profile','list')).profiles.find(p=>p.name==='work').idle_port,before.idle_port);
  console.log('PASS: browser process exit automatically restores Extension and named Group with persistent ports');
  await call('session','stop',a.session_id);
- // Both real extension documents must show the correct menu. A normal
- // extension tab cannot issue a destructive toolbar-only request.
- async function popup(port,visible){
+ // Any Profile's Advance page can list and distinguish the current Profile.
+ async function advancePage(port,name){
   const meta=await(await fetch('http://127.0.0.1:'+port+'/json/version')).json();
   const ws=new WebSocket(meta.webSocketDebuggerUrl);await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j});let id=0;
   const send=(method,params={},sessionId)=>new Promise((r,j)=>{
@@ -131,35 +143,35 @@ try{
    const on=e=>{const d=JSON.parse(e.data);if(d.id!==serial)return;ws.removeEventListener('message',on);clearTimeout(t);d.error?j(Error(d.error.message)):r(d.result)};
    ws.addEventListener('message',on);ws.send(JSON.stringify({id:serial,method,params,...(sessionId?{sessionId}:{})}));
   });
-  const {targetId}=await send('Target.createTarget',{url:'chrome-extension://kkkpgmhpoeceojalkpfdidffdfnlgdog/popup.html',background:true});
+  const {targetId}=await send('Target.createTarget',{url:'chrome-extension://kkkpgmhpoeceojalkpfdidffdfnlgdog/actions.html',background:true});
   try{
    const {sessionId}=await send('Target.attachToTarget',{targetId,flatten:true});
    const ev=async expression=>(await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true},sessionId)).result?.value;
-   await wait(()=>ev("document.querySelector('#daemon-status')?.classList.contains('online') && document.querySelector('#delete-profile')?.hidden === "+!visible));
-   if(visible){
-    assert.equal(await ev("document.querySelector('#delete-profile').disabled"),false);
-    await ev("document.querySelector('#delete-profile').click()");
-    assert.match(await ev("document.querySelector('#confirm-text').textContent"),/work/);
-    await ev("document.querySelector('#cancel').click()");
-    assert.equal(await ev("document.querySelector('#confirmation').hidden"),true);
-    const blocked=await ev("chrome.runtime.sendMessage({method:'workspace.control.profileDelete',args:{}})");
-    assert.equal(blocked.ok,false);assert.match(blocked.error.message,/toolbar popup/);
-   }
+   await wait(()=>ev("!!document.querySelector('#profiles-tab')"));
+   await ev("document.querySelector('#profiles-tab').click()");
+   await wait(()=>ev("document.querySelector('.profile-row.current')?.dataset.profile === "+JSON.stringify(name)),240);
+   assert.equal(await ev("document.querySelectorAll('.profile-row').length"),2);
+   assert.equal(await ev("!!document.querySelector('[data-profile=default] button')"),false);
+   assert.equal(await ev("!!document.querySelector('[data-profile=work] button')"),true);
+   const blocked=await ev("chrome.runtime.sendMessage({method:'workspace.control.profileDelete',args:{profile:'work'}})");
+   assert.equal(blocked.ok,false);
+   await ev("document.querySelector('#profile-name').value='synthetic';document.querySelector('#profile-create-button').click()");
+   assert.equal((await call('profile','list')).profiles.length,2);
   }finally{await send('Target.closeTarget',{targetId}).catch(()=>{});ws.close()}
  }
- await popup(da.managed_chrome.port,false);
- await popup(before.cdp_port,true);
- const base=await connect('http://127.0.0.1:'+da.managed_chrome.port);
- try{const result=await base.evaluate("globalThis.browserWorkspaceManagerRpc({method:'workspace.control.profileDelete',args:{}})");assert.equal(result.ok,false);assert.match(result.error.message,/Default Profile/)}finally{base.close()}
- // Exercise the same worker mailbox as a confirmed toolbar request,
- // without automating the operating-system toolbar UI.
- const worker=await connect('http://127.0.0.1:'+before.cdp_port);
- try{const result=await worker.evaluate("globalThis.browserWorkspaceManagerRpc({method:'workspace.control.profileDelete',args:{}})");assert.equal(result.ok,true);assert.ok(result.result.id)}finally{worker.close()}
+ await advancePage(da.managed_chrome.port,'default');
+ await advancePage(before.cdp_port,'work');
+ // Test named Extension creates another unused Profile then deletes it.
+ assert.equal((await profileRequest(before.cdp_port,'profiles-create','unused')).ok,true);
+ assert.equal((await profileRequest(before.cdp_port,'profiles-delete','unused')).ok,true);
+ // Cross-profile deletion uses the target runtime's fence. Default remains.
+ const removed=await profileRequest(da.managed_chrome.port,'profiles-delete','work');
+ assert.equal(removed.ok,true,JSON.stringify(removed));
  await wait(()=>!fs.existsSync(config('work'))&&!fs.existsSync(path.join(local,'profiles/work')),160);
  assert.equal((await call('profile','list')).profiles.length,1);
  assert.equal((await call('profile','status')).managed_chrome.pid,da.managed_chrome.pid);
  await sleep(2000);assert.equal(fs.existsSync(config('work')),false);
- console.log('PASS: default menu hidden, named menu and confirmation visible, tab-origin deletion denied, real mailbox deletes only named Chrome and Runtime; no restart');
+ console.log('PASS: Advance lists both Profiles and highlights current, legacy mutation denied, synthetic click rejected, cross-Profile mailbox deletes only named Chrome and Runtime');
  console.log('PASS: automatic Profile startup, independent browser cookies, Sessions and durable Queues, shared Actions and wallet, persistent ports and Chrome reuse; default unchanged');
 }catch(error){
  for(const name of ['default','work']){

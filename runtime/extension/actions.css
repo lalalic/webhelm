@@ -65,3 +65,10 @@ header{flex-wrap:wrap;column-gap:20px;row-gap:10px}
 .agent-setting .agent-prompt-label{display:block;margin-top:14px;font-size:13px}.agent-setting textarea{display:block;width:100%;box-sizing:border-box;margin-top:6px;padding:9px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:inherit;font:inherit;resize:vertical}.agent-setting textarea:disabled{opacity:.5}
 
 .agent-setting select{margin-top:6px;width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:inherit}
+
+#profiles-list {display:grid;gap:8px;margin:16px 0}
+.profile-row {display:flex;align-items:center;gap:12px;border:1px solid #8885;border-radius:8px;padding:12px}
+.profile-row.current {border-color:#4285f4;background:#4285f414;box-shadow:inset 3px 0 #4285f4}
+.profile-row strong {flex:1}
+.profile-current {color:#3478df;font-weight:600}
+#profile-create {display:flex;align-items:center;gap:8px;flex-wrap:wrap}

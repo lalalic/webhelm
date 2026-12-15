@@ -26,7 +26,7 @@ export function requireProfile(name){
  const layout=profileLayout(name);
  if(name===DEFAULT_PROFILE)return layout;
  if(!directory(path.join(sharedConfigRoot(),'profiles'))||!directory(layout.config)||!directory(path.join(sharedLocalRoot(),'profiles'))||!directory(layout.local))
-  throw Error('Unknown or invalid Profile: '+name+'; use webhelm profile create '+name);
+  throw Error('Unknown or invalid Profile: '+name+'; ask the user to create it in Extension Advance → Profiles');
  return layout;
 }
 export function createProfile(name){

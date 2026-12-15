@@ -214,10 +214,21 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     })();
     task.then(result=>sendResponse({ok:true,result}),error=>sendResponse({ok:false,error:{message:error.message}}));return true;
   }
-  if(request?.method==="workspace.control.profileDelete" &&
-     (sender?.url!==chrome.runtime.getURL("popup.html")||sender.tab)){
-    sendResponse({ok:false,error:{message:"Profile deletion requires the toolbar popup"}});
-    return false;
+  if(request?.method?.startsWith("profiles.")){
+    const task=(async()=>{
+      const tab=sender.tab;
+      if(sender?.url!==chrome.runtime.getURL("actions.html")||!Number.isInteger(tab?.id))throw Error("Profile management requires a user-owned Advance tab");
+      const state=await control.status();
+      const owned=state.sessions?.some(s=>s.tabId===tab.id||s.tabIds?.includes(tab.id));
+      const config=await manager.loadConfig();
+      const group=tab.groupId>=0?await chrome.tabGroups.get(tab.groupId):null;
+      if(!state.connected||owned||manager.isOwnedTab(tab)||manager.inFlightTabIds.has(tab.id)||group&&Object.hasOwn(config.workspaces,group.title))
+        throw Error("Profile management requires a user-owned Advance tab");
+      if(request.method==="profiles.status")return state;
+      if(request.method==="profiles.request")return control.requestProfile(request.args?.action,request.args?.name);
+      throw Error("Unknown Profile request");
+    })();
+    task.then(result=>sendResponse({ok:true,result}),error=>sendResponse({ok:false,error:{message:error.message}}));return true;
   }
   if (APPLICATION_ONLY_METHODS.has(request?.method)) {
     sendResponse({ok:false,error:{message:"Workspace management requires an application daemon API"}});
@@ -225,7 +236,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
   if (request?.method?.startsWith("workspace.control.") &&
       (sender?.url !== chrome.runtime.getURL("popup.html") ||
-        !["workspace.control.profileDelete","workspace.control.requestStop", "workspace.control.queueCancel", "workspace.control.status",
+        !["workspace.control.requestStop", "workspace.control.queueCancel", "workspace.control.status",
          "workspace.control.activateTab", "workspace.control.openQueue",
          "workspace.control.site.toggle", "workspace.control.site.addActive", "workspace.control.site.open",
          "workspace.control.site.remove", "workspace.control.site.resume", "workspace.control.design.exit"].includes(request.method))) {

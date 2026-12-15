@@ -245,5 +245,11 @@
   "sponsor_campaign": {"message": "投放配置"},
   "sponsor_description": {"message": "赞助 WebHelm，并向其用户介绍你的产品。付款及审核通过后，带链接的图片将在可用的 Idle 页面展示。选择开始日期、投放天数和每日受众预算，实际覆盖取决于可用的安装实例。"},
   "sponsor_preview_placeholder": {"message": "Idle 广告位示例"},
-  "payments_unavailable": {"message": "支付功能尚未开放。"}
+  "payments_unavailable": {"message": "支付功能尚未开放。"},
+  "profiles_tab": {"message": "浏览器配置"},
+  "profiles_description": {"message": "本机 Profile · 由用户管理的浏览器环境"},
+  "profile_name": {"message": "Profile 名称"},
+  "create_profile": {"message": "创建 Profile"},
+  "current_profile": {"message": "当前"},
+  "default_profile": {"message": "默认"}
 }
