@@ -4,6 +4,7 @@ import path from 'node:path';
 import {DemoCapture,requireMediaCommands} from '../../demo-capture.mjs';
 import {DemoEngine} from '../../demo-engine.mjs';
 import {operationTrackCommand} from './operation-events.mjs';
+import {startOffscreenScreenshotPolling} from './offscreen-screenshot-polling.mjs';
 export function createSessionDemo({sessions,evaluate,connectBrowser,sidFor}) {
 function demoTransport(s) {
   return {
@@ -21,37 +22,43 @@ function demoTransport(s) {
       s.demoViewport = viewport;
       return viewport;
     },
-    async startCapture(onFrame) {
-      const browser = await connectBrowser();
-      const sessionId = sidFor(s, s.targetId);
-      await browser.send('Target.activateTarget', { targetId: s.targetId });
-      await browser.send('Page.bringToFront', {}, sessionId);
-      const disposer = browser.on('Page.screencastFrame', (params, owner) => {
+    async startCapture(onFrame,onError) {
+      const browser=await connectBrowser();
+      const sessionId=sidFor(s,s.targetId);
+      // Do not use Page.bringToFront or Target.activateTarget: a real Demo
+      // promises the user can keep using the foreground YouTube tab.
+      // A background Page.startScreencast can freeze and repeat its initial
+      // frame. Genuine Page.captureScreenshot reads current compositor
+      // pixels without making this Agent tab the active user tab.
+      const viewport=s.demoViewport;
+      if(!viewport || !Number.isFinite(viewport.width)||!(viewport.width>0)||
+        !Number.isFinite(viewport.height)||!(viewport.height>0))
+        throw Error('Owned CDP screenshot viewport is unavailable');
+      const dpr=Number(viewport.devicePixelRatio)>0?Number(viewport.devicePixelRatio):1;
+      const scale=Math.min(1,1280/(viewport.width*dpr),720/(viewport.height*dpr));
+      const screenshotOptions={format:'jpeg',quality:76,
+        fromSurface:true,captureBeyondViewport:false,
+        clip:{x:0,y:0,width:viewport.width,height:viewport.height,scale}};
+      const capture=async()=>browser.send('Page.captureScreenshot',
+        screenshotOptions,sessionId);
+      const emit=raw=>{
         s.demoCaptureEventCount=(s.demoCaptureEventCount||0)+1;
-        s.demoCaptureLastOwner=owner||null;
-        if (owner !== sessionId) return;
-        onFrame({ data: params.data, width: params.metadata?.deviceWidth, height: params.metadata?.deviceHeight });
-        browser.send('Page.screencastFrameAck', { sessionId: params.sessionId }, sessionId).catch(() => {});
+        s.demoCaptureLastOwner=sessionId;
+        onFrame({data:raw.data,width:viewport.width*dpr*scale,
+          height:viewport.height*dpr*scale,
+          source:'Page.captureScreenshot',real_capture_at_unix_ms:Date.now()});
+      };
+      const first=await capture();
+      if(!first?.data)throw Error('No real CDP screenshot pixels captured');
+      emit(first);
+      s.demoCapturePoller=startOffscreenScreenshotPolling({
+        capture,onFrame:emit,onError,intervalMs:270,maxConsecutiveErrors:3,
       });
-      s.demoCaptureDisposer = disposer;
-      try {
-        await browser.send('Page.startScreencast', {
-          format: 'jpeg', everyNthFrame: 1, maxWidth: 1280, maxHeight: 720,
-        }, sessionId);
-        // Request a compositor paint so the live screencast emits its first frame; only screencast events are encoded.
-        await browser.send('Page.captureScreenshot', { format: 'jpeg', quality: 80 }, sessionId);
-      } catch(error) {
-        s.demoCaptureDisposer = null;
-        disposer();
-        throw error;
-      }
     },
     async stopCapture() {
-      const disposer = s.demoCaptureDisposer;
-      s.demoCaptureDisposer = null;
-      disposer?.();
-      const browser = await connectBrowser();
-      await browser.send('Page.stopScreencast', {}, sidFor(s, s.targetId)).catch(() => {});
+      const poller=s.demoCapturePoller;
+      s.demoCapturePoller=null;
+      poller?.stop();
     },
   };
 }

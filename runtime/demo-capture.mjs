@@ -242,6 +242,8 @@ export class DemoCapture {
         }
         this.latestFrame = data;
         firstFrame.resolve();
+      }, error => {
+        this.captureError ||= new Error('Background CDP screenshot failed: '+error.message);
       });
       let firstTimer;
       try {
