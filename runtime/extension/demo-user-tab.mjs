@@ -60,7 +60,7 @@ export async function demoUserTab({chromeApi,manager,control},args={}) {
   }
   const exact = exactHttpsUrl(args.url);
   if (action==='prepare') {
-    if(!focused || !visible)throw Error('Focus an existing ordinary user Tab before preparing a Demo Tab');
+    if(!focused || !Number.isSafeInteger(last?.id))throw Error('Focus a managed Chrome window before preparing an owned Demo Tab');
     const tracked=await saved();
     for(const [key,record] of Object.entries(tracked)){
       if(record?.url!==exact)continue;

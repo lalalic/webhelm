@@ -122,11 +122,16 @@ test('release refuses to close a Demo Tab navigated by user, even if owned',asyn
   assert.ok(deps.tabs.some(t=>t.id===tab.tab_id));
 });
 
-test('prepare rejects working from a leased Tab or a disconnected Extension',async()=>{
+test('prepare from a leased active Tab creates only an owned ordinary Demo Tab and rejects disconnected Extension',async()=>{
   const deps=harness();
   deps.tabs[0].active=false;
   deps.tabs[1].active=true;
-  await assert.rejects(demoUserTab(deps,{action:'prepare',url:'https://www.youtube.com/watch?v=yQNEKTOL_oA'}),/ordinary user Tab/);
+  const prepared=await demoUserTab(deps,{action:'prepare',url:'https://www.youtube.com/watch?v=yQNEKTOL_oA'});
+  assert.equal(prepared.prepared,true);
+  assert.equal(prepared.reused,false);
+  assert.equal(deps.tabs.find(t=>t.id===4).url,'https://x.com/compose/post');
+  assert.equal(deps.tabs.find(t=>t.id===4).active,false);
+  await demoUserTab(deps,{action:'release',tabId:prepared.tab_id});
   deps.setDisconnected();
   await assert.rejects(demoUserTab(deps,{action:'prepare',url:'https://www.youtube.com/watch?v=yQNEKTOL_oA'}),/disconnected/);
 });
