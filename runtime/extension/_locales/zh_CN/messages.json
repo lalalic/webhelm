@@ -251,5 +251,7 @@
   "profile_name": {"message": "Profile 名称"},
   "create_profile": {"message": "创建 Profile"},
   "current_profile": {"message": "当前"},
-  "default_profile": {"message": "默认"}
+  "default_profile": {"message": "默认"},
+  "rename_profile": {"message": "重命名"},
+  "rename_profile_prompt": {"message": "重命名 Profile \"$1\"。Chrome 将重新启动并保留登录数据。"}
 }

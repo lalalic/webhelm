@@ -114,11 +114,11 @@ Usage:
   webhelm --profile NAME session start --url URL
   webhelm platform run PLATFORM ACTION --profile NAME --auto-session
 
-Create and delete Profiles in Extension Advance → Profiles only.
+Create, rename and delete Profiles in Extension Advance → Profiles only.
 Default is the existing managed Chrome, unchanged. Named Profiles use independent
 Chrome, Sessions, Queues and Extension storage. Actions, settings, credits and
 statistics are shared. Stop named Runtimes before shared maintenance; Chrome and
-its login state remain open. Named Profiles start automatically on their first browser command. Ports are allocated and saved automatically.
+its login state remain open. New Profiles start immediately; stopped Profiles start on first browser command. Ports are allocated and saved automatically.
 `,
   setup: `webhelm setup — prepare local Actions and managed Chrome
 

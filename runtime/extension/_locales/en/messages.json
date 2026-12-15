@@ -251,5 +251,7 @@
   "profile_name": {"message": "Profile name"},
   "create_profile": {"message": "Create Profile"},
   "current_profile": {"message": "Current"},
-  "default_profile": {"message": "Default"}
+  "default_profile": {"message": "Default"},
+  "rename_profile": {"message": "Rename"},
+  "rename_profile_prompt": {"message": "Rename Profile \"$1\". Chrome will restart; login data is preserved."}
 }

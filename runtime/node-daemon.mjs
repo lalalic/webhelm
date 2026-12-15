@@ -10,7 +10,7 @@ import {verifyPreparedChrome} from './core/control/prepared-chrome.mjs';
 import {connectInstalledExtension,updateInstalledExtension} from './core/control/extension-release.mjs';
 import {acquireMaintenanceLock} from './maintenance-lock.mjs';
 import {initializeProfileIdle} from './core/control/profile-startup.mjs';
-import {prepareProfileDeletion,closeProfileChrome,removeProfileDirectories} from './core/control/profile-delete.mjs';
+import {prepareProfileDeletion,closeProfileChrome,finishProfileLifecycle,migrateProfileWorkspace} from './core/control/profile-delete.mjs';
 import {workspaceOperation} from './core/control/workspace-operation.mjs';
 import {createSessionManager} from './core/session/manager.mjs';
 import {createSessionExecution} from './core/session/execution.mjs';
@@ -188,7 +188,7 @@ async function defaultWorkspaceName() {
   if (process.env.WEBHELM_NO_PROFILE_EXTENSION_PROBE === '1') return CLI_WORKSPACE;
   return defaultWorkspaceMutex.run(async()=>{
     const activeLegacySessions=[...sessions.values()].filter(s=>s.workspace===(PROFILE_NAME===DEFAULT_PROFILE?'Harness':'WebHelm')).length;
-    const result=await extensionCall(null,'workspace.migrateDefault',{activeLegacySessions,profile:PROFILE_NAME});
+    const result=await migrateProfileWorkspace(extensionCall,{activeLegacySessions,profile:PROFILE_NAME});
     return result.name;
   });
 }
@@ -414,7 +414,7 @@ export {actionOutput};
 const {pollExtensionControl}=createExtensionControl({
   state,sessions,pendingLeaseTabIds,extensionCall,heartbeatSession,stopSession,visibleSessions,getQueueRegistry,
   stopAllSessions,stopWorkspaceSessions,syncInstallationStats,
-  prepareDelete:()=>prepareProfileDeletion({name:PROFILE_NAME,busy:()=>!shutdownDaemon||shuttingDown||activeRequests||sessions.size||pendingSessionStarts||pendingLeaseTabIds.size||managedChromeGuard.busy()||actionsActivating||extensionUpdating||queueRegistry?.activeCount()||queueRegistry?.list().items.length,
+  prepareDelete:renameTo=>prepareProfileDeletion({name:PROFILE_NAME,renameTo,busy:()=>!shutdownDaemon||shuttingDown||activeRequests||sessions.size||pendingSessionStarts||pendingLeaseTabIds.size||managedChromeGuard.busy()||actionsActivating||extensionUpdating||queueRegistry?.activeCount()||queueRegistry?.list().items.length,
     pause:()=>{profileDeleting=true;upgradePending=true},release:()=>{profileDeleting=false;releaseUpgrade()},queue:queueRegistry,restartState,chrome:async()=>{await connectBrowser();return managedChrome},closeChrome:receipt=>closeProfileChrome(receipt,managedChrome,browserWs),shutdown:options=>shutdownDaemon(options)}),
 });
 const siteKeepalive = createSiteKeepaliveScheduler({
@@ -495,6 +495,6 @@ async function main(){fs.mkdirSync(RUNTIME,{recursive:true,mode:0o700});let lock
   const siteTimer=setInterval(()=>siteKeepalive.tick().catch(e=>console.warn(`WebHelm site keep-alive: ${e.message}`)),Math.max(1000,Number(process.env.WEBHELM_SITE_HEARTBEAT_POLL_MS)||30000));
   pollExtensionControl().catch(()=>{});
   siteKeepalive.tick().catch(()=>{});
-  const cleanup=shutdownDaemon=async({deleteLayout,unlock}={})=>{if(shuttingDown)return;shuttingDown=true;clearInterval(controlTimer);clearInterval(siteTimer);clearInterval(actionsTimer);await statsReporter.stop();await feedbackReporter.stop();managedChromeGuard.stop();if(queueRegistry)await queueRegistry.shutdown().catch(()=>{});if(!upgradeCommitted)await stopAllSessions().catch(()=>{});else if(forceUpgrade)await stopMatchingSessions(sessions,s=>!residentUpgradeIds.has(s.session_id),stopSession).catch(()=>{});await workerSupervisor.disposeAll();idleHost?.close();socket?.close();try{if(isFileSocket()&&fs.existsSync(SOCKET))fs.unlinkSync(SOCKET)}catch{}try{fs.closeSync(lockfd);fs.unlinkSync(LOCK)}catch{}if(deleteLayout){try{removeProfileDirectories(deleteLayout)}catch(e){console.error('Profile deletion failed: '+e.message);unlock?.();process.exit(1)}}unlock?.();process.exit(0)};process.on('SIGTERM',cleanup);process.on('SIGINT',cleanup);process.once('exit',()=>workerSupervisor.killAll())}
+  const cleanup=shutdownDaemon=async({deleteLayout,renameLayout,unlock}={})=>{if(shuttingDown)return;shuttingDown=true;clearInterval(controlTimer);clearInterval(siteTimer);clearInterval(actionsTimer);await statsReporter.stop();await feedbackReporter.stop();managedChromeGuard.stop();if(queueRegistry)await queueRegistry.shutdown().catch(()=>{});if(!upgradeCommitted)await stopAllSessions().catch(()=>{});else if(forceUpgrade)await stopMatchingSessions(sessions,s=>!residentUpgradeIds.has(s.session_id),stopSession).catch(()=>{});await workerSupervisor.disposeAll();idleHost?.close();socket?.close();try{if(isFileSocket()&&fs.existsSync(SOCKET))fs.unlinkSync(SOCKET)}catch{}try{fs.closeSync(lockfd);fs.unlinkSync(LOCK)}catch{}try{finishProfileLifecycle({deleteLayout,renameLayout,unlock})}catch(e){console.error('Profile lifecycle failed: '+e.message);process.exit(1)}process.exit(0)};process.on('SIGTERM',cleanup);process.on('SIGINT',cleanup);process.once('exit',()=>workerSupervisor.killAll())}
 if(process.argv[2]==='daemon')main().catch(e=>{console.error(e);process.exit(1)});
 export {request,SOCKET,RUNTIME};

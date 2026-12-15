@@ -8,7 +8,7 @@ import {api,productionBilling} from "./commerce-config.mjs";
 import {usageSeries,localActivityTime,usageRatio} from "./usage.mjs";
 localizePage();
 const sponsorEditor=createSponsorEditor();
-const profileEditor=createProfileEditor((action,name)=>request(action,{name}));
+const profileEditor=createProfileEditor((action,name,newName)=>request(action,{name,newName}));
 const $=id=>document.getElementById(id);
 let items=[],packs=[],selectedTag="",selectedSource="",selectedWorkflow="",busy=false,billingEnabled=false,balanceLoaded=false,pendingTopups=false,lastReceiptCheck=0;
 let openedPlatform=null;

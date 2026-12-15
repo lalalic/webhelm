@@ -84,7 +84,7 @@ webhelm profile list
 webhelm session start --profile work
 ```
 
-Named profiles start automatically, retain their own sign-ins and ports, and share the installed Actions and wallet. Groups are titled `WebHelm - NAME`; the default remains `WebHelm`. Local usage is per Profile; uploads aggregate by installation ID. Reuse `--profile work` for subsequent commands on that Session. Shared maintenance currently requires idle named Runtimes to be stopped with `webhelm profile stop work`; their Chrome windows remain open. To permanently remove a named Profile, use **Delete Profile** in any WebHelm Extension’s Advance → Profiles list after all Sessions and Queues are idle. The default Profile cannot be deleted through WebHelm.
+Creating a named Profile immediately starts Chrome and its Runtime. Idle named Profiles can be renamed in Advance → Profiles; Chrome restarts with preserved data. Named Profiles retain their own sign-ins and ports, and share the installed Actions and wallet. Groups are titled `WebHelm - NAME`; the default remains `WebHelm`. Local usage is per Profile; uploads aggregate by installation ID. Reuse `--profile work` for subsequent commands on that Session. Shared maintenance currently requires idle named Runtimes to be stopped with `webhelm profile stop work`; their Chrome windows remain open. To permanently remove a named Profile, use **Delete Profile** in any WebHelm Extension’s Advance → Profiles list after all Sessions and Queues are idle. The default Profile cannot be deleted through WebHelm.
 
 ## Trust and boundaries
 

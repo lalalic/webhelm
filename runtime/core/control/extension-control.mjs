@@ -1,4 +1,4 @@
-import {profileView,createManagedProfile,deleteOtherProfile} from './profile-management.mjs';
+import {profileView,createManagedProfile,deleteOtherProfile,renameOtherProfile} from './profile-management.mjs';
 import {PROFILE_NAME,SHARED_CONFIG_ROOT} from '../../config-paths.mjs';
 import {DEFAULT_PROFILE,lockSharedMaintenance,assertSharedMaintenanceAllowed} from '../../profile-selection.mjs';
 import {readSettings,writeSettings,writeHealagent,setupView} from '../../webhelm-settings.mjs';
@@ -60,9 +60,14 @@ async function pollExtensionControl() {
       if(action==='profiles-list'){
         response={ok:true,data:profileView()};
       }else if(action==='profiles-create'){
-        response={ok:true,data:createManagedProfile(pendingAction.name)};
+        response={ok:true,data:await createManagedProfile(pendingAction.name)};
       }else if(action==='profiles-delete'&&pendingAction.name!==PROFILE_NAME){
         response={ok:true,data:await deleteOtherProfile(pendingAction.name)};
+      }else if(action==='profiles-rename'&&pendingAction.name!==PROFILE_NAME){
+        response={ok:true,data:await renameOtherProfile(pendingAction.name,pendingAction.newName)};
+      }else if(action==='profiles-rename'||action==='profile-rename'){
+        if(typeof pendingAction.newName!=='string')throw Error('Invalid Profile rename');
+        finishDelete=await prepareDelete(pendingAction.newName);response={ok:true};
       }else if(action==='profile-delete'||action==='profiles-delete'){
         if(PROFILE_NAME===DEFAULT_PROFILE||!prepareDelete)throw Error('Default Profile cannot be deleted');
         finishDelete=await prepareDelete();response={ok:true,deleting:true};

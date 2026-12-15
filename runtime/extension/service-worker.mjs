@@ -225,7 +225,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       if(!state.connected||owned||manager.isOwnedTab(tab)||manager.inFlightTabIds.has(tab.id)||group&&Object.hasOwn(config.workspaces,group.title))
         throw Error("Profile management requires a user-owned Advance tab");
       if(request.method==="profiles.status")return state;
-      if(request.method==="profiles.request")return control.requestProfile(request.args?.action,request.args?.name);
+      if(request.method==="profiles.request")return control.requestProfile(request.args?.action,request.args?.name,request.args?.newName);
       throw Error("Unknown Profile request");
     })();
     task.then(result=>sendResponse({ok:true,result}),error=>sendResponse({ok:false,error:{message:error.message}}));return true;

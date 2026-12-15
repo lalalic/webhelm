@@ -156,10 +156,13 @@ export function createControlRpc({control, manager, design=null, activity=null, 
       }
       case "workspace.control.profileDelete":
         return control.requestProfileDelete(args.profile);
+      case "workspace.control.profileRename":
+        if(typeof args.newName!=="string")throw Error("Invalid Profile rename");
+        return control.requestProfileDelete(args.profile,args.newName);
       case "workspace.control.profileStatus":
         return control.status();
       case "workspace.control.profileRequest":
-        return control.requestProfile(args.action,args.name);
+        return control.requestProfile(args.action,args.name,args.newName);
       case "workspace.control.requestStop":
         return control.requestStop(args.action, args.sessionId, args.workspace);
       case "workspace.control.queueCancel":
