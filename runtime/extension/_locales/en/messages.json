@@ -72,6 +72,7 @@
   "site_open_label": {"message": "$ARG1$: $ARG2$. Open site", "placeholders": {"arg1": {"content": "$1"}, "arg2": {"content": "$2"}}},
   "remove_site": {"message": "Remove $ARG1$ from Keep Alive", "placeholders": {"arg1": {"content": "$1"}}},
   "resume_heartbeat": {"message": "Resume heartbeat after signing in"},
+  "recheck_heartbeat": {"message": "Retry login check"},
   "no_workspaces": {"message": "No configured workspaces"},
   "untitled_tab": {"message": "Untitled tab"},
   "update_daemon": {"message": "Update the running WebHelm daemon to manage Keep Alive sites"},

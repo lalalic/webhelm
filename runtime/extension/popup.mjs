@@ -154,12 +154,12 @@ function renderKeptSites(sites, busy, connected) {
     remove.title=t("remove_site","Remove $1 from Keep Alive",siteLabel(site.url));
     remove.setAttribute('aria-label',remove.title);
     row.append(status,name);
-    if (site.paused) {
+    if (site.paused || siteIsOffline(site)) {
       const resume=actionButton('↻',!connected,async()=>{
         try {await rpc('workspace.control.site.resume',{siteId:site.id});lastSiteSignature='';refresh();}
         catch(error){el('message').textContent=localizeError(error.message);}
       },'keepalive-remove');
-      resume.title=resume.getAttribute('aria-label') || t("resume_heartbeat","Resume heartbeat after signing in");
+      resume.title=site.paused?t("resume_heartbeat","Resume heartbeat after signing in"):t("recheck_heartbeat","Retry login check");
       resume.setAttribute('aria-label',resume.title);
       row.append(resume);
     }

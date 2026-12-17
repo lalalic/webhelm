@@ -229,10 +229,10 @@ export async function runWorkspaceScenario({RUNTIME_VERSION, attach, beforeMigra
     return state.keptSites.find(entry=>entry.id===registeredOrigin && entry.status==='login_required' && entry.reason==='login_required') || null;
   },'platform heartbeat reports login required');
   assert.equal(loginRequired.platform,'e2e-platform');
-  const compact=await waitFor(async()=>evaluate(popupSid,`(()=>{const row=document.querySelector('.keepalive-row'),dot=row?.querySelector('.keepalive-status'),label=row?.querySelector('.keepalive-name'),remove=row?.querySelector('.keepalive-remove[aria-label^="Remove "]');return dot?.dataset.status==='offline'&&label&&remove&&row.children.length===3?{rowHeight:row.getBoundingClientRect().height,dotColor:getComputedStyle(dot).backgroundColor,greenLabel:label.classList.contains('is-logged-in'),removeLabel:remove.getAttribute('aria-label'),text:row.innerText,children:row.children.length}:null})()`),
+  const compact=await waitFor(async()=>evaluate(popupSid,`(()=>{const row=document.querySelector('.keepalive-row'),dot=row?.querySelector('.keepalive-status'),label=row?.querySelector('.keepalive-name'),remove=row?.querySelector('.keepalive-remove[aria-label^="Remove "]');return dot?.dataset.status==='offline'&&label&&remove&&row.children.length===4?{rowHeight:row.getBoundingClientRect().height,dotColor:getComputedStyle(dot).backgroundColor,greenLabel:label.classList.contains('is-logged-in'),removeLabel:remove.getAttribute('aria-label'),text:row.innerText,children:row.children.length}:null})()`),
     'compact red login-required site row');
   assert.ok(compact.rowHeight <= 32,'one-line site row stays compact');
-  assert.equal(compact.children,3,'automatic recovery does not require a resume control');
+  assert.equal(compact.children,4,'offline site has an explicit recheck control');
   assert.equal(loginRequired.paused,false);
   assert.equal(compact.greenLabel,false);
   assert.equal(compact.dotColor,'rgb(174, 56, 73)');
@@ -240,8 +240,16 @@ export async function runWorkspaceScenario({RUNTIME_VERSION, attach, beforeMigra
   assert.deepEqual(await evaluate(workerSid,'chrome.action.getBadgeBackgroundColor({})'),[174,56,73,255]);
   assert.match(compact.removeLabel,/Remove example.invalid/);
   assert.ok(!compact.text.includes('Login required'),'status is shown by color, not a second line');
+  assert.equal(await evaluate(popupSid,"!!document.querySelector('.keepalive-row button[aria-label=\"Retry login check\"]')"),true);
+  await evaluate(popupSid,"document.querySelector('.keepalive-row button[aria-label=\"Retry login check\"]').click()");
+  const rechecking=await waitFor(async()=>{
+    const state=await rpc(workerSid,'workspace.control.status');
+    return state.keptSites.find(entry=>entry.id===registeredOrigin && entry.revision!==siteAdded.revision) || null;
+  },'manual recheck resets only the selected site heartbeat schedule');
+  assert.deepEqual(await rpc(workerSid,'workspace.control.site.report',{
+    id:siteAdded.id,revision:siteAdded.revision,status:'login_required'}),{ignored:true});
   const markedAlive=await rpc(workerSid,'workspace.control.site.report',{
-    id:siteAdded.id,revision:siteAdded.revision,status:'alive',platform:'e2e-platform'});
+    id:siteAdded.id,revision:rechecking.revision,status:'alive',platform:'e2e-platform'});
   assert.equal(markedAlive.ok,true);
   const green=await waitFor(async()=>evaluate(popupSid,`(()=>{const dot=document.querySelector('.keepalive-status'),label=document.querySelector('.keepalive-name');return dot?.dataset.status==='alive'&&label?.classList.contains('is-logged-in')?{color:getComputedStyle(dot).backgroundColor,title:label.title}:null})()`),
     'green logged-in site row');

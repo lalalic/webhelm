@@ -72,6 +72,7 @@
   "site_open_label": {"message": "$ARG1$：$ARG2$。打开站点", "placeholders": {"arg1": {"content": "$1"}, "arg2": {"content": "$2"}}},
   "remove_site": {"message": "从保活列表移除 $ARG1$", "placeholders": {"arg1": {"content": "$1"}}},
   "resume_heartbeat": {"message": "登录后恢复保活"},
+  "recheck_heartbeat": {"message": "重试登录检查"},
   "no_workspaces": {"message": "暂无已配置的工作区"},
   "untitled_tab": {"message": "无标题标签页"},
   "update_daemon": {"message": "请更新 WebHelm 后台服务以管理保活站点"},
