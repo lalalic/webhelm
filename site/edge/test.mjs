@@ -7,7 +7,7 @@ globalThis.fetch = async (input, options) => {
   calls.push([String(input.url ?? input), options?.method ?? input.method]);
   return new Response("upstream");
 };
-for (const path of ["/actions", "/actions.html", "/pricing/", "/account", "/sponsor", "/idle", "/catalog.js"]) {
+for (const path of ["/actions", "/actions.html", "/account", "/sponsor", "/idle", "/catalog.js"]) {
   assert.equal((await worker.fetch(new Request(domain + path))).status, 410);
 }
 assert.equal((await worker.fetch(new Request(domain + "/zh"))).status, 308);
@@ -18,7 +18,7 @@ for (const token of ["OAI-SearchBot", "ChatGPT-User", "Claude-SearchBot", "Claud
   assert.match(robots, new RegExp(`User-agent: ${token}\\nAllow: /`));
 }
 assert.doesNotMatch(robots, /User-agent: GPTBot/);
-for (const path of ["/", "/zh/", "/self-healing-browser-automation/", "/sitemap.xml", "/llms.txt", "/BingSiteAuth.xml", "/google4cec20da2667b7c8.html", "/docs/images/product-value.svg"]) {
+for (const path of ["/", "/zh/", "/self-healing-browser-automation/", "/pricing/", "/sitemap.xml", "/llms.txt", "/BingSiteAuth.xml", "/google4cec20da2667b7c8.html", "/docs/images/product-value.svg"]) {
   await worker.fetch(new Request(domain + path));
   assert.equal(calls.at(-1)[0], "https://lalalic.github.io/webhelm/" + path.slice(1));
 }
