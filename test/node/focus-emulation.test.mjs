@@ -37,7 +37,9 @@ test('focus emulation rejects non-booleans and unowned tab targets',async()=>{
 
 test('native click targets one visible unobstructed owned control without changing window focus',async()=>{
  const f=harness(),h=await f.h;
+ f.session.demoOperationTrack={recording:true,started_at_unix_ms:Date.now(),events:[],overflow:false};
  assert.deepEqual(await h.native_click('[data-gemini-submit]'),{clicked:true});
+ assert.deepEqual(f.session.demoOperationTrack.events.map(e=>e.operation),['click']);
  assert.deepEqual(f.calls,[
   {method:'Input.dispatchMouseEvent',params:{type:'mouseMoved',x:80,y:40},tid:'test-owned-target'},
   {method:'Input.dispatchMouseEvent',params:{type:'mousePressed',x:80,y:40,button:'left',clickCount:1},tid:'test-owned-target'},
@@ -51,4 +53,13 @@ test('native click refuses hidden, invalid and unowned controls without sending 
  await assert.rejects(h.native_click(''),/exact CSS selector/);
  f.session.targetId='foreign';await assert.rejects(h.native_click('#owned'),/owned active Session Tab/);
  assert.equal(f.calls.length,0);
+});
+
+test('native click, typed text and key presses join the Demo operation track without content',async()=>{
+ const f=harness(),h=await f.h;
+ f.session.demoOperationTrack={recording:true,started_at_unix_ms:Date.now(),events:[],overflow:false};
+ await h.type_text('private words');
+ await h.press_key('Enter');
+ assert.deepEqual(f.session.demoOperationTrack.events.map(e=>e.operation),['type','key']);
+ assert.doesNotMatch(JSON.stringify(f.session.demoOperationTrack.events),/private words|Enter/);
 });

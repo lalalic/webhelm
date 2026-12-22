@@ -129,6 +129,7 @@ function makeHelpers(s){
     if(!position||!Number.isInteger(position.x)||!Number.isInteger(position.y))
       throw Error('Native click target ambiguous, hidden, disabled, or obstructed');
     if(s.targetId!==tid||!s.targets.has(tid))throw Error('Native click Session changed');
+    const first_ms=Date.now();
     await cdp(s,'Input.dispatchMouseEvent',{type:'mouseMoved',x:position.x,y:position.y},tid);
     await cdp(s,'Input.dispatchMouseEvent',{
       type:'mousePressed',x:position.x,y:position.y,button:'left',clickCount:1,
@@ -144,6 +145,7 @@ function makeHelpers(s){
       },tid).catch(()=>{});
       throw error;
     }
+    appendOperationReceipt(s,{kind:'click',first_ms,last_ms:Date.now(),source:'cdp_dispatch_ack',target_id:tid});
     return {clicked:true};
   },
   async capture_screenshot(pathname){const b=await connectBrowser();if(s.poisoned || s.closing)throw Error('Session execution expired or closing');const data=await b.send('Page.captureScreenshot',{format:'png'},sidFor(s));if(s.poisoned || s.closing)throw Error('Session execution expired or closing');if(pathname)fs.writeFileSync(pathname,Buffer.from(data.data,'base64'));return data.data},
@@ -252,13 +254,19 @@ function makeHelpers(s){
       },
     });
   },
-  async type_text(text){return cdp(s,'Input.insertText',{text:String(text)})},
+  async type_text(text){
+    const first_ms=Date.now(),value=await cdp(s,'Input.insertText',{text:String(text)});
+    appendOperationReceipt(s,{kind:'type',first_ms,last_ms:Date.now(),source:'cdp_dispatch_ack',target_id:s.targetId});
+    return value;
+  },
   async press_key(key){
     const codes={Escape:27,ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40,Enter:13,Tab:9,Backspace:8,Delete:46};
     if(!Object.hasOwn(codes,key))throw Error('unsupported key');
     const p={key,code:key,windowsVirtualKeyCode:codes[key]};
+    const first_ms=Date.now();
     await cdp(s,'Input.dispatchKeyEvent',{...p,type:'keyDown'});
     await cdp(s,'Input.dispatchKeyEvent',{...p,type:'keyUp'});
+    appendOperationReceipt(s,{kind:'key',first_ms,last_ms:Date.now(),source:'cdp_dispatch_ack',target_id:s.targetId});
   },
   async upload_file(selector, filename,{deep=false,sha256}={}){
     const files=(Array.isArray(filename)?filename:[filename]).map(f=>path.resolve(f));
