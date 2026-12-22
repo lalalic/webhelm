@@ -1,0 +1,32 @@
+name: Join the Pro or Team waitlist, or request a Custom Action
+description: Founding members lock in launch pricing. This issue is public, so leave out anything private.
+title: "[Waitlist] "
+labels: ["waitlist"]
+body:
+  - type: dropdown
+    id: plan
+    attributes:
+      label: What are you interested in?
+      options:
+        - Pro (USD 19/month planned, founding USD 9/month)
+        - Team (USD 99/month for 5 seats planned)
+        - Custom Action (from USD 299 per workflow)
+    validations:
+      required: true
+  - type: textarea
+    id: workflow
+    attributes:
+      label: Which browser workflow would you hand to WebHelm first?
+      description: For example, "collect weekly ad spend from three dashboards into a sheet". Name the kind of site, not your account.
+    validations:
+      required: true
+  - type: input
+    id: agent
+    attributes:
+      label: Which agent do you use?
+      placeholder: Claude Code, Codex, Cursor, ChatGPT, other
+  - type: input
+    id: contact
+    attributes:
+      label: How should we reach you? (optional)
+      description: Leave blank to be contacted through this issue.

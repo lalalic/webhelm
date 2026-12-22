@@ -72,6 +72,7 @@ def page(title, description, path, body, lang="en", home=False):
 </head><body><header><nav aria-label="Main"><a class="brand" href="{BASE}">WebHelm</a>
 <a href="{BASE}browser-automation/">Browser automation guide</a>
 <a href="{BASE}self-healing-browser-automation/">Self-healing</a>
+<a href="{BASE}pricing/">Pricing</a>
 <a href="{REPO}">GitHub</a></nav></header>
 <main>{body}</main><footer><a href="{BASE}webhelm-privacy/">WebHelm Privacy</a> · <a href="{BASE}llms.txt">Agent index</a> · <a href="{REPO}">Source on GitHub</a></footer></body></html>"""
 
@@ -93,6 +94,9 @@ def build(out):
         ("self-healing-browser-automation/", "Self-Healing Browser Automation for AI Agents | WebHelm",
          "Understand the browser automation recovery loop: detect failures, adapt safely, verify outcomes and involve humans when needed.",
          render(ROOT / "site/self-healing-browser-automation.md"), "en"),
+        ("pricing/", "WebHelm Pricing | Free, Credits, Pro, Team and Custom Actions",
+         "WebHelm is free and open source. Buy credits for paid Official Actions, join the Pro or Team waitlist, or order a Custom Action.",
+         render(ROOT / "site/pricing.md"), "en"),
         ("webhelm-privacy/", "WebHelm Privacy Policy", "Privacy policy for WebHelm.", render(ROOT / "PRIVACY.md"), "en"),
     ]
     for path, title, description, body, lang in pages:
