@@ -20,7 +20,7 @@ webhelm status
 webhelm platform list
 ```
 
-Setup installs the Node.js Runtime independently on first use and starts or reuses managed Chrome. When no sponsor is available, the Idle page promotes everyday browsing in the same Chrome profile. No first-install welcome tab opens. Device Node with SQLite/VM support, Chrome, Git and npm are prerequisites. Never replace an existing Rust installation implicitly.
+Setup installs the Node.js Runtime from the public `webhelm` npm package on first use and starts or reuses managed Chrome. When no sponsor is available, the Idle page promotes everyday browsing in the same Chrome profile. No first-install welcome tab opens. Device Node with SQLite/VM support, Chrome, Git and npm are prerequisites. Never replace an existing Rust installation implicitly.
 
 Profiles are user-managed in Extension Advance → Profiles only. Agents must use existing authorized Profiles and owned Sessions, including tests; never create/rename/delete Profiles via Shell, CDP or config edits. Report missing Profiles. Create starts Chrome immediately; pass the same `--profile NAME` to all Session, Action and Design commands. Never switch the default implicitly.
 

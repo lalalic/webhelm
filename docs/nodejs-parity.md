@@ -17,8 +17,8 @@ out rust separately. Legacy installation detection and verified engine
 selection remain in JavaScript for existing users.
 
 The initial synchronization targeted the former Rust main at c7e6f42 (3.0.14).
-This branch is private for npm publication until a separate release channel
-and engine migration/upgrade strategy are verified.
+The current npm release channel is `webhelm` from Node.js main. Pinned
+legacy Rust versions remain available; do not silently switch engines.
 Human-action ask/resume is implemented in Node Core, CLI and control mailbox.
 Local regression tests cover callback success/failure, duplicate requests and
 normal idle expiry. Disposable Chrome acceptance verified the Extension
@@ -44,9 +44,9 @@ Do not deploy this branch as a drop-in 3.0.14 replacement before equivalent prod
   host and rollback implemented; mock CDP tests and real MV3 reload with
   preserved daemon and Tabs pass. Real legacy Idle migration remains open.
 - Explicit `upgrade --from DIR` stages immutable Node Runtime generations;
-  the candidate independent npm package is `webhelm-nodejs`, not
-  `webhelm`; both engines can share one product version. The package
-  stays private until registry ownership and publication are approved.
+  the current npm package is `webhelm`; legacy Rust releases remain
+  available by explicit version. Registry ownership and release approval
+  are required before publication.
 - Branch CI checks shared parity, builds a platform-neutral npm artifact,
   and includes macOS Chrome E2E and Windows IPC checks. Local Windows named
   pipe transport is implemented; native Windows CI execution, full Chrome

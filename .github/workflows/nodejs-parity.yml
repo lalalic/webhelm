@@ -51,5 +51,5 @@ jobs:
       - run: mkdir -p dist && npm pack --ignore-scripts --pack-destination dist
       - uses: actions/upload-artifact@v4
         with:
-          name: webhelm-nodejs-package
+          name: webhelm-package
           path: dist/*.tgz

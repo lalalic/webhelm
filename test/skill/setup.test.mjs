@@ -19,7 +19,7 @@ function fixture(t){
 test('standalone Skill installs an owned CLI and dispatches only explicit setup',t=>{
  const {home,installed}=fixture(t),bin=path.join(home,'fake-bin');
  fs.mkdirSync(bin);
- fs.writeFileSync(path.join(bin,'git'),'#!/bin/sh\nexit 41\n',{mode:0o755});
+ fs.writeFileSync(path.join(bin,'npm'),'#!/bin/sh\nexit 41\n',{mode:0o755});
  const env={...process.env,HOME:home,PATH:bin+':'+process.env.PATH};
  const register=spawnSync('sh',[path.join(installed,'scripts/install-global-cli.sh')],{env,encoding:'utf8'});
  assert.equal(register.status,0,register.stderr);
@@ -30,36 +30,36 @@ test('standalone Skill installs an owned CLI and dispatches only explicit setup'
  assert.match(missing.stderr,/Run webhelm setup/);
  const first=spawnSync(cli,['setup'],{env,encoding:'utf8'});
  assert.notEqual(first.status,0);
- assert.match(first.stderr,/git clone/);
+ assert.match(first.stderr,/npm install/);
  assert.equal(fs.existsSync(path.join(home,'.config/webhelm/skill-setup.lock')),false);
 });
-test('first setup fetches only official main, installs dependencies without scripts and runs staged setup once',t=>{
+test('first setup installs the official npm runtime without lifecycle scripts and runs staged setup once',t=>{
  const {home,stable}=fixture(t),calls=[];
  let checkout;
  const execute=(command,args,options)=>{
   calls.push({command,args,options});
   assert.equal(options.env.HOME,home);
   assert.equal(options.env.WEBHELM_SOURCE_MODE,'0');
-  if(command==='git'){
-   assert.deepEqual(args.slice(0,-1),['clone','--depth','1','--single-branch','--branch','main','--no-tags','https://github.com/lalalic/webhelm.git']);
-   checkout=args.at(-1);
-   fs.mkdirSync(checkout);
-   fs.writeFileSync(path.join(checkout,'package.json'),JSON.stringify({name:'webhelm-nodejs',webhelmEngine:'node'}));
-  }else if(command==='npm'){
-   assert.equal(options.cwd,checkout);
-   assert.deepEqual(args,['ci','--ignore-scripts','--omit=dev','--no-audit','--no-fund']);
+  if(command==='npm'){
+   const prefix=args[2];
+   assert.deepEqual(args,['install','--prefix',prefix,'--no-save','--omit=dev','--ignore-scripts',
+    '--no-audit','--no-fund','--package-lock=false','--registry=https://registry.npmjs.org',
+    '--cache='+path.join(prefix,'cache'),'--prefer-online','webhelm@latest']);
+   checkout=path.join(prefix,'node_modules/webhelm');
+   fs.mkdirSync(checkout,{recursive:true});
+   fs.writeFileSync(path.join(checkout,'package.json'),JSON.stringify({name:'webhelm',webhelmEngine:'node',version:'3.0.43'}));
   }else{
    assert.equal(command,process.execPath);
-   assert.deepEqual(args,[calls.length===3?path.join(checkout,'bin/webhelm.mjs'):stable,'setup']);
+   assert.deepEqual(args,[calls.length===2?path.join(checkout,'bin/webhelm.mjs'):stable,'setup']);
    fs.mkdirSync(path.dirname(stable),{recursive:true});
    fs.writeFileSync(stable,'');
   }
  };
  setup({home,execute});
- assert.equal(calls.length,3);
+ assert.equal(calls.length,2);
  assert.equal(fs.existsSync(checkout),false);
  setup({home,execute});
- assert.equal(calls.length,4);
+ assert.equal(calls.length,3);
 });
 test('unresolved engine state and foreign package fail closed',t=>{
  const {home}=fixture(t),config=path.join(home,'.config/webhelm');
@@ -73,7 +73,7 @@ test('unresolved engine state and foreign package fail closed',t=>{
  fs.unlinkSync(path.join(config,'engine-selection.json'));
  let checkout;
  assert.throws(()=>setup({home,execute(command,args){
-  assert.equal(command,'git');checkout=args.at(-1);fs.mkdirSync(checkout);
+  assert.equal(command,'npm');checkout=path.join(args[2],'node_modules/webhelm');fs.mkdirSync(checkout,{recursive:true});
   fs.writeFileSync(path.join(checkout,'package.json'),JSON.stringify({name:'webhelm',webhelmEngine:'rust'}));
  }}),/Expected official Node.js Runtime/);
  assert.equal(fs.existsSync(checkout),false);

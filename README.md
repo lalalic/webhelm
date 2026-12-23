@@ -73,7 +73,7 @@ webhelm setup
 webhelm status
 ```
 
-Setup installs the Runtime automatically; no manual repository checkout is needed. Sign in to your websites in the WebHelm Chrome profile.
+Setup installs the Node.js Runtime from the public `webhelm` npm package; no manual repository checkout is needed. Sign in to your websites in the WebHelm Chrome profile.
 
 ### Multiple Chrome profiles
 

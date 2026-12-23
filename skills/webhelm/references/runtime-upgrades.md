@@ -2,7 +2,7 @@
 
 The default Node.js Runtime uses the same Extension, protocol contracts, and Actions as
 the optional `rust` branch. Never silently switch Runtime engines or overwrite the signed-in
-Chrome profile. The default Node.js Runtime is not a published npm release.
+Chrome profile. The default Node.js Runtime uses the public `webhelm` npm package.
 
 ## Runtime-only upgrade
 
@@ -26,8 +26,9 @@ the Node daemon must adopt the original Session and Tab before admission
 reopens. An ambiguous migration retains its switch journal for recovery.
 Migrating resident Sessions in the reverse direction is not yet validated.
 
-`webhelm upgrade` checks only the future independent webhelm-nodejs npm package. Until a
-compatible published release is available, use the explicit local source.
+`webhelm upgrade` checks the public `webhelm@latest` package and requires
+its Node.js engine marker. Use the explicit local source for reviewed
+checkout upgrades or deliberate migration from legacy Rust.
 `--force` deliberately skips Session/Queue readiness checks and may terminate
 Sessions. Never use it automatically or for silent-upgrade acceptance.
 

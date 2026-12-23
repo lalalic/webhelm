@@ -71,7 +71,7 @@ webhelm setup
 webhelm status
 ```
 
-Setup 自动安装 Runtime，无需手动克隆仓库。首次安装后，在 WebHelm Chrome Profile 中登录需要使用的网站。
+Setup 从公开的 `webhelm` npm 包自动安装 Node.js Runtime，无需手动克隆仓库。首次安装后，在 WebHelm Chrome Profile 中登录需要使用的网站。
 
 每个安装赠送 1000 点数，付费 Action 仅在成功时扣费。充值比例为 1 美元兑 100 点数，正式支付服务验证完成后开放充值。
 
