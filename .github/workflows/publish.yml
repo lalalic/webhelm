@@ -1,0 +1,86 @@
+name: Publish WebHelm npm
+
+on:
+  push:
+    tags: ['v3.*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: webhelm-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Verify official main release
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          test "$GITHUB_REF" = "refs/tags/v$version"
+          git fetch origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          node -e 'const p=require("./package.json"); if(p.name!=="webhelm" || p.webhelmEngine!=="node" || p.private!==false) throw Error("Not the public Node.js Runtime")'
+          node scripts/sync-extension-version.mjs --check
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm test
+      - name: Pack and verify public source
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP" --json > "$RUNNER_TEMP/pack.json"
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import {execFileSync} from 'node:child_process';
+          import path from 'node:path';
+          const [pack]=JSON.parse(fs.readFileSync(path.join(process.env.RUNNER_TEMP,'pack.json'),'utf8'));
+          const files=pack.files.map(f=>f.path);
+          const tracked=new Set(execFileSync('git',['ls-files','-z'],{encoding:'utf8'}).split('\0'));
+          if(pack.name!=='webhelm'||!files.includes('runtime/node-daemon.mjs')||files.includes('runtime/release-index.json')||
+             files.some(f=>!tracked.has(f)||/(^|\/)(webhelm-actions(?:-private)?|platforms|\.env|\.npmrc|id_rsa|credentials\.json|secrets\.json)(\/|$)/i.test(f)))
+            throw Error('Unexpected npm payload');
+          for(const file of files)if(/-----BEGIN (?:(?:RSA|EC|OPENSSH|ENCRYPTED) )?PRIVATE KEY-----/.test(fs.readFileSync(file).toString()))throw Error('Unexpected private key marker in '+file);
+          console.log(JSON.stringify({name:pack.name,version:pack.version,files:files.length,integrity:pack.integrity}));
+          JS
+      - name: Publish immutable npm package with provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          latest=$(npm view webhelm@latest version --prefer-online --fetch-retries=0)
+          node --input-type=module - "$latest" "$version" <<'JS'
+          const [latest,target]=process.argv.slice(2).map(s=>s.split('.').map(Number));
+          if(latest.length!==3||target.length!==3||[...latest,...target].some(n=>!Number.isSafeInteger(n)))throw Error('Invalid release version');
+          const delta=target.findIndex((n,i)=>n!==latest[i]);
+          if(delta<0||target[delta]<latest[delta])throw Error('Refuse to replace latest with a non-newer release');
+          JS
+          npm publish "$RUNNER_TEMP/webhelm-$version.tgz" --provenance --access public --tag latest --ignore-scripts
+      - name: Verify npm registry
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          expected=$(node -p "require(process.env.RUNNER_TEMP+'/pack.json')[0].integrity")
+          for wait in 2 4 8 16 30; do
+            actual=$(npm view "webhelm@$version" dist.integrity --prefer-online --fetch-retries=0 2>/dev/null || true)
+            latest=$(npm view webhelm@latest version --prefer-online --fetch-retries=0 2>/dev/null || true)
+            if [[ "$actual" == "$expected" && "$latest" == "$version" ]]; then exit 0; fi
+            sleep "$wait"
+          done
+          echo 'Registry publication not yet verified; reconcile before retrying.' >&2
+          exit 1
