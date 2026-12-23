@@ -172,6 +172,15 @@ input. Once atomically claimed, the file is destroyed whether the fill succeeds
 or fails. Only status flags return. The secret reaches only the approved
 Neo OAuth issuer page, never the AI provider, Agent, or site Action.
 
+V2 fills a security value on any HTTPS page: version 2, purpose page_secret,
+exact origin and path (query ignored), a CSS selector, value (1-4096 chars),
+expires_at (at most 10 minutes ahead), delete_after_use true and an optional
+session_id; no other keys. The selector must match exactly one visible, enabled,
+empty password or autocomplete="one-time-code" input on that exact page. The
+same file rules, one-time claim and status-only result ({filled, consumed,
+purpose:'page_secret'}) apply. Whoever writes the file chooses the page; the
+Agent and site Action still only pass its path.
+
 This is a privileged built-in capability, not unrestricted custom
 JavaScript Helper CDP access.
 

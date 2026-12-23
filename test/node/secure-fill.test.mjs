@@ -158,3 +158,65 @@ test('Gemini exact dynamic OAuth relay is permitted; lookalikes are blocked',asy
    assert.equal(result.filled,true);assert.equal(writes,1);
  }finally{f.cleanup()}
 });
+
+// V2 page_secret: any HTTPS page, exact origin + path + field selector.
+const PAGE2='https://shop.example.test/account/signup?step=2';
+const v2=(o={})=>({version:2,purpose:'page_secret',origin:'https://shop.example.test',path:'/account/signup',
+  selector:'#password',value:'synthetic-page-secret',expires_at:new Date(Date.now()+120000).toISOString(),delete_after_use:true,...o});
+function fixture2(value){
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'webhelm-security-'));
+  const dir=securityInputDirectory(root);
+  fs.mkdirSync(dir,{mode:0o700});fs.chmodSync(dir,0o700);
+  const file=path.join(dir,'neo-'+randomBytes(8).toString('hex')+'.json');
+  fs.writeFileSync(file,JSON.stringify(value),{mode:0o600});fs.chmodSync(file,0o600);
+  return {root,file,cleanup:()=>fs.rmSync(root,{recursive:true,force:true})};
+}
+test('page_secret fills the named field on its exact page and returns only flags',async()=>{
+  const f=fixture2(v2());
+  try{
+    let inserted='',focused=null,confirmedWith=null;
+    const result=await secureFillFromFile({file:f.file,localRoot:f.root,pageURL:PAGE2,sessionId:'s1',
+      focus:async(selector,url)=>{focused=[selector,url];return true},insertText:async s=>{inserted=s}});
+    assert.deepEqual(focused,['#password',PAGE2]);
+    assert.equal(inserted,'synthetic-page-secret');
+    assert.deepEqual(result,{filled:true,consumed:true,purpose:'page_secret'});
+    assert.equal(fs.existsSync(f.file),false);
+    const g=fixture2(v2());
+    try{
+      await secureFillFromFile({file:g.file,localRoot:g.root,pageURL:PAGE2,sessionId:'s1',focus:async()=>true,
+        insertText:async()=>{throw Error('lost ack')},confirmFilled:async(url,selector)=>{confirmedWith=[url,selector];return true}});
+      assert.deepEqual(confirmedWith,[PAGE2,'#password']);
+    }finally{g.cleanup()}
+  }finally{f.cleanup()}
+});
+test('page_secret is rejected before claim for wrong page, shape, expiry or Session',async()=>{
+  for(const [over,page,session] of [
+    [{},PAGE2.replace('https:','http:'),'s1'],
+    [{},PAGE2.replace('shop.example.test','evil.example.test'),'s1'],
+    [{},'https://shop.example.test/account/login','s1'],
+    [{extra:1},PAGE2,'s1'],
+    [{value:''},PAGE2,'s1'],
+    [{selector:' '},PAGE2,'s1'],
+    [{expires_at:new Date(Date.now()-1).toISOString()},PAGE2,'s1'],
+    [{expires_at:new Date(Date.now()+11*60000).toISOString()},PAGE2,'s1'],
+    [{session_id:'other'},PAGE2,'s1'],
+    [{delete_after_use:false},PAGE2,'s1'],
+    [{version:1},PAGE2,'s1'],
+  ]){
+    const f=fixture2(v2(over));
+    try{
+      let calls=0;
+      await assert.rejects(secureFillFromFile({file:f.file,localRoot:f.root,pageURL:page,sessionId:session,
+        focus:async()=>{calls++;return true},insertText:async()=>{calls++}}));
+      assert.equal(calls,0,JSON.stringify(over)+' '+page);
+      assert.equal(fs.existsSync(f.file),true);
+    }finally{f.cleanup()}
+  }
+});
+test('page_secret with a session_id binds to that Session',async()=>{
+  const f=fixture2(v2({session_id:'s1'}));
+  try{
+    const r=await secureFillFromFile({file:f.file,localRoot:f.root,pageURL:PAGE2,sessionId:'s1',focus:async()=>true,insertText:async()=>{}});
+    assert.equal(r.purpose,'page_secret');
+  }finally{f.cleanup()}
+});

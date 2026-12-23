@@ -232,16 +232,18 @@ function makeHelpers(s){
           if(location.href!==${JSON.stringify(url)})return false;
           const fields=[...document.querySelectorAll(${JSON.stringify(selector)})]
             .filter(e=>{const box=e.getBoundingClientRect();return box.width>0&&box.height>0});
-          if(fields.length!==1||fields[0].value!=='')return false;
+          const f=fields[0];
+          if(fields.length!==1||!(f instanceof HTMLInputElement)||f.value!==''||f.disabled||f.readOnly||
+            !(f.type==='password'||(f.autocomplete||'').split(' ').includes('one-time-code')))return false;
           fields[0].setAttribute('data-webhelm-secure-input','');
           fields[0].focus();return document.activeElement===fields[0];
         })()`,target);
       },
-      confirmFilled:async(url)=>{
+      confirmFilled:async(url,selector)=>{
         if(s.targetId!==target)return false;
         return evaluate(s,`(()=>{
           if(location.href!==${JSON.stringify(url)})return false;
-          const fields=[...document.querySelectorAll('input[name="token"][type="password"]')]
+          const fields=[...document.querySelectorAll(${JSON.stringify(selector)})]
             .filter(e=>{const b=e.getBoundingClientRect();return b.width>0&&b.height>0});
           return fields.length===1&&fields[0].value.length>0;
         })()`,target);

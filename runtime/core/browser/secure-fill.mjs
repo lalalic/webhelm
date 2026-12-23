@@ -17,6 +17,34 @@ export function securityInputDirectory(localRoot){
 const privateFile = st=>st.isFile()&&!st.isSymbolicLink()&&(st.mode&0o077)===0
   &&(typeof process.getuid!=='function'||st.uid===process.getuid());
 
+// V1 (unchanged): a Neo OAuth one-time code for the approved /authorize page.
+// V2: a page secret for any HTTPS page, bound to one exact origin and path and
+// one password or one-time-code field selector (the Runtime checks the field).
+const V2_KEYS='delete_after_use,expires_at,origin,path,purpose,selector,value,version';
+export function validateSecurityInput(input,pageURL,now=Date.now()){
+  if(!input||typeof input!=='object'||Array.isArray(input)||input.delete_after_use!==true
+    ||typeof input.origin!=='string'||typeof input.path!=='string'||typeof input.expires_at!=='string')throw err();
+  const expires=Date.parse(input.expires_at);
+  if(!Number.isFinite(expires)||expires<=now||expires>now+10*60_000)throw err();
+  let page;
+  try{page=new URL(pageURL)}catch{throw err()}
+  if(page.protocol!=='https:'||page.origin!==input.origin||page.pathname!==input.path)throw err();
+  if(input.version===1&&input.purpose==='oauth_authorization'){
+    if(typeof input.redirect_uri!=='string'||typeof input.fields?.token!=='string'
+      ||input.fields.token.length<16||input.fields.token.length>4096||Object.keys(input.fields).length!==1
+      ||page.searchParams.get('redirect_uri')!==input.redirect_uri||page.pathname!=='/authorize'
+      ||!approvedRedirect(input.redirect_uri))throw err();
+    return {selector:'input[name="token"][type="password"]',secret:input.fields.token,purpose:'oauth_authorization'};
+  }
+  if(input.version===2&&input.purpose==='page_secret'){
+    const keys=Object.keys(input).filter(k=>k!=='session_id').sort().join(',');
+    if(keys!==V2_KEYS||typeof input.selector!=='string'||!input.selector.trim()||input.selector.length>512
+      ||typeof input.value!=='string'||input.value.length<1||input.value.length>4096
+      ||!input.path.startsWith('/')||input.path.startsWith('//'))throw err();
+    return {selector:input.selector,secret:input.value,purpose:'page_secret'};
+  }
+  throw err();
+}
 export async function secureFillFromFile({
   file,localRoot,pageURL,sessionId,focus,insertText,confirmFilled,
   getCurrentURL=async()=>pageURL,now=Date.now(),
@@ -38,34 +66,18 @@ export async function secureFillFromFile({
     try{input=JSON.parse(fs.readFileSync(fd,{encoding:'utf8'}));}
     catch{throw err()}
   }finally{fs.closeSync(fd)}
-  if(!input||typeof input!=='object'||Array.isArray(input)
-    ||input.version!==1||input.purpose!=='oauth_authorization'
-    ||input.delete_after_use!==true
-    ||typeof input.origin!=='string'||typeof input.path!=='string'
-    ||typeof input.redirect_uri!=='string'||typeof input.expires_at!=='string'
-    ||typeof input.fields?.token!=='string'||input.fields.token.length<16
-    ||input.fields.token.length>4096||Object.keys(input.fields).length!==1
-    ||typeof input.session_id==='string'&&input.session_id!==sessionId)throw err();
-  const expires=Date.parse(input.expires_at);
-  if(!Number.isFinite(expires)||expires<=now||expires>now+10*60_000)throw err();
-  let page;
-  try{page=new URL(pageURL)}catch{throw err()}
-  if(page.protocol!=='https:'||page.origin!==input.origin||page.pathname!==input.path
-    ||page.searchParams.get('redirect_uri')!==input.redirect_uri
-    ||page.pathname!=='/authorize'
-    ||!approvedRedirect(input.redirect_uri))
-    throw err();
+  if(typeof input?.session_id==='string'&&input.session_id!==sessionId)throw err();
+  const {selector,secret,purpose}=validateSecurityInput(input,pageURL,now);
   // Atomic one-time claim prevents two independent Sessions from filling
   // using the same secret. Failure after claim must never allow a retry.
   const claimed=path.join(dir,'.claimed-'+crypto.randomBytes(16).toString('hex'));
   fs.renameSync(file,claimed);
   try{
     if(await getCurrentURL()!==pageURL)throw err();
-    const selector='input[name="token"][type="password"]';
     if(await focus(selector,pageURL)!==true)throw err();
     if(await getCurrentURL()!==pageURL)throw err();
     try{
-      await insertText(input.fields.token);
+      await insertText(secret);
     }catch{
       // CDP may deliver input and then lose its transport acknowledgement.
       // Reconcile only by a read-only, Session-bound, boolean DOM check;
@@ -74,11 +86,11 @@ export async function secureFillFromFile({
       try{
         confirmed=typeof confirmFilled==='function'
           &&await getCurrentURL()===pageURL
-          &&await confirmFilled(pageURL)===true;
+          &&await confirmFilled(pageURL,selector)===true;
       }catch{}
       if(!confirmed)throw err();
     }
-    return {filled:true,consumed:true,purpose:'oauth_authorization'};
+    return {filled:true,consumed:true,purpose};
   }catch{
     // Browser/CDP errors must not echo internal payloads or security input.
     throw err();
