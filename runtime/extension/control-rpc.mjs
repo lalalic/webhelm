@@ -1,5 +1,6 @@
 import {isCliWorkspaceName} from './workspace-names.mjs';
 import {demoUserTab} from './demo-user-tab.mjs';
+import {requestQuickDesign,attachQuickDesign} from './design-quick.mjs';
 import {showSessionTab} from './workspace-summary.mjs';
 import {sitePage, activeKeepAliveTab, setKeptSite, listKeptSites, sitesWithStatus, reportKeptSite, rememberKeptSiteTitles} from "./site-registry.mjs";
 function validTabId(tabId) { return Number.isSafeInteger(tabId) && tabId > 0; }
@@ -42,6 +43,12 @@ export function createControlRpc({control, manager, design=null, activity=null, 
       case "workspace.control.design.enter":
         if (!design) throw Error('Design Mode unavailable');
         return design.enter(args.sessionId);
+      case "workspace.control.design.quick":
+        if (!design) throw Error('Design Mode unavailable');
+        return requestQuickDesign({chromeApi,manager,control,design},args);
+      case "workspace.control.design.quickAttach":
+        if (!design) throw Error('Design Mode unavailable');
+        return attachQuickDesign({chromeApi,manager,control,design},args);
       case "workspace.control.design.exit":
         if (!design) throw Error('Design Mode unavailable');
         return design.exit(args.sessionId);

@@ -67,6 +67,12 @@ const errorKeys = new Map([
   ["Advertisement image too large", "error_ad_large"],
   ["Empty advertisement image", "error_ad_empty"],
   ["Service unavailable", "error_service"],
+  ["Active tab changed; reopen the WebHelm menu", "error_design_tab_changed"],
+  ["This tab already belongs to WebHelm; switch to one of your own tabs", "error_design_own_tab"],
+  ["Unpin this tab before entering Design Mode", "error_design_unpin"],
+  ["Choose ChatGPT, Claude or Gemini", "error_design_choose"],
+  ["Open a web page before entering Design Mode", "error_design_page"],
+  ["The chat tab closed or changed; reopen the WebHelm menu", "error_design_chat_changed"],
 ]);
 export function localizeError(message) {
   const text = String(message ?? "");

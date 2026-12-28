@@ -10,7 +10,24 @@ import {installationStats} from '../../installation-stats.mjs';
 import {localCredits} from '../../local-credits.mjs';
 import {writeFootprint} from '../../footprint.mjs';
 import {workflowControl} from '../../workflow-control.mjs';
-export function createExtensionControl({state,sessions,pendingLeaseTabIds,extensionCall,heartbeatSession,stopSession,visibleSessions,getQueueRegistry,stopAllSessions,stopWorkspaceSessions,syncInstallationStats,prepareDelete}) {
+export function createExtensionControl({state,sessions,pendingLeaseTabIds,extensionCall,heartbeatSession,stopSession,createSession,visibleSessions,getQueueRegistry,stopAllSessions,stopWorkspaceSessions,syncInstallationStats,prepareDelete}) {
+// Toolbar Design Mode quick start. The Session is owned by Design Mode: when
+// the user leaves Design Mode (Exit, Unsplit, closing a Tab) it is stopped.
+async function startQuickDesign(design) {
+  if(!createSession)throw Error('Design Mode quick start unavailable');
+  const started=await createSession({url:design?.url||'about:blank'});
+  const s=sessions.get(started.session_id);
+  if(s)s.designOwned=true;
+  try{
+    await extensionCall(null,'workspace.control.heartbeat',{sessions:visibleSessions(),queue:(await getQueueRegistry()).list().items,profile:PROFILE_NAME});
+    const data=await extensionCall(null,'workspace.control.design.quickAttach',{sessionId:started.session_id,design,profile:PROFILE_NAME});
+    if(s)s.designWasEnabled=true;
+    return {...data,profile:PROFILE_NAME};
+  }catch(error){
+    await stopSession(started.session_id).catch(()=>{});
+    throw error;
+  }
+}
 async function pollExtensionControl() {
   if (state.controlPollActive || state.shuttingDown || state.upgradePending || state.extensionUpdating || state.actionsActivating || process.env.WEBHELM_NO_PROFILE_EXTENSION_PROBE === '1') return;
   state.controlPollActive = true;
@@ -128,6 +145,8 @@ async function pollExtensionControl() {
         response={ok:true,data:setupView(writeSettings(SHARED_CONFIG_ROOT,action==='setup-improve-enable'))};
       } else if (action === 'setup-healagent') {
         response={ok:true,data:setupView(writeHealagent(SHARED_CONFIG_ROOT,pendingAction.healagent))};
+      } else if (action === 'design-start') {
+        response={ok:true,data:await startQuickDesign(pendingAction.design)};
       } else if (action.startsWith('workflows-')) {
         response={ok:true,data:workflowControl(pendingAction)};
       } else if (action === 'stats-status') {

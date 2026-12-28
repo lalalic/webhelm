@@ -95,7 +95,7 @@ At invocation, WebHelm takes the current focused Tab, excludes every managed
 WebHelm group, and pairs it with the Session's leased managed Tab. No Tab IDs,
 provider identity or chat-platform Actions are required. Use
 `await helpers.design_mode.status()` or `await helpers.design_mode.exit()`.
-The Extension menu provides **Exit Design Mode** only for active pairs.
+A chat prompt naming a Design Mode Session ID means: use that Session.
 Session Stop restores the user Tab automatically. No separate design CLI.
 
 ## Platform Actions and on-demand references

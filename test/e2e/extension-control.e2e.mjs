@@ -5,6 +5,7 @@ import {runPublicScenario} from './extension-public-scenario.mjs';
 import {runSponsorScenario} from './extension-sponsor-scenario.mjs';
 import {runWorkspaceScenario} from './extension-workspace-scenario.mjs';
 import {runWorkflowsScenario} from './extension-workflows-scenario.mjs';
+import {runDesignQuickScenario} from './extension-design-quick-scenario.mjs';
 import {spawn,spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import fs from 'node:fs';
@@ -234,6 +235,8 @@ try {
     await runPublicScenario({RUNTIME_VERSION, env, first, request, testedRuntime});
   }else if(process.env.WEBHELM_WORKFLOWS_ONLY==='1'){
     await runWorkflowsScenario({attach, cdp, env, evaluate, first, mouseClick, testedRuntime, waitFor, worker, ws});
+  }else if(process.env.WEBHELM_DESIGN_QUICK_ONLY==='1'){
+    await runDesignQuickScenario({attach, cdp, evaluate, first, request, rpc, waitFor, worker});
   }else if(process.env.WEBHELM_SPONSOR_ONLY==='1'){
     await runSponsorScenario({attach, cdp, evaluate, first, request, waitFor, ws});
   }else{

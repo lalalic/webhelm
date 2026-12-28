@@ -412,7 +412,7 @@ const {execute}=createSessionExecution({sessions,workerSupervisor});
 const {actionOutput,runPlatform}=createActionRunner({sessions,createSession,stopSession,makeExtendedHelpers,workerSupervisor});
 export {actionOutput};
 const {pollExtensionControl}=createExtensionControl({
-  state,sessions,pendingLeaseTabIds,extensionCall,heartbeatSession,stopSession,visibleSessions,getQueueRegistry,
+  state,sessions,pendingLeaseTabIds,extensionCall,heartbeatSession,stopSession,createSession,visibleSessions,getQueueRegistry,
   stopAllSessions,stopWorkspaceSessions,syncInstallationStats,
   prepareDelete:renameTo=>prepareProfileDeletion({name:PROFILE_NAME,renameTo,busy:()=>!shutdownDaemon||shuttingDown||activeRequests||sessions.size||pendingSessionStarts||pendingLeaseTabIds.size||managedChromeGuard.busy()||actionsActivating||extensionUpdating||queueRegistry?.activeCount()||queueRegistry?.list().items.length,
     pause:()=>{profileDeleting=true;upgradePending=true},release:()=>{profileDeleting=false;releaseUpgrade()},queue:queueRegistry,restartState,chrome:async()=>{await connectBrowser();return managedChrome},closeChrome:receipt=>closeProfileChrome(receipt,managedChrome,browserWs),shutdown:options=>shutdownDaemon(options)}),

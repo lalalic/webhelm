@@ -3,6 +3,7 @@ import {isCliWorkspaceName} from './workspace-names.mjs';
 import {t, localizePage, localizeError} from "./i18n.mjs";
 import {readKeptSites, keptSitesWithTitles, keepAliveAddCandidate, setStoredSite, readMenuWorkspaces, formatQueueElapsed} from './popup-data.mjs';
 import {siteIsOffline} from './site-registry.mjs';
+import {quickChoice} from './design-quick.mjs';
 localizePage();
 const el = id => document.getElementById(id);
 el('extension-version').textContent = `v${chrome.runtime.getManifest().version}`;
@@ -34,7 +35,7 @@ function showConfirmation(action, params = {}) {
   chosen = {action, ...params};
   confirming = true;
   el('confirmation').hidden = false;
-  el('confirm').textContent=t('confirm_stop','Confirm stop');
+  el('confirm').textContent=t("confirm_stop","Confirm stop");
   if (action === 'stop-workspace') {
     el('confirm-text').textContent = t("stop_workspace","Stop all sessions in \"$1\"? Other workspaces are unaffected.",params.workspace);
   } else if (action === 'stop') {
@@ -344,6 +345,45 @@ function renderQueue(items, busy, connected) {
   }
 }
 
+let lastDesignSignature='';
+let designStarting=false;
+let designResultId=null;
+async function renderDesignQuick(busy,connected) {
+  const [tab]=await chrome.tabs.query({active:true,currentWindow:true}).catch(()=>[]);
+  const choice=tab?quickChoice(tab.url||''):{mode:'none'};
+  const signature=[tab?.id,tab?.url,choice.mode,busy,connected,designStarting].join('|');
+  if(signature===lastDesignSignature)return;
+  lastDesignSignature=signature;
+  const section=el('design-quick'),buttons=el('design-buttons');
+  section.hidden=choice.mode==='none';
+  buttons.replaceChildren();
+  if(choice.mode==='none')return;
+  const start=async provider=>{
+    if(designStarting)return;
+    designStarting=true;lastDesignSignature='';
+    el('message').textContent=t("design_opening","Opening Design Mode…");
+    try{
+      const result=await rpc('workspace.control.design.quick',{tabId:tab.id,url:tab.url,provider});
+      designResultId=result.id;
+    }catch(error){el('message').textContent=localizeError(error.message);}
+    finally{designStarting=false;lastDesignSignature='';refresh();}
+  };
+  const disabled=!connected||busy||designStarting;
+  if(choice.mode==='chat'){
+    el('design-hint').textContent=t("design_chat_hint","Pair this $1 chat with a new Session",choice.site.name);
+    const button=actionButton(t("design_start_here","Start in this chat"),disabled,()=>start(choice.site.id));
+    button.title=t("design_start_here_title","Open a WebHelm Session on the left and put its ID in this chat for the agent");
+    buttons.append(button);
+  }else{
+    el('design-hint').textContent=t("design_page_hint","Open this page beside a new chat");
+    for(const site of choice.sites){
+      const button=actionButton(site.name,disabled,()=>start(site.id));
+      button.title=t("design_with","Design Mode with $1",site.name);
+      buttons.append(button);
+    }
+  }
+}
+
 async function refresh() {
   if (refreshRunning) return;
   refreshRunning = true;
@@ -360,13 +400,19 @@ async function refresh() {
     currentQueue=state.queue||[];
     queueBusy=busy;queueConnected=state.connected;
     renderQueue(currentQueue,busy,state.connected);
+    await renderDesignQuick(busy,state.connected);
     el('confirm').disabled = !state.connected || busy;
     if (busy) {
       el('message').textContent = t("applying_action","Applying WebHelm action…");
     } else if (state.lastResult) {
-      el('message').textContent = state.lastResult.ok
-        ? ''
-        : localizeError(state.lastResult.error);
+      const design=state.lastResult.id===designResultId?state.lastResult.data:null;
+      el('message').textContent = !state.lastResult.ok
+        ? localizeError(state.lastResult.error)
+        : design?.tab2_id
+          ? (design.prompt_filled
+            ? t("design_ready","Design Mode is on. Add what you want in the chat and press Enter.")
+            : t("design_ready_nofill","Design Mode is on, but the chat box could not be filled. Tell the agent Session $1.",design.session_id))
+          : '';
     }
   } catch (error) {
     renderAddCandidate(null);

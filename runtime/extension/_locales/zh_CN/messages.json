@@ -287,5 +287,22 @@
   "flow_progress": {"message": "已完成 $ARG1$/$ARG2$ 步", "placeholders": {"arg1": {"content": "$1"}, "arg2": {"content": "$2"}}},
   "flow_open_side_panel": {"message": "在侧边栏打开"},
   "flow_on_this_site": {"message": "当前网站上的步骤"},
-  "flow_scripted": {"message": "已脚本化 $ARG1$/$ARG2$ 步", "placeholders": {"arg1": {"content": "$1"}, "arg2": {"content": "$2"}}}
+  "flow_scripted": {"message": "已脚本化 $ARG1$/$ARG2$ 步", "placeholders": {"arg1": {"content": "$1"}, "arg2": {"content": "$2"}}},
+  "design_mode": {"message": "Design Mode"},
+  "design_chat_hint": {"message": "给这个 $ARG1$ 对话配一个新的 Session", "placeholders": {"arg1": {"content": "$1"}}},
+  "design_start_here": {"message": "在这个对话里开始"},
+  "design_start_here_title": {"message": "在左边开一个 WebHelm Session，把它的 ID 填进这个对话交给智能体"},
+  "design_page_hint": {"message": "把这个页面和一个新对话并排打开"},
+  "design_with": {"message": "和 $ARG1$ 一起进入 Design Mode", "placeholders": {"arg1": {"content": "$1"}}},
+  "design_opening": {"message": "正在打开 Design Mode…"},
+  "design_ready": {"message": "Design Mode 已开启。在对话里补上你想做的事，按回车发送。"},
+  "design_ready_nofill": {"message": "Design Mode 已开启，但没能填进对话框。请告诉智能体 Session $ARG1$。", "placeholders": {"arg1": {"content": "$1"}}},
+  "design_prompt_page": {"message": "WebHelm Design Mode 已开启。左边是 WebHelm Session $ARG1$，打开的是 $ARG3$；右边是我们这个对话。请只用这个 Session 操作左边，不要另开 Session：`$ARG2$ session exec $ARG1$`，比如 `await helpers.snapshot()`。做完运行 `await helpers.design_mode.exit()`。我想做的是：", "placeholders": {"arg1": {"content": "$1"}, "arg2": {"content": "$2"}, "arg3": {"content": "$3"}}},
+  "design_prompt_blank": {"message": "WebHelm Design Mode 已开启。左边是 WebHelm Session $ARG1$，现在是空白页；右边是我们这个对话。请只用这个 Session 操作左边，不要另开 Session：`$ARG2$ session exec $ARG1$`。先用 `await helpers.goto_url(网址)` 打开要设计的网站，再用 `await helpers.snapshot()` 看页面。做完运行 `await helpers.design_mode.exit()`。我想做的是：", "placeholders": {"arg1": {"content": "$1"}, "arg2": {"content": "$2"}}},
+  "error_design_tab_changed": {"message": "当前标签变了，请重新打开 WebHelm 菜单"},
+  "error_design_own_tab": {"message": "这个标签属于 WebHelm，请切到你自己的标签"},
+  "error_design_unpin": {"message": "先取消固定这个标签，再进入 Design Mode"},
+  "error_design_choose": {"message": "请选 ChatGPT、Claude 或 Gemini"},
+  "error_design_page": {"message": "先打开一个网页，再进入 Design Mode"},
+  "error_design_chat_changed": {"message": "对话标签已关闭或变了，请重新打开 WebHelm 菜单"}
 }

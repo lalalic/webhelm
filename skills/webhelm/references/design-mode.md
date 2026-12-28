@@ -53,6 +53,24 @@ still requires a phone-testing tool.
    The Extension menu also provides **Exit Design Mode** for active Sessions.
 6. Session Stop, GC or manual Chrome Unsplit restores the user Tab.
 
+## Toolbar quick start (user-started)
+
+The Extension menu has a **Design Mode** row, so the user can start a pair
+without asking an Agent first:
+
+- On a ChatGPT, Claude or Gemini chat: **Start in this chat**. A new managed
+  Session opens `about:blank` on the left; the chat stays on the right.
+- On any other HTTP(S) page: pick **ChatGPT**, **Claude** or **Gemini**. A new
+  managed Session reopens that page's URL on the left and a new chat opens on
+  the right. The user's own Tab stays where it was (the left side is a reload,
+  so unsaved form input is not carried over).
+
+The chat's composer is prefilled, never sent, with the Session ID and the
+command `webhelm [--profile P] session exec SESSION_ID`. An Agent that receives
+that prompt uses **that** Session; it must not start another one. The Session
+is owned by Design Mode: Exit, Unsplit or closing either Tab stops it, and the
+chat Tab is kept.
+
 ## Invariants
 
 - Enter has no arguments and never accepts a caller-provided Tab ID.
@@ -65,7 +83,8 @@ still requires a phone-testing tool.
   index persist through Extension reload and restore on exit.
 - Enter is idempotent for an active Session. Exit is idempotent and keeps the
   Session alive. Only Session Stop releases the lease.
-- Extension toolbar only offers **Exit Design Mode** for active pairs.
+- For active pairs the toolbar offers **Exit Design Mode**; the quick start
+  row only ever pairs a new Session with a user-owned chat Tab.
 - Operations are confined to one Node and WebHelm Profile.
 
 ## Example

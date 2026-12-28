@@ -12,7 +12,8 @@
     "contextMenus",
     "alarms",
     "idle",
-    "sidePanel"
+    "sidePanel",
+    "scripting"
   ],
   "externally_connectable": {"matches": ["http://127.0.0.1/*"]},
   "host_permissions": [

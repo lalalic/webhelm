@@ -79,6 +79,26 @@ export class ControlChannel {
     });
   }
 
+  // Toolbar Design Mode quick start: either the focused chat Tab stays as
+  // the companion (url null) or the daemon reopens the focused page (url).
+  async requestDesign(design) {
+    return this.serialize(async()=>{
+      const {provider,companionTabId,url}=design||{};
+      if(!['chatgpt','claude','gemini'].includes(provider))throw Error('Invalid Design Mode chat');
+      const byTab=Number.isSafeInteger(companionTabId)&&companionTabId>0&&url===null;
+      let page=null;
+      try{page=typeof url==='string'&&url.length<=4096?new URL(url):null}catch{}
+      const byUrl=companionTabId===null&&page&&/^https?:$/.test(page.protocol)&&page.hostname;
+      if(!byTab&&!byUrl)throw Error('Invalid Design Mode request');
+      const state=this.normalize(await this.read());
+      if(state.request)throw Error('Another WebHelm operation is already running');
+      if(!Number.isFinite(state.daemon?.seenAt)||this.now()-state.daemon.seenAt>=FRESH_MS)throw Error('WebHelm daemon is not responding');
+      const request={id:this.makeId(),action:'design-start',design:{provider,companionTabId,url:byUrl?page.href:null},state:'pending',createdAt:this.now()};
+      await this.save({...state,request,lastResult:null});
+      return {id:request.id,state:'pending'};
+    });
+  }
+
   async requestProfileDelete(expectedProfile,newName) {
     return this.serialize(async()=>{
       const state=this.normalize(await this.read());
@@ -183,7 +203,7 @@ export class ControlChannel {
       await this.save({...state, request, daemon: {seenAt: this.now(), sessions,profile}, queue});
       return request?.state === 'processing' && state.request?.state === 'pending'
         ? {id: request.id, action: request.action, ...(request.action.startsWith("profiles-")?{name:request.name}:{}), ...(request.action.startsWith("workflows-")&&request.runId?{runId:request.runId,stepId:request.stepId,...(request.note?{note:request.note}:{})}:{}), ...(request.newName?{newName:request.newName}:{}), ...(request.sessionId ? {sessionId:request.sessionId} : {}),
-          ...(request.workspace ? {workspace:request.workspace} : {}), ...(request.queueId ? {queueId:request.queueId} : {}), ...(request.action==="setup-healagent"?{healagent:request.healagent}:{}),...(request.action==="credits-topup"?{cents:request.cents}:{}),...(["pack-install","pack-remove"].includes(request.action)?{slug:request.slug,version:request.version,registry:request.registry,...(request.platform?{platform:request.platform}:{})}:{})}
+          ...(request.workspace ? {workspace:request.workspace} : {}), ...(request.queueId ? {queueId:request.queueId} : {}), ...(request.action==="setup-healagent"?{healagent:request.healagent}:{}),...(request.action==="design-start"?{design:request.design}:{}),...(request.action==="credits-topup"?{cents:request.cents}:{}),...(["pack-install","pack-remove"].includes(request.action)?{slug:request.slug,version:request.version,registry:request.registry,...(request.platform?{platform:request.platform}:{})}:{})}
         : null;
     });
   }
@@ -196,7 +216,7 @@ export class ControlChannel {
       const errors = response?.errors || [];
       const errorText = response?.error || errors.map(e => e.error || String(e)).join('; ');
       const lastResult = response?.ok
-        ? {id, ok: errors.length === 0, stoppedCount, errors, ...(response.deleting ? {deleting:true} : {}), ...(response.queue_id ? {queue_id:response.queue_id,state:response.state} : {}), ...(errors.length ? {error: errorText} : {}), ...((state.request.action.startsWith("profiles-")||state.request.action.startsWith("workflows-")||state.request.action.startsWith("credits-")||["actions-catalog","pack-install","pack-remove","stats-status","setup-status","setup-improve-enable","setup-improve-disable","setup-healagent"].includes(state.request.action))?{data:response.data}:{})}
+        ? {id, ok: errors.length === 0, stoppedCount, errors, ...(response.deleting ? {deleting:true} : {}), ...(response.queue_id ? {queue_id:response.queue_id,state:response.state} : {}), ...(errors.length ? {error: errorText} : {}), ...((state.request.action.startsWith("profiles-")||state.request.action.startsWith("workflows-")||state.request.action.startsWith("credits-")||["actions-catalog","pack-install","pack-remove","stats-status","setup-status","setup-improve-enable","setup-improve-disable","setup-healagent","design-start"].includes(state.request.action))?{data:response.data}:{})}
         : {id, ok: false, stoppedCount, errors, error: String(errorText || 'Unable to complete WebHelm action')};
       await this.save({...state, request: null, lastResult});
       return lastResult;

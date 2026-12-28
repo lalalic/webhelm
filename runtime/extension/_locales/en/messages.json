@@ -287,5 +287,22 @@
   "flow_progress": {"message": "$ARG1$ of $ARG2$ steps done", "placeholders": {"arg1": {"content": "$1"}, "arg2": {"content": "$2"}}},
   "flow_open_side_panel": {"message": "Open in side panel"},
   "flow_on_this_site": {"message": "On this site"},
-  "flow_scripted": {"message": "$ARG1$ of $ARG2$ steps scripted", "placeholders": {"arg1": {"content": "$1"}, "arg2": {"content": "$2"}}}
+  "flow_scripted": {"message": "$ARG1$ of $ARG2$ steps scripted", "placeholders": {"arg1": {"content": "$1"}, "arg2": {"content": "$2"}}},
+  "design_mode": {"message": "Design Mode"},
+  "design_chat_hint": {"message": "Pair this $ARG1$ chat with a new Session", "placeholders": {"arg1": {"content": "$1"}}},
+  "design_start_here": {"message": "Start in this chat"},
+  "design_start_here_title": {"message": "Open a WebHelm Session on the left and put its ID in this chat for the agent"},
+  "design_page_hint": {"message": "Open this page beside a new chat"},
+  "design_with": {"message": "Design Mode with $ARG1$", "placeholders": {"arg1": {"content": "$1"}}},
+  "design_opening": {"message": "Opening Design Mode…"},
+  "design_ready": {"message": "Design Mode is on. Add what you want in the chat and press Enter."},
+  "design_ready_nofill": {"message": "Design Mode is on, but the chat box could not be filled. Tell the agent Session $ARG1$.", "placeholders": {"arg1": {"content": "$1"}}},
+  "design_prompt_page": {"message": "WebHelm Design Mode is on. The left side is WebHelm Session $ARG1$, showing $ARG3$; the right side is this chat. Work on the left only through this Session, do not start another one: `$ARG2$ session exec $ARG1$`, for example `await helpers.snapshot()`. When we finish, run `await helpers.design_mode.exit()`. What I want to do:", "placeholders": {"arg1": {"content": "$1"}, "arg2": {"content": "$2"}, "arg3": {"content": "$3"}}},
+  "design_prompt_blank": {"message": "WebHelm Design Mode is on. The left side is WebHelm Session $ARG1$, still a blank page; the right side is this chat. Work on the left only through this Session, do not start another one: `$ARG2$ session exec $ARG1$`. First open the site we are designing with `await helpers.goto_url(URL)`, then look at it with `await helpers.snapshot()`. When we finish, run `await helpers.design_mode.exit()`. What I want to do:", "placeholders": {"arg1": {"content": "$1"}, "arg2": {"content": "$2"}}},
+  "error_design_tab_changed": {"message": "Active tab changed; reopen the WebHelm menu"},
+  "error_design_own_tab": {"message": "This tab already belongs to WebHelm; switch to one of your own tabs"},
+  "error_design_unpin": {"message": "Unpin this tab before entering Design Mode"},
+  "error_design_choose": {"message": "Choose ChatGPT, Claude or Gemini"},
+  "error_design_page": {"message": "Open a web page before entering Design Mode"},
+  "error_design_chat_changed": {"message": "The chat tab closed or changed; reopen the WebHelm menu"}
 }
