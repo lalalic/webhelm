@@ -227,14 +227,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
   if(request?.method?.startsWith("profiles.")||["workflows.request","workflows.status"].includes(request?.method)){
     const task=(async()=>{
-      const tab=sender.tab;
-      if(sender?.url!==chrome.runtime.getURL("actions.html")||!Number.isInteger(tab?.id))throw Error("Profile management requires a user-owned Advance tab");
+      const tab=sender.tab,refusal=request.method.startsWith("workflows.")?"Workflows require the WebHelm side panel or a user-owned Advance tab":"Profile management requires a user-owned Advance tab";
+      if(sender?.url!==chrome.runtime.getURL("actions.html")||!Number.isInteger(tab?.id))throw Error(refusal);
       const state=await control.status();
       const owned=state.sessions?.some(s=>s.tabId===tab.id||s.tabIds?.includes(tab.id));
       const config=await manager.loadConfig();
       const group=tab.groupId>=0?await chrome.tabGroups.get(tab.groupId):null;
       if(!state.connected||owned||manager.isOwnedTab(tab)||manager.inFlightTabIds.has(tab.id)||group&&Object.hasOwn(config.workspaces,group.title))
-        throw Error("Profile management requires a user-owned Advance tab");
+        throw Error(refusal);
       if(request.method==="profiles.status"||request.method==="workflows.status")return state;
       if(request.method==="profiles.request")return control.requestProfile(request.args?.action,request.args?.name,request.args?.newName);
       if(request.method==="workflows.request")return control.requestWorkflow(request.args?.action,request.args?.runId,request.args?.stepId,request.args?.note);
