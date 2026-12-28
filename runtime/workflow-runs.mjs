@@ -140,6 +140,8 @@ export function planRun(run,at=Date.now()){
   return {id:run.id,workflow:run.workflow,title:run.title,profile:run.profile,created_at:run.created_at,updated_at:run.updated_at,
     state:done===steps.length?'done':nodes.some(n=>n.state==='blocked')?'blocked':nodes.some(n=>n.state==='needs_user')?'needs_user':'running',
     progress:{done,total:steps.length},nodes,
+    // Script mode: how many of the steps an agent or a script does are Actions.
+    automation:{scripted:steps.filter(s=>s.kind==='action').length,total:steps.filter(s=>['action','agent'].includes(s.kind)).length},
     needs_user:steps.filter(s=>['needs_user','needs_approval'].includes(s.state)).map(s=>s.id),
     ready:steps.filter(s=>s.state==='ready').map(s=>s.id)};
 }
@@ -204,6 +206,18 @@ export function updateStep(id,stepId,{status,output,note,queue_id,actor}){
     run.log=[...run.log,{at:now(),step:stepId,event:status,by:actor,...(note?{note}:{})}].slice(-LOG_LIMIT);
     writeJson(runFile(id),run);
     return planRun(run);
+  });
+}
+// A whole-run change under the lock, logged as one event.
+export function mutateRun(id,fn){
+  return withLock(()=>{
+    const run=readRun(id);
+    const {event,note,value}=fn(run)||{};
+    validateWorkflow(run.definition,id);
+    run.updated_at=now();
+    run.log=[...run.log,{at:now(),event:event||'changed',by:'agent',...(note?{note}:{})}].slice(-LOG_LIMIT);
+    writeJson(runFile(id),run);
+    return {...value,run:planRun(run)};
   });
 }
 export function removeRun(id){

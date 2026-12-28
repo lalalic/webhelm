@@ -52,6 +52,25 @@ await workflow.done(RUN,'market-prices',{output:{low:99,high:249},note:'Shopee, 
 CLI. Hand-offs and approvals are refused here too. Platform Actions and a
 HealAgent's borrowed Session do not get these helpers.
 
+## From agent mode to script mode
+
+A new workflow usually starts with agent steps. Turn each step that repeats
+into a script once it is understood, best in [Design Mode](design-mode.md) with
+the user on the live site:
+
+1. Do the agent step together in Design Mode and agree what it reads or fills.
+2. Write it as a Local Action ([guide](local-actions.md)), test it read-only in
+   an owned Session.
+3. `webhelm workflow graduate FILE STEP --platform P --action A [--config JSON]`
+   rewrites the step in place, keeping its title, site and instructions.
+4. `webhelm workflow install FILE`, then `webhelm workflow adopt RUN` for runs in
+   progress. Changed steps lose their approval.
+
+`webhelm workflow auto RUN` is script mode: it runs every ready action step in
+order, feeding outputs forward, and stops at a hand-off, an approval, an agent
+step, a wait, a queued or blocked Action. Run it again after the user or an
+agent clears the stop. The panel shows how many steps are scripted.
+
 ## Writing a workflow
 
 ```yaml

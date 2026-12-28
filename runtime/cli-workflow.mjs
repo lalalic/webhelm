@@ -7,6 +7,7 @@ import {readWorkflowFile,allSteps} from './workflow-definition.mjs';
 import {installWorkflow,listWorkflows,readWorkflow,startRun,listRuns,readRun,planRun,nextSteps,updateStep,removeRun,templateContext} from './workflow-runs.mjs';
 import {resolveTemplates} from './workflow-definition.mjs';
 import {listPlatforms} from './platforms.mjs';
+import {graduateStep,adoptDefinition} from './workflow-graduate.mjs';
 import {PROFILE_NAME} from './config-paths.mjs';
 
 const arg=(items,name)=>{const i=items.indexOf(name);return i===-1?undefined:items[i+1]};
@@ -46,7 +47,14 @@ export async function workflowCommand(args,{runPlatform}){
   if(command==='status'&&args.length===3)return planRun(readRun(first));
   if(command==='next'&&args.length===3)return nextSteps(first);
   if(command==='remove'&&args.length===3)return removeRun(first);
+  if(command==='adopt'&&args.length===3)return adoptDefinition(first);
+  if(command==='auto'&&first)return autoRun(first,args,runPlatform);
   if(!first||!second)throw Error(`unknown command: ${args.join(' ')}`);
+  if(command==='graduate'){
+    const raw=arg(args,'--config');
+    const config=raw===undefined?undefined:JSON.parse(fs.existsSync(raw)?fs.readFileSync(raw,'utf8'):raw);
+    return graduateStep(first,second,{platform:arg(args,'--platform'),action:arg(args,'--action'),config});
+  }
   const note=arg(args,'--note');
   if(command==='begin')return updateStep(first,second,{status:'running',note,actor:'agent'});
   if(command==='done')return updateStep(first,second,{status:'done',output:jsonOption(args),note,actor:'agent'});
@@ -89,4 +97,31 @@ async function runActionStep(id,stepId,args,runPlatform){
   let output=r.value;
   if(output===undefined&&typeof r.stdout==='string'){try{output=JSON.parse(r.stdout)}catch{output=r.stdout.slice(0,20000)}}
   return {ok:true,result,run:summary(updateStep(id,stepId,{status:'done',output,actor:'agent'}))};
+}
+
+// Script mode: run every ready action step in order, feeding each output to
+// the next through templates. Stops at anything that is not a script's to do:
+// a hand-off, a step waiting for approval, an agent step, a wait, a queued or
+// blocked Action, or --max steps.
+async function autoRun(id,args,runPlatform){
+  const max=Number(arg(args,'--max')??20);
+  if(!Number.isSafeInteger(max)||max<1||max>100)throw Error('--max must be 1..100');
+  const sid=arg(args,'--session-id'),ran=[];
+  const stop=(reason,extra={})=>{
+    const next=nextSteps(id);
+    return {id,stopped:reason,ran,...extra,progress:next.progress,
+      agent_steps:next.ready.filter(s=>s.kind!=='action').map(s=>s.id),
+      waiting_on_user:next.waiting_on_user.map(s=>s.id),waiting:next.waiting.map(s=>s.id)};
+  };
+  for(let i=0;i<max;i++){
+    const run=readRun(id),plan=planRun(run);
+    const defs=new Map(allSteps(run.definition).map(x=>[x.step.id,x.step]));
+    const step=plan.ready.map(s=>defs.get(s)).find(s=>s.kind==='action'&&(s.session!=='caller'||sid));
+    if(!step)return stop(plan.state==='done'?'done':'no_action_ready');
+    const result=await runActionStep(id,step.id,args,runPlatform);
+    ran.push({step:step.id,ok:result.ok===true,...(result.queued?{queued:true}:{})});
+    if(result.queued)return stop('queued');
+    if(!result.ok)return stop('step_stopped',{error:result.error||result.run?.state});
+  }
+  return stop('max_steps');
 }

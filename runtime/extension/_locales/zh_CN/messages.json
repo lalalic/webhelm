@@ -286,5 +286,6 @@
   "flow_reason_other": {"message": "你来决定"},
   "flow_progress": {"message": "已完成 $ARG1$/$ARG2$ 步", "placeholders": {"arg1": {"content": "$1"}, "arg2": {"content": "$2"}}},
   "flow_open_side_panel": {"message": "在侧边栏打开"},
-  "flow_on_this_site": {"message": "当前网站上的步骤"}
+  "flow_on_this_site": {"message": "当前网站上的步骤"},
+  "flow_scripted": {"message": "已脚本化 $ARG1$/$ARG2$ 步", "placeholders": {"arg1": {"content": "$1"}, "arg2": {"content": "$2"}}}
 }

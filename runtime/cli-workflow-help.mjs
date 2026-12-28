@@ -14,6 +14,10 @@ Usage:
   webhelm workflow done RUN STEP [--output JSON|--output-file F] [--note T]
   webhelm workflow block|fail|skip RUN STEP --note TEXT
   webhelm workflow reopen RUN STEP              Open a finished or blocked step again
+  webhelm workflow auto RUN [--session-id ID] [--max N]   Script mode: run ready Action steps in order
+  webhelm workflow graduate FILE STEP --platform P --action A [--config JSON|FILE]
+                                                Turn an agent step into an action step
+  webhelm workflow adopt RUN                    Move a run onto the installed definition
   webhelm workflow remove RUN                   Delete a run's local record
 
 Step kinds: action (an installed platform Action), agent (instructions for you,
@@ -25,6 +29,12 @@ once, except a step's after: [earlier step ids].
 Hand-offs and approvals for steps that write are done by the user in
 Extension Advance → Workflows. This CLI cannot mark or approve them.
 Reopening a step clears its approval. Output: JSON.
+
+From agent mode to script mode: a step starts as an agent step. Build a Local
+Action for it with the user in Design Mode, graduate the step, install the
+file again and adopt the run. auto then runs the scripted steps and stops at
+anything that still needs the user or an agent. Adopting clears approvals of
+changed steps.
 
 Examples:
   webhelm workflow install ./sea-tiktok-shop.yaml

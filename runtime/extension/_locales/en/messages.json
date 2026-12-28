@@ -286,5 +286,6 @@
   "flow_reason_other": {"message": "Your decision"},
   "flow_progress": {"message": "$ARG1$ of $ARG2$ steps done", "placeholders": {"arg1": {"content": "$1"}, "arg2": {"content": "$2"}}},
   "flow_open_side_panel": {"message": "Open in side panel"},
-  "flow_on_this_site": {"message": "On this site"}
+  "flow_on_this_site": {"message": "On this site"},
+  "flow_scripted": {"message": "$ARG1$ of $ARG2$ steps scripted", "placeholders": {"arg1": {"content": "$1"}, "arg2": {"content": "$2"}}}
 }

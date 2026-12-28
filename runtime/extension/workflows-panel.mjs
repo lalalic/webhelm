@@ -77,6 +77,7 @@ export function createWorkflowPanel(request,{currentHost=()=>null}={}){
    const bar=node("progress");bar.max=run.progress.total;bar.value=run.progress.done;
    const count=node("span",t("flow_progress","$1 of $2 steps done",run.progress.done,run.progress.total),"flow-meta");
    card.append(head,bar,count);
+   if(run.automation?.total)card.append(node("span"," · "+t("flow_scripted","$1 of $2 steps scripted",run.automation.scripted,run.automation.total),"flow-meta"));
    const here=stepsOnHost(run,currentHost());
    if(here.length){
     const box=node("div",undefined,"flow-here");
