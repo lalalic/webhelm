@@ -1,0 +1,7 @@
+/* Side panel: the Workflows panel at side-panel width. */
+main{padding:12px 12px 24px}
+#flows-panel .usage-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.flow-run{padding:12px}
+.flow-head h2{font-size:15px}
+.flow-step{padding-left:4px;flex-wrap:wrap}
+.flow-step button{margin-left:auto}

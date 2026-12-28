@@ -88,3 +88,5 @@ header{flex-wrap:wrap;column-gap:20px;row-gap:10px}
 .flow-chip[data-state=needs_user],.flow-chip[data-state=needs_approval]{color:light-dark(#9a5b00,#f2c46d);border-color:currentColor}
 .flow-chip[data-state=blocked],.flow-chip[data-state=failed]{color:light-dark(#b3261e,#f2a59e);border-color:currentColor}
 .flow-chip[data-state=running],.flow-chip[data-state=ready]{color:var(--accent);border-color:currentColor}
+.flow-here{margin:14px 0;padding:12px;border-radius:10px;background:light-dark(#eaf1ff,#1d2a44)}.flow-here h3{font-size:13px;margin:0 0 6px}
+#flows-panel .usage-heading>span{display:flex;gap:8px}

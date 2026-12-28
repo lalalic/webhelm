@@ -214,6 +214,17 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     })();
     task.then(result=>sendResponse({ok:true,result}),error=>sendResponse({ok:false,error:{message:error.message}}));return true;
   }
+  if(["workflows.request","workflows.status"].includes(request?.method)&&sender?.url===chrome.runtime.getURL("sidepanel.html")){
+    // The side panel is an extension document with no tab, so a managed
+    // Session can never host it; a sidepanel.html opened in a tab is refused.
+    const task=(async()=>{
+      if(sender.tab)throw Error("Workflows require the WebHelm side panel or a user-owned Advance tab");
+      const state=await control.status();
+      if(request.method==="workflows.status")return state;
+      return control.requestWorkflow(request.args?.action,request.args?.runId,request.args?.stepId,request.args?.note);
+    })();
+    task.then(result=>sendResponse({ok:true,result}),error=>sendResponse({ok:false,error:{message:error.message}}));return true;
+  }
   if(request?.method?.startsWith("profiles.")||["workflows.request","workflows.status"].includes(request?.method)){
     const task=(async()=>{
       const tab=sender.tab;

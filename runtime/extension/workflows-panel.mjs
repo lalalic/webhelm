@@ -21,7 +21,18 @@ export function waitingOnUser(run){
  return run.nodes.flatMap(node=>node.steps.filter(s=>s.state==="needs_user"||s.state==="needs_approval").map(step=>({node,step})));
 }
 
-export function createWorkflowPanel(request){
+// The step's own site, matched by host or parent domain (seller.example.com
+// matches a step on example.com), so the side panel can show what to do here.
+export function stepsOnHost(run,host){
+ if(!host)return [];
+ return run.nodes.flatMap(node=>node.steps.filter(s=>{
+  if(!s.site||FINISHED.has(s.state)||s.state==="locked")return false;
+  const site=new URL(s.site).hostname.replace(/^www\./,"");
+  return host===site||host.endsWith("."+site);
+ }).map(step=>({node,step})));
+}
+
+export function createWorkflowPanel(request,{currentHost=()=>null}={}){
  const $=id=>document.getElementById(id);
  let busy=false,runs=null;
  const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
@@ -66,6 +77,13 @@ export function createWorkflowPanel(request){
    const bar=node("progress");bar.max=run.progress.total;bar.value=run.progress.done;
    const count=node("span",t("flow_progress","$1 of $2 steps done",run.progress.done,run.progress.total),"flow-meta");
    card.append(head,bar,count);
+   const here=stepsOnHost(run,currentHost());
+   if(here.length){
+    const box=node("div",undefined,"flow-here");
+    box.append(node("h3",t("flow_on_this_site","On this site")));
+    for(const {node:n,step} of here)box.append(stepRow(run,step,{withNode:n}));
+    card.append(box);
+   }
    const waiting=waitingOnUser(run);
    if(waiting.length){
     const box=node("div",undefined,"flow-waiting");
@@ -86,16 +104,17 @@ export function createWorkflowPanel(request){
    list.append(card);
   }
  }
- async function run_(action="workflows-list",runId,stepId){
+ async function run_(action="workflows-list",runId,stepId,{quiet=false}={}){
   if(busy)return;
-  busy=true;render();$("flows-status").textContent=t("loading","Loading…");
+  busy=true;if(!quiet){render();$("flows-status").textContent=t("loading","Loading…")}
   try{
    const data=await request(action,action==="workflows-list"?{}:{runId,stepId});
    runs=Array.isArray(data?.runs)?data.runs:[];
    $("flows-status").textContent="";
-  }catch(error){$("flows-status").textContent=localizeError(error.message)}
+  }catch(error){if(!quiet)$("flows-status").textContent=localizeError(error.message)}
   finally{busy=false;render()}
  }
  $("flows-refresh").onclick=()=>run_();
- return {refresh:()=>run_()};
+ // A quiet refresh keeps what is shown and stays silent if the Runtime is busy.
+ return {refresh:({quiet=false}={})=>run_("workflows-list",undefined,undefined,{quiet}),render:()=>{if(!busy)render()}};
 }

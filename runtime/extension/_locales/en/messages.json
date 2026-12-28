@@ -284,5 +284,7 @@
   "flow_reason_submit": {"message": "Final submission"},
   "flow_reason_in_person": {"message": "In person"},
   "flow_reason_other": {"message": "Your decision"},
-  "flow_progress": {"message": "$ARG1$ of $ARG2$ steps done", "placeholders": {"arg1": {"content": "$1"}, "arg2": {"content": "$2"}}}
+  "flow_progress": {"message": "$ARG1$ of $ARG2$ steps done", "placeholders": {"arg1": {"content": "$1"}, "arg2": {"content": "$2"}}},
+  "flow_open_side_panel": {"message": "Open in side panel"},
+  "flow_on_this_site": {"message": "On this site"}
 }

@@ -1,5 +1,6 @@
 import {createProfileEditor} from "./profile-editor.mjs";
 import {createWorkflowPanel} from "./workflows-panel.mjs";
+import {bindSidePanelOpener} from "./side-panel-opener.mjs";
 import {createSponsorEditor} from "./sponsor.mjs";
 import {SOURCES,WORKFLOWS,categoryTags,groupActions,matchesWorkflow,workflowPlatformCount,matchesSource} from "./action-filters.mjs";
 import {platformSummary} from "./platform-summary.mjs";
@@ -321,6 +322,7 @@ $("sponsor-tab").onclick=()=>selectTab("sponsor");
 $("setup-tab").onclick=()=>selectTab("setup");
 $("profiles-tab").onclick=()=>selectTab("profiles");
 $("flows-tab").onclick=()=>selectTab("flows");
+bindSidePanelOpener($("flows-side"));
 $("setup-refresh").onclick=()=>setupRequest("setup-status");
 $("help-improve-actions").onchange=e=>setupRequest(e.target.checked?"setup-improve-enable":"setup-improve-disable");
 $("healagent-preset").onchange=()=>{

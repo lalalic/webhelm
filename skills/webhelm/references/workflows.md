@@ -3,8 +3,9 @@
 A Workflow chains steps across several sites into one long-running job, such as
 opening a cross-border store: licence, bank, payout, store, products, listing,
 orders. WebHelm keeps the plan and the progress; you, the agent, do each step.
-The user follows along and does their own steps in Extension Advance →
-Workflows.
+The user follows along in the WebHelm side panel (Extension menu →
+Workflows), which lists the steps for the site they are on first, or in
+Advance → Workflows, and does their own steps there.
 
 ## Loop
 

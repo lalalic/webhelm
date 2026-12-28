@@ -169,3 +169,25 @@ test('CLI records agent steps and refuses hand-offs',()=>{
 });
 
 test.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
+
+test('the side panel lists the steps on the current site and is the only tabless sender allowed',async()=>{
+  const {stepsOnHost,waitingOnUser}=await import('../../runtime/extension/workflows-panel.mjs');
+  const run={nodes:[{id:'n',title:'N',steps:[
+    {id:'a',state:'needs_user',site:'https://seller.example.com/x'},
+    {id:'b',state:'done',site:'https://example.com'},
+    {id:'c',state:'ready',site:'https://www.example.com'},
+    {id:'d',state:'locked',site:'https://example.com'},
+    {id:'e',state:'ready'}]}]};
+  assert.deepEqual(stepsOnHost(run,'example.com').map(x=>x.step.id),['c']);
+  assert.deepEqual(stepsOnHost(run,'seller.example.com').map(x=>x.step.id),['a','c']);
+  assert.deepEqual(stepsOnHost(run,'notexample.com'),[]);
+  assert.deepEqual(stepsOnHost(run,null),[]);
+  assert.deepEqual(waitingOnUser(run).map(x=>x.step.id),['a']);
+  const ext=path.join(repo,'runtime/extension');
+  const manifest=JSON.parse(fs.readFileSync(path.join(ext,'manifest.json'),'utf8'));
+  assert.ok(manifest.permissions.includes('sidePanel'));
+  assert.equal(manifest.side_panel.default_path,'sidepanel.html');
+  const worker=fs.readFileSync(path.join(ext,'service-worker.mjs'),'utf8');
+  assert.match(worker,/sender\?\.url===chrome\.runtime\.getURL\("sidepanel\.html"\)/);
+  assert.match(worker,/if\(sender\.tab\)throw Error\("Workflows require the WebHelm side panel/);
+});

@@ -1,3 +1,4 @@
+import {bindSidePanelOpener} from "./side-panel-opener.mjs";
 import {isCliWorkspaceName} from './workspace-names.mjs';
 import {t, localizePage, localizeError} from "./i18n.mjs";
 import {readKeptSites, keptSitesWithTitles, keepAliveAddCandidate, setStoredSite, readMenuWorkspaces, formatQueueElapsed} from './popup-data.mjs';
@@ -401,3 +402,5 @@ el('confirm').addEventListener('click', async () => {
 
 refresh();
 setInterval(refresh, 1500);
+
+bindSidePanelOpener(document.getElementById("open-flows"),{after:()=>window.close()});
