@@ -315,6 +315,8 @@ The JavaScript context persists across exec calls. Browser helpers are async:
   fill_input, secure_fill, require_user_agree, click, js, new_tab, current_tab, list_tabs,
   switch_tab, activate_tab, close_tab, upload_file, type_text, press_key,
   add_init_script, list_frames, js_in_frame, capture_screenshot, events, wait.
+helpers.workflow (next, status, here, begin, done, block, fail, skip) reads and
+records Workflow steps; hand-offs and approvals stay the user's.
 Read 'snapshot()' before using element references and refresh after navigation.
 Raw CDP is private; use the semantic helpers. Reviewed local helper modules
 can be installed in ~/.local/webhelm/helpers/ (see Skill and developer docs).

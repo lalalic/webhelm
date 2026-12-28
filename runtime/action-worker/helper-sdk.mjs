@@ -17,6 +17,10 @@ export function createHelperSdk({names,call,sync}) {
       status:()=>call('design_mode.status',[]),
     });
   }
+  // Always present; the daemon serves workflow.* only to ordinary Session
+  // Exec, so inside Actions and HealAgent recovery each call is refused.
+  helpers.workflow=Object.freeze(Object.fromEntries(['list','status','next','here','begin','done','block','fail','skip']
+    .map(name=>[name,(...args)=>call('workflow.'+name,args)])));
   helpers.webmcp=createWebMCPNamespace({
     list:options=>call('webmcp.tools',[options]),
     read:(name,input,options)=>call('webmcp.tool',[name,input,options]),

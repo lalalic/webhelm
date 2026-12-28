@@ -22,6 +22,7 @@ helper namespace does not expose a default `cdp()` function.
 | Read bounded current-tab event metadata | `events()` |
 | Discover registered main-frame WebMCP tools | `webmcp.tools(options)` |
 | Invoke a named main-frame WebMCP tool | `webmcp.<toolName>(input, options)` |
+| Read and record cross-site Workflow steps (Session Exec only) | `workflow.next/status/here/begin/done/block/fail/skip(run, step, {output, note})` |
 
 File selection accepts one path or an array. Optional deep search requires
 an unambiguous input; optional SHA-256 verifies a single file immediately

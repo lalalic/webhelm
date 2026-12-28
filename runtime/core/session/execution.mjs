@@ -1,3 +1,5 @@
+import {withWorkflowHelpers} from '../browser/workflow-helpers.mjs';
+
 export function createSessionExecution({sessions,workerSupervisor}) {
   return {async execute(req) {
     const s=sessions.get(req.session_id);
@@ -12,7 +14,8 @@ export function createSessionExecution({sessions,workerSupervisor}) {
       try{
         const value=await workerSupervisor.run(s,{
           kind:'exec',sessionId:s.session_id,code:req.code,timeout,borrowed:s.healing==='provider'&&req.borrowed_session===true,
-        },s.sessionHelpers,logs,timeout,errors);
+        // Workflow helpers never reach a HealAgent's borrowed Session.
+        },s.healing?s.sessionHelpers:withWorkflowHelpers(s.sessionHelpers),logs,timeout,errors);
         if(s.poisoned)throw Error('Session expired during execution');
         return {...receipt(),ok:true,...value};
       }catch(error){

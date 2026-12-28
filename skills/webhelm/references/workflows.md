@@ -36,6 +36,22 @@ person, their own decision) or **approve** a step that writes (`approval:
 user`) in Extension Advance → Workflows. The CLI refuses both, and you must
 never look for another way to do those steps.
 
+## Inside a Session
+
+Ordinary `webhelm session exec` code has the same agent operations as
+`helpers.workflow`, plus `here`, which returns the open steps for the site the
+Session is on:
+
+```js
+const {steps}=await workflow.here(RUN);            // steps for this page's site
+await workflow.begin(RUN,'market-prices');
+await workflow.done(RUN,'market-prices',{output:{low:99,high:249},note:'Shopee, 5 results'});
+```
+
+`next`, `status`, `block`, `fail` and `skip` take the same arguments as the
+CLI. Hand-offs and approvals are refused here too. Platform Actions and a
+HealAgent's borrowed Session do not get these helpers.
+
 ## Writing a workflow
 
 ```yaml
