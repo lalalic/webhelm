@@ -1,0 +1,92 @@
+// `webhelm workflow` — the agent side of cross-site Workflows (Skill mode).
+// The agent reads `next`, does each ready step (an Action, a Session or another
+// Skill) and records the result. Hand-offs and approvals happen only in
+// Extension Advance → Workflows; this CLI refuses them.
+import fs from 'node:fs';
+import {readWorkflowFile,allSteps} from './workflow-definition.mjs';
+import {installWorkflow,listWorkflows,readWorkflow,startRun,listRuns,readRun,planRun,nextSteps,updateStep,removeRun,templateContext} from './workflow-runs.mjs';
+import {resolveTemplates} from './workflow-definition.mjs';
+import {listPlatforms} from './platforms.mjs';
+import {PROFILE_NAME} from './config-paths.mjs';
+
+const arg=(items,name)=>{const i=items.indexOf(name);return i===-1?undefined:items[i+1]};
+const summary=run=>({id:run.id,workflow:run.workflow,title:run.title,state:run.state,progress:run.progress,needs_user:run.needs_user,ready:run.ready,updated_at:run.updated_at});
+
+function jsonOption(args){
+  const inline=arg(args,'--output'),file=arg(args,'--output-file');
+  if(inline!==undefined&&file!==undefined)throw Error('Use --output or --output-file, not both');
+  const source=file!==undefined?fs.readFileSync(file,'utf8'):inline;
+  if(source===undefined)return undefined;
+  try{return JSON.parse(source)}catch{throw Error('--output must be JSON')}
+}
+function inputsOption(args){
+  const file=arg(args,'--inputs'),inputs=file?JSON.parse(fs.readFileSync(file,'utf8')):{};
+  if(inputs===null||typeof inputs!=='object'||Array.isArray(inputs))throw Error('--inputs must be a JSON object file');
+  args.forEach((item,i)=>{
+    if(item!=='--input')return;
+    const pair=args[i+1]||'',eq=pair.indexOf('=');
+    if(eq<1)throw Error('--input takes NAME=VALUE');
+    inputs[pair.slice(0,eq)]=pair.slice(eq+1);
+  });
+  return inputs;
+}
+
+export async function workflowCommand(args,{runPlatform}){
+  const [,command,first,second]=args;
+  if(command==='list'&&args.length===2)return {...listWorkflows(),runs:listRuns().map(summary)};
+  if(command==='validate'&&args.length===3){
+    const d=readWorkflowFile(first),installed=new Set(listPlatforms());
+    const warnings=allSteps(d).filter(x=>x.step.kind==='action'&&!installed.has(x.step.platform))
+      .map(x=>`step ${x.step.id}: platform ${x.step.platform} is not installed here`);
+    return {ok:true,slug:d.slug,title:d.title,nodes:d.nodes.length,steps:allSteps(d).length,warnings};
+  }
+  if(command==='install'&&args.length===3)return installWorkflow(first);
+  if(command==='show'&&args.length===3)return readWorkflow(first);
+  if(command==='start'&&first)return startRun(first,{inputs:inputsOption(args),title:arg(args,'--title'),profile:PROFILE_NAME});
+  if(command==='status'&&args.length===3)return planRun(readRun(first));
+  if(command==='next'&&args.length===3)return nextSteps(first);
+  if(command==='remove'&&args.length===3)return removeRun(first);
+  if(!first||!second)throw Error(`unknown command: ${args.join(' ')}`);
+  const note=arg(args,'--note');
+  if(command==='begin')return updateStep(first,second,{status:'running',note,actor:'agent'});
+  if(command==='done')return updateStep(first,second,{status:'done',output:jsonOption(args),note,actor:'agent'});
+  if(command==='block')return updateStep(first,second,{status:'blocked',note,actor:'agent'});
+  if(command==='fail')return updateStep(first,second,{status:'failed',note,actor:'agent'});
+  if(command==='skip')return updateStep(first,second,{status:'skipped',note,actor:'agent'});
+  if(command==='reopen')return updateStep(first,second,{status:'pending',note,actor:'agent'});
+  if(command==='run')return runActionStep(first,second,args,runPlatform);
+  throw Error(`unknown command: ${args.join(' ')}`);
+}
+
+// Runs an action step through the ordinary `platform run` path, so contracts,
+// queues, HealAgent and credits behave exactly as they do outside a Workflow.
+async function runActionStep(id,stepId,args,runPlatform){
+  const run=readRun(id);
+  if(run.profile!==PROFILE_NAME)throw Error(`Run ${id} belongs to Profile ${run.profile}; add --profile ${run.profile}`);
+  const step=allSteps(run.definition).find(x=>x.step.id===stepId)?.step;
+  if(!step)throw Error(`Step ${stepId} is not in workflow run ${id}`);
+  if(step.kind!=='action')throw Error(`Step ${stepId} is a ${step.kind} step; do it, then record it with webhelm workflow done`);
+  const sid=arg(args,'--session-id');
+  if(step.session==='caller'&&!sid)throw Error(`Step ${stepId} needs --session-id SESSION_ID`);
+  const config=resolveTemplates(step.config||{},templateContext(run));
+  updateStep(id,stepId,{status:'running',actor:'agent'});
+  let result;
+  try{
+    result=await runPlatform(['platform','run',step.platform,step.action,...(sid?['--session-id',sid]:['--auto-session'])],config);
+  }catch(error){
+    const plan=updateStep(id,stepId,{status:'failed',note:String(error.message).slice(0,2000),actor:'agent'});
+    return {ok:false,error:error.message,run:summary(plan)};
+  }
+  const r=result?.result||{};
+  if(r.status==='queued')return {ok:true,queued:true,result,run:summary(updateStep(id,stepId,{status:'running',queue_id:r.queue_id,note:'Queued',actor:'agent'}))};
+  if(r.ok===false)return {ok:false,result,run:summary(updateStep(id,stepId,{status:'failed',note:String(r.error||'Action failed').slice(0,2000),actor:'agent'}))};
+  // An Action can finish cleanly yet report that the site stopped it.
+  const value=r.value&&typeof r.value==='object'?r.value:{};
+  if(value.ok===false||['blocked','failed'].includes(r.status)||['blocked','failed'].includes(value.status)){
+    const note=[value.status||r.status||'blocked',value.reason||r.reason].filter(Boolean).join(': ');
+    return {ok:false,result,run:summary(updateStep(id,stepId,{status:'blocked',output:r.value,note:note.slice(0,2000),actor:'agent'}))};
+  }
+  let output=r.value;
+  if(output===undefined&&typeof r.stdout==='string'){try{output=JSON.parse(r.stdout)}catch{output=r.stdout.slice(0,20000)}}
+  return {ok:true,result,run:summary(updateStep(id,stepId,{status:'done',output,actor:'agent'}))};
+}

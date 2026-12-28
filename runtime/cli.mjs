@@ -15,6 +15,7 @@ import { stageRelease } from './release-integrity.mjs';
 import {deviceNode} from './device-node.mjs';
 import {healagentCommand} from './action-output.mjs';
 import { cliHelp } from './cli-help.mjs';
+import {workflowCommand} from './cli-workflow.mjs';
 import {readNodeFootprints} from './footprint.mjs';
 import { installRegistryPack, rollbackRegistryPack, installAllOfficialActions, defaultRoot } from './registry-packs.mjs';
 import { installPublicPack } from './public-packs.mjs';
@@ -47,12 +48,12 @@ function loadConfig(args) {
   return cfg;
 }
 
-async function runPlatform(args) {
+async function runPlatform(args, configOverride) {
   const platform = args[2], action = args[3];
   if (!platform || !action) throw Error('platform run requires PLATFORM ACTION');
   await ensureActions();
   const resolved=resolveAction(platform,action);
-  const config = loadConfig(args);
+  const config = configOverride ?? loadConfig(args);
   if (arg(args,'--mode') !== undefined) throw Error('--mode has been removed; use --session-id for direct execution or omit for a registered Queue');
   const sid = arg(args, '--session-id');
   if (sid) await requireCliSession(sid);
@@ -101,7 +102,7 @@ async function main(args = process.argv.slice(2)) {
   const borrowed=process.env.WEBHELM_HEALAGENT_SESSION_ID;
   if(borrowed&&(group!=='session'||!['exec','snapshot','tools'].includes(command)||args[2]!==borrowed))throw Error('HealAgent may only exec, snapshot or discover tools on the borrowed Session');
   if (!group || ['--help', '-h', 'help'].includes(group) || has(args, '--help') || has(args, '-h') ||
-      ((group === 'profile' || group === 'session' || group === 'platform' || group === 'pack' || group === 'design' || group === 'demo' || group === 'chatgpt' || group === 'engine') && (!command || command === 'help'))) {
+      ((group === 'profile' || group === 'session' || group === 'platform' || group === 'pack' || group === 'design' || group === 'demo' || group === 'chatgpt' || group === 'engine' || group === 'workflow') && (!command || command === 'help'))) {
     const topics = group === 'help'
       ? args.slice(1).filter(item => !['--help', '-h'].includes(item))
       : ['--help', '-h'].includes(group) ? [] : args.filter(item => !['--help', '-h', 'help'].includes(item));
@@ -392,6 +393,7 @@ async function main(args = process.argv.slice(2)) {
       fps:option('--fps') === undefined ? undefined : Number(option('--fps')),
     }));
   }
+  if (group === 'workflow') return emit(await workflowCommand(args,{runPlatform}));
   if (group === 'platform') {
     rejectWorkspaceOverride(args);
     if (command === 'sync') return emit(await withSharedMaintenance(()=>syncActions()));

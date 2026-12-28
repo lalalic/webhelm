@@ -1,4 +1,5 @@
 import {platformHelp} from './cli-platform-help.mjs';
+import {workflowHelp} from './cli-workflow-help.mjs';
 // CLI help is the single agent-facing command reference. Keep it in sync with
 // the dispatcher's supported commands and flags.
 const common = 'Use \`webhelm COMMAND --help\` or \`webhelm help COMMAND\` for detailed usage.';
@@ -45,6 +46,7 @@ Commands:
   webhelm platform run NAME ACTION [...]  Execute an installed site Action
   webhelm platform sync                   Update installed site Actions
   webhelm platform publish --message MSG  Publish reviewed site Action changes
+  webhelm workflow list|start|next|run|done  Chain Actions and steps across sites
   webhelm pack install --all              Install all official Actions at latest GitHub commit
   webhelm pack install SLUG VERSION       Verify and install an official Action Pack
   webhelm pack install-public NAME VERSION Install trusted third-party npm Action Pack
@@ -371,6 +373,7 @@ Examples:
 
 Run 'webhelm platform <subcommand> --help' for detailed usage.`,
   ...platformHelp,
+  workflow: workflowHelp,
 };
 
 export const helpTopics = Object.freeze(Object.keys(sections).filter(Boolean));

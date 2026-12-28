@@ -56,7 +56,7 @@ Helpers are asynchronous; use `await`. Obtain element references directly with `
 
 ### Discover tools and inspect the page
 
-Prefer these direct CLI commands over writing Session scripts just to inspect:
+Prefer these over inspection scripts:
 
 ```sh
 webhelm session tools SESSION_ID
@@ -116,6 +116,7 @@ Use the exact platform identifier returned by `platform list`, not a guessed nam
 | CLI commands, flags, output, Session helpers | `webhelm --help`, `webhelm session --help`, `webhelm session exec --help`, `webhelm platform run --help` (and `<command> --help` for any subcommand) |
 | Site-specific Actions, accepted fields, expected behavior | `webhelm platform profile PLATFORM ACTION` or `webhelm platform run PLATFORM ACTION --help`; for legacy Actions without a declared contract, use `webhelm platform source PLATFORM ACTION` and the relevant `~/.local/webhelm/platforms/PLATFORM/{manifest.yaml,README.md}` |
 | **New site/platform or broken Action** | Read [public Action authoring guide](references/local-actions.md). Use Local Actions or propose a fix to an Official Action; compiled Official code is not writable. |
+| Multi-step, cross-site Workflows | [Workflows](references/workflows.md) |
 
 Use `--session-id` for Actions requiring a caller-owned Session, `--auto-session` for supported one-shot Actions, or no Session argument when the Action explicitly supports that mode. Read the Action profile and `platform run --help` before choosing. For new platforms, start with read-only Actions, test in an owned Session, and publish reviewed changes using the Action guide.
 
@@ -138,8 +139,7 @@ Install only reviewed code.
 For example a helper named `network_diagnostics` can return
 `sdk.events().filter(event => event.method.startsWith('Network.'))` to inspect
 bounded request/response metadata (a draining snapshot, not a streaming subscription). No headers, request/response bodies or
-full request URLs are included. Use built-in tab allocation, navigation, file
-upload and activation for their corresponding operations.
+full request URLs are included. Use built-in helpers for tabs, navigation, upload and activation.
 
 ### Experimental ChatGPT identity
 

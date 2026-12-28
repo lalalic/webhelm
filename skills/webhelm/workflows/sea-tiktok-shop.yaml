@@ -1,0 +1,277 @@
+# 东南亚 TikTok Shop 跨境店：从执照到首批订单的全流程（第一站菲律宾）。
+# 公司线（执照 → 对公户 → 收款 → 入驻 → 店铺）和商品线（选品 → 供应商 → 上架）并行。
+# 付款、协议、签字、人脸核验、开账户和最终提交都是交接步骤，只能由你本人在
+# Extension Advance → Workflows 里标记完成。会对外发消息或发布的步骤要你先批准。
+schema: webhelm.workflow/v1
+slug: sea-tiktok-shop
+title: 东南亚 TikTok Shop 跨境店开店全流程
+description: 中国一人有限公司在 TikTok Shop 东南亚开跨境店，菲律宾先开，新加坡作为第二店。跨 gsxt、银行、TikTok Shop 卖家中心、FastMoss、Shopee、1688、小红书和微信。
+inputs:
+  market:
+    description: 第一站的国家代码
+    default: PH
+  seller_note_url:
+    description: 一篇要精读的小红书卖家经验笔记
+    default: https://www.xiaohongshu.com/explore/68f0c5f900000000050301e8
+nodes:
+  - id: licence
+    title: 1 主体资质：一人有限公司执照
+    steps:
+      - id: licence-issued
+        kind: wait
+        title: 等执照签发
+        until: 代办告知执照已签发，并发来执照照片
+        instructions: 用 wechat-bro 读代办的最新消息，只读不发。实名、人脸和签字由用户本人做。
+      - id: licence-verified
+        kind: agent
+        title: 在国家企业信用信息公示系统核实执照
+        site: https://www.gsxt.gov.cn
+        tools: [webhelm-session]
+        instructions: 用公司名查询，核对名称、统一社会信用代码末四位、成立日期和登记状态。遇到验证码交给用户，不要绕过。
+        output: 公司名、成立日期、登记状态
+      - id: licence-age
+        kind: wait
+        title: 执照满 14 个自然日才能提交入驻
+        until: 执照签发满 14 天
+        min_days: 14
+  - id: bank
+    title: 2 对公银行账户
+    needs: [licence]
+    steps:
+      - id: bank-route
+        kind: agent
+        title: 问代办哪家支行、要不要本人到场、认不认托管地址
+        tools: [wechat-bro]
+        writes: true
+        approval: user
+        instructions: 批准后用 wechat-bro 给代办发一条消息，只问这三点，不发任何身份信息。把回复记成输出。
+      - id: bank-open
+        kind: handoff
+        reason: in_person
+        title: 本人到银行面签开户
+        instructions: 去代办说的支行开对公户，拿到对账单首页（户名必须和公司名一致），把文件路径写进 seller-profile.json。
+  - id: payout
+    title: 3 收款账户
+    needs: [bank]
+    steps:
+      - id: payout-bind
+        kind: handoff
+        reason: account
+        title: 把对公户绑进 TikTok 官方钱包
+        instructions: 在 TikTok Shop 卖家中心的钱包里绑定对公户。银行账号由你自己填，备选万里汇或 PingPong。
+  - id: onboarding-docs
+    title: 4 入驻资料
+    needs: [licence, bank]
+    steps:
+      - id: store-identity
+        kind: agent
+        title: 准备英文店名、头像和主营类目
+        instructions: 给出两个 40 字符内的英文店名候选（一年只能改一次）、头像图和主营类目，各写一句理由，交给用户选。
+        output: 店名候选、头像路径、类目
+      - id: profile-ready
+        kind: agent
+        title: 检查 seller-profile.json 字段齐全
+        instructions: 只检查 ~/.neo/private/commerce-ops/seller-profile.json 里每个字段是否已填，不读出、不记录字段的值。缺什么告诉用户。
+  - id: onboarding
+    title: 5 提交入驻和审核
+    needs: [onboarding-docs, payout]
+    steps:
+      - id: onboarding-form
+        kind: agent
+        title: 用 WebHelm 预填入驻表单（不提交）
+        tools: [webhelm-session]
+        instructions: 打开卖家中心入驻表单，用 secure_fill 从 seller-profile.json 填已有字段。身份证号、银行账号、密码和验证码不填。停在提交前。
+      - id: onboarding-identity
+        kind: handoff
+        reason: identity
+        title: 法人人脸核验
+        instructions: 用法人手机完成人脸核验，上传身份证照片。
+      - id: onboarding-terms
+        kind: handoff
+        reason: terms
+        title: 阅读并同意平台协议
+        instructions: 自己读完卖家协议再勾选同意。
+      - id: onboarding-submit
+        kind: handoff
+        reason: submit
+        title: 最终提交入驻申请
+        instructions: 检查表单后自己点提交。
+      - id: onboarding-review
+        kind: wait
+        title: 等平台审核（3–5 个工作日）
+        until: 平台通知审核通过，或要求补材料
+        instructions: 每天读一次卖家中心通知，只读。要补材料就把这一步标为 blocked 并说明。
+  - id: store-setup
+    title: 6 店铺设置
+    needs: [onboarding]
+    steps:
+      - id: deposit
+        kind: handoff
+        reason: pay
+        title: 交 90 美元保证金，或申请最长 90 天豁免
+        instructions: 自己选择并支付。选豁免的话，豁免期内回款变成送达后 30 天。
+      - id: store-settings
+        kind: agent
+        title: 设退货地址、物流方式和客服机器人
+        tools: [webhelm-session]
+        writes: true
+        approval: user
+        instructions: 批准后在卖家中心填国内退货地址、选物流方式、开平台自带机器人（标明自动回复）。每项保存后截图核对。
+  - id: product
+    title: 7 选品
+    parallel: true
+    steps:
+      - id: seller-note
+        kind: action
+        title: 精读一篇小红书卖家经验笔记
+        platform: xhs
+        action: research
+        config:
+          operation: post
+          note_url: "{{inputs.seller_note_url}}"
+          comment_limit: 20
+      - id: market-bestsellers
+        kind: agent
+        title: 读 FastMoss 当地日销量榜前 10
+        site: https://www.fastmoss.com/zh/e-commerce/saleslist?region=PH
+        tools: [webhelm-session]
+        instructions: 只读游客可见的前 10，记下品名、售价、达人佣金、店铺是不是跨境店。不登录、不买会员。
+        output: 前 10 商品列表
+      - id: market-prices
+        kind: agent
+        title: 查 Shopee 同款到手价
+        site: https://shopee.ph
+        tools: [webhelm-session]
+        instructions: 对候选品各搜一次，记下前 5 个结果的到手价和销量。遇到登录或验证码就停下交给用户。
+      - id: shortlist
+        kind: agent
+        after: [market-bestsellers, market-prices]
+        title: 筛 10 款并逐款算账
+        skill: cross-border-business
+        instructions: 按轻（带包装 100 克内）、便宜（代发价约 5 元，售价至少 3 倍）、不要资质、一拍就懂、有人卖没垄断五条筛；按 25% 拒收算每单利润，算不过来的不上。
+        output: 10 款及每款利润
+      - id: first-batch
+        kind: handoff
+        after: [shortlist]
+        reason: other
+        title: 你定首批 1–3 款
+        instructions: 看完清单和每款利润后自己决定首批商品。
+  - id: supplier
+    title: 8 供应商（1688 一件代发）
+    steps:
+      - id: supplier-search
+        kind: agent
+        title: 在 1688 找一件代发货源
+        site: https://www.1688.com
+        tools: [webhelm-session]
+        instructions: 每款找 3 家，记代发价、包邮价、48 小时发货率。只读。
+      - id: supplier-inquiry
+        kind: agent
+        title: 问代发条件
+        tools: [webhelm-session, wechat-bro]
+        writes: true
+        approval: user
+        instructions: 批准后在旺旺发同一条询问：无标代发、每单出库凭证、交平台仓、国内退货地址、图片授权。每批消息先给用户看。
+      - id: samples
+        kind: handoff
+        reason: pay
+        title: 下单拿样
+        instructions: 样品要花钱，由你自己下单付款。
+      - id: sample-check
+        kind: handoff
+        reason: in_person
+        title: 实测样品重量和尺寸
+        instructions: 装进实际包装再称重、量尺寸，把数字发给我。
+  - id: listing
+    title: 9 上架
+    needs: [store-setup, product, supplier]
+    steps:
+      - id: listing-drafts
+        kind: agent
+        title: 写英文标题、详情和图片
+        skill: cross-border-business
+        instructions: 每款写英文标题、五点描述、详情和主图，存成草稿，不发布。
+      - id: listing-video
+        kind: handoff
+        reason: in_person
+        title: 家人出镜拍英文短视频
+        instructions: 每款拍一条 15 秒英文短视频。
+      - id: listing-publish
+        kind: agent
+        title: 通过平台授权的 ERP 发布商品
+        writes: true
+        approval: user
+        instructions: 批准后用平台授权的 ERP（走官方接口）发布，不用浏览器自动操作卖家后台。发布后核对商品状态。
+  - id: fulfilment
+    title: 10 物流履约
+    needs: [supplier]
+    steps:
+      - id: route-quote
+        kind: agent
+        title: 问集货服务商报价
+        tools: [wechat-bro]
+        writes: true
+        approval: user
+        instructions: 批准后问义乌集货商质检贴单的价格和时效，和供应商直接交平台仓比一下。
+      - id: route-choice
+        kind: handoff
+        reason: other
+        title: 你选物流路线
+        instructions: 看完两种路线的价格和时效后决定。目标是 48 小时内打包、3 个自然日内到平台仓。
+  - id: content
+    title: 11 内容和流量
+    needs: [listing]
+    steps:
+      - id: scripts
+        kind: agent
+        title: 写短视频和直播脚本
+        instructions: 按菲律宾买家口吻写英文脚本，真人声音，不用 AI 配音。
+      - id: filming
+        kind: handoff
+        reason: in_person
+        title: 家人出镜拍视频和直播
+        instructions: 按脚本拍。视频要从商家后台发才推得到目标国家。
+      - id: ads
+        kind: handoff
+        reason: pay
+        title: 投流
+        instructions: 先测出能出单的品再投，预算由你定、你付款。
+  - id: customer-service
+    title: 12 客服
+    needs: [store-setup]
+    steps:
+      - id: faq
+        kind: agent
+        title: 写常见问题回复
+        instructions: 用英文写尺寸、发货时间、退货、货到付款四类回复，不留站外联系方式。
+  - id: settlement
+    title: 13 回款
+    needs: [payout, listing]
+    steps:
+      - id: first-settlement
+        kind: wait
+        title: 等首笔结算
+        until: 钱包里出现可提现余额（默认账期 3 或 8 天）
+      - id: first-withdrawal
+        kind: handoff
+        reason: pay
+        title: 首笔提现到对公户
+        instructions: 自己在钱包里提现。
+  - id: after-sales
+    title: 14 售后、退货、拒收
+    needs: [listing]
+    steps:
+      - id: first-orders
+        kind: wait
+        title: 等前 50 单
+        until: 累计 50 单
+      - id: weekly-review
+        kind: agent
+        title: 每周看拒收率和退货率
+        skill: cross-border-business
+        instructions: 用 commerce_ops.py 出周报。拒收加退货超过 20% 或单品毛利为负时，建议开新加坡店。
+      - id: second-store
+        kind: handoff
+        reason: other
+        title: 你决定要不要开新加坡店
+        instructions: 看周报后决定。用同一张执照，不需要新主体。

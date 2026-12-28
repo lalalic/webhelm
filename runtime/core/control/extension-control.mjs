@@ -9,6 +9,7 @@ import {listPublicCatalog,installPublicPack,removePublicPack,installedPublicCata
 import {installationStats} from '../../installation-stats.mjs';
 import {localCredits} from '../../local-credits.mjs';
 import {writeFootprint} from '../../footprint.mjs';
+import {workflowControl} from '../../workflow-control.mjs';
 export function createExtensionControl({state,sessions,pendingLeaseTabIds,extensionCall,heartbeatSession,stopSession,visibleSessions,getQueueRegistry,stopAllSessions,stopWorkspaceSessions,syncInstallationStats,prepareDelete}) {
 async function pollExtensionControl() {
   if (state.controlPollActive || state.shuttingDown || state.upgradePending || state.extensionUpdating || state.actionsActivating || process.env.WEBHELM_NO_PROFILE_EXTENSION_PROBE === '1') return;
@@ -127,6 +128,8 @@ async function pollExtensionControl() {
         response={ok:true,data:setupView(writeSettings(SHARED_CONFIG_ROOT,action==='setup-improve-enable'))};
       } else if (action === 'setup-healagent') {
         response={ok:true,data:setupView(writeHealagent(SHARED_CONFIG_ROOT,pendingAction.healagent))};
+      } else if (action.startsWith('workflows-')) {
+        response={ok:true,data:workflowControl(pendingAction)};
       } else if (action === 'stats-status') {
         response={ok:true,data:{...installationStats().status(),localUsage:installationStats().localUsage()}};
       } else if (action === 'credits-status') {

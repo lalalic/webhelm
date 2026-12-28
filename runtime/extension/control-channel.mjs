@@ -108,6 +108,22 @@ export class ControlChannel {
     });
   }
 
+  // Workflow requests come only from a user-owned Advance tab; the daemon
+  // records them as the user's own approval or completed hand-off.
+  async requestWorkflow(action,runId,stepId,note) {
+    return this.serialize(async()=>{
+      if(!['workflows-list','workflows-approve','workflows-handoff-done','workflows-reopen'].includes(action))throw Error('Invalid Workflow action');
+      if(action!=='workflows-list'&&(!/^[a-z][a-z0-9-]{0,47}-\d{8}-[a-f0-9]{6}$/.test(runId||'')||!/^[a-z][a-z0-9-]{0,47}$/.test(stepId||'')))throw Error('Invalid Workflow step');
+      if(note!==undefined&&(typeof note!=='string'||note.length>2000))throw Error('Invalid Workflow note');
+      const state=this.normalize(await this.read());
+      if(state.request)throw Error('Another WebHelm operation is already running');
+      if(!Number.isFinite(state.daemon?.seenAt)||this.now()-state.daemon.seenAt>=FRESH_MS)throw Error('WebHelm daemon is not responding');
+      const request={id:this.makeId(),action,...(action==='workflows-list'?{}:{runId,stepId}),...(note?{note}:{}),state:'pending',createdAt:this.now()};
+      await this.save({...state,request,lastResult:null});
+      return {id:request.id,state:'pending'};
+    });
+  }
+
   async requestQueueCancel(queueId) {
     return this.serialize(async () => {
       if (typeof queueId !== 'string' || !queueId) throw new Error('Queue item is required');
@@ -166,7 +182,7 @@ export class ControlChannel {
         : state.request || null;
       await this.save({...state, request, daemon: {seenAt: this.now(), sessions,profile}, queue});
       return request?.state === 'processing' && state.request?.state === 'pending'
-        ? {id: request.id, action: request.action, ...(request.action.startsWith("profiles-")?{name:request.name}:{}), ...(request.newName?{newName:request.newName}:{}), ...(request.sessionId ? {sessionId:request.sessionId} : {}),
+        ? {id: request.id, action: request.action, ...(request.action.startsWith("profiles-")?{name:request.name}:{}), ...(request.action.startsWith("workflows-")&&request.runId?{runId:request.runId,stepId:request.stepId,...(request.note?{note:request.note}:{})}:{}), ...(request.newName?{newName:request.newName}:{}), ...(request.sessionId ? {sessionId:request.sessionId} : {}),
           ...(request.workspace ? {workspace:request.workspace} : {}), ...(request.queueId ? {queueId:request.queueId} : {}), ...(request.action==="setup-healagent"?{healagent:request.healagent}:{}),...(request.action==="credits-topup"?{cents:request.cents}:{}),...(["pack-install","pack-remove"].includes(request.action)?{slug:request.slug,version:request.version,registry:request.registry,...(request.platform?{platform:request.platform}:{})}:{})}
         : null;
     });
@@ -180,7 +196,7 @@ export class ControlChannel {
       const errors = response?.errors || [];
       const errorText = response?.error || errors.map(e => e.error || String(e)).join('; ');
       const lastResult = response?.ok
-        ? {id, ok: errors.length === 0, stoppedCount, errors, ...(response.deleting ? {deleting:true} : {}), ...(response.queue_id ? {queue_id:response.queue_id,state:response.state} : {}), ...(errors.length ? {error: errorText} : {}), ...((state.request.action.startsWith("profiles-")||state.request.action.startsWith("credits-")||["actions-catalog","pack-install","pack-remove","stats-status","setup-status","setup-improve-enable","setup-improve-disable","setup-healagent"].includes(state.request.action))?{data:response.data}:{})}
+        ? {id, ok: errors.length === 0, stoppedCount, errors, ...(response.deleting ? {deleting:true} : {}), ...(response.queue_id ? {queue_id:response.queue_id,state:response.state} : {}), ...(errors.length ? {error: errorText} : {}), ...((state.request.action.startsWith("profiles-")||state.request.action.startsWith("workflows-")||state.request.action.startsWith("credits-")||["actions-catalog","pack-install","pack-remove","stats-status","setup-status","setup-improve-enable","setup-improve-disable","setup-healagent"].includes(state.request.action))?{data:response.data}:{})}
         : {id, ok: false, stoppedCount, errors, error: String(errorText || 'Unable to complete WebHelm action')};
       await this.save({...state, request: null, lastResult});
       return lastResult;

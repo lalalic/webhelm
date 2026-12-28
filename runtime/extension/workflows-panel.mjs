@@ -1,0 +1,101 @@
+// Advance → Workflows: progress of cross-site Workflow runs on this device.
+// The buttons here are the only way to approve a step that writes or to finish
+// a hand-off, so each one needs a trusted click and a confirmation.
+import {t,localizeError} from "./i18n.mjs";
+
+const FINISHED=new Set(["done","skipped"]);
+export function stepStateLabel(state){
+ const labels={done:()=>t("flow_state_done","Done"),skipped:()=>t("flow_state_skipped","Skipped"),running:()=>t("flow_state_running","In progress"),
+  ready:()=>t("flow_state_ready","Ready"),needs_user:()=>t("flow_state_needs_user","Yours to do"),needs_approval:()=>t("flow_state_needs_approval","Needs your approval"),
+  waiting:()=>t("flow_state_waiting","Waiting"),locked:()=>t("flow_state_locked","Not started"),blocked:()=>t("flow_state_blocked","Blocked"),failed:()=>t("flow_state_failed","Failed")};
+ return Object.hasOwn(labels,state)?labels[state]():state;
+}
+export function reasonLabel(reason){
+ const labels={pay:()=>t("flow_reason_pay","Payment"),terms:()=>t("flow_reason_terms","Agreement"),sign:()=>t("flow_reason_sign","Signature"),
+  identity:()=>t("flow_reason_identity","Identity check"),account:()=>t("flow_reason_account","Account"),submit:()=>t("flow_reason_submit","Final submission"),
+  in_person:()=>t("flow_reason_in_person","In person"),other:()=>t("flow_reason_other","Your decision")};
+ return Object.hasOwn(labels,reason)?labels[reason]():"";
+}
+// Steps waiting on the user, in workflow order, with their node for context.
+export function waitingOnUser(run){
+ return run.nodes.flatMap(node=>node.steps.filter(s=>s.state==="needs_user"||s.state==="needs_approval").map(step=>({node,step})));
+}
+
+export function createWorkflowPanel(request){
+ const $=id=>document.getElementById(id);
+ let busy=false,runs=null;
+ const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
+ const chip=state=>{const e=node("span",stepStateLabel(state),"flow-chip");e.dataset.state=state;return e};
+ function button(label,onClick){
+  const b=node("button",label);b.type="button";b.disabled=busy;
+  b.onclick=event=>{if(event.isTrusted&&navigator.userActivation.isActive)onClick()};
+  return b;
+ }
+ function actionButton(run,step){
+  if(step.state==="needs_approval")return button(t("flow_approve","Approve"),()=>{
+   if(confirm(t("flow_approve_confirm","Approve \"$1\"? The agent may then send or publish what this step describes.",step.title)))void run_("workflows-approve",run.id,step.id);
+  });
+  if(step.state==="needs_user")return button(t("flow_done_button","I've done this"),()=>{
+   if(confirm(t("flow_done_confirm","Mark \"$1\" as done by you?",step.title)))void run_("workflows-handoff-done",run.id,step.id);
+  });
+  if(["done","skipped","blocked","failed"].includes(step.state))return button(t("flow_reopen","Reopen"),()=>{
+   if(confirm(t("flow_reopen_confirm","Reopen \"$1\"? Any approval for it is cleared.",step.title)))void run_("workflows-reopen",run.id,step.id);
+  });
+  return null;
+ }
+ function stepRow(run,step,{withNode}={}){
+  const row=node("div",undefined,"flow-step");row.dataset.step=step.id;
+  const text=node("div",undefined,"flow-step-text");
+  text.append(node("strong",step.title));
+  const meta=[withNode?.title,reasonLabel(step.reason),step.site?new URL(step.site).hostname:"",step.platform?`${step.platform} · ${step.action}`:""].filter(Boolean).join(" · ");
+  if(meta)text.append(node("span",meta,"flow-meta"));
+  if(step.note)text.append(node("span",step.note,"flow-note"));
+  if(step.state==="waiting"&&step.ready_at)text.append(node("span",t("flow_ready_at","Can continue from $1",new Date(step.ready_at).toLocaleDateString()),"flow-meta"));
+  row.append(chip(step.state),text);
+  const b=actionButton(run,step);if(b)row.append(b);
+  return row;
+ }
+ function render(){
+  $("flows-refresh").disabled=busy;
+  const list=$("flows-list");list.replaceChildren();
+  $("flows-empty").hidden=!runs||runs.length>0;
+  for(const run of runs||[]){
+   const card=node("section",undefined,"flow-run");card.dataset.run=run.id;
+   const head=node("div",undefined,"flow-head");
+   head.append(node("h2",run.title),chip(run.state));
+   const bar=node("progress");bar.max=run.progress.total;bar.value=run.progress.done;
+   const count=node("span",t("flow_progress","$1 of $2 steps done",run.progress.done,run.progress.total),"flow-meta");
+   card.append(head,bar,count);
+   const waiting=waitingOnUser(run);
+   if(waiting.length){
+    const box=node("div",undefined,"flow-waiting");
+    box.append(node("h3",t("flow_waiting_on_you","Waiting on you")));
+    for(const {node:n,step} of waiting)box.append(stepRow(run,step,{withNode:n}));
+    card.append(box);
+   }
+   for(const n of run.nodes){
+    const details=node("details",undefined,"flow-node");details.dataset.node=n.id;
+    if(!FINISHED.has(n.state)&&n.state!=="locked")details.open=n.steps.some(s=>["running","ready","blocked","failed"].includes(s.state));
+    const summary=node("summary");
+    const done=n.steps.filter(s=>FINISHED.has(s.state)).length;
+    summary.append(chip(n.state),node("span",n.title),node("span",`${done}/${n.steps.length}`,"flow-meta"));
+    details.append(summary);
+    for(const step of n.steps)details.append(stepRow(run,step));
+    card.append(details);
+   }
+   list.append(card);
+  }
+ }
+ async function run_(action="workflows-list",runId,stepId){
+  if(busy)return;
+  busy=true;render();$("flows-status").textContent=t("loading","Loading…");
+  try{
+   const data=await request(action,action==="workflows-list"?{}:{runId,stepId});
+   runs=Array.isArray(data?.runs)?data.runs:[];
+   $("flows-status").textContent="";
+  }catch(error){$("flows-status").textContent=localizeError(error.message)}
+  finally{busy=false;render()}
+ }
+ $("flows-refresh").onclick=()=>run_();
+ return {refresh:()=>run_()};
+}

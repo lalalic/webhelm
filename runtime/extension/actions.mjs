@@ -1,4 +1,5 @@
 import {createProfileEditor} from "./profile-editor.mjs";
+import {createWorkflowPanel} from "./workflows-panel.mjs";
 import {createSponsorEditor} from "./sponsor.mjs";
 import {SOURCES,WORKFLOWS,categoryTags,groupActions,matchesWorkflow,workflowPlatformCount,matchesSource} from "./action-filters.mjs";
 import {platformSummary} from "./platform-summary.mjs";
@@ -9,6 +10,7 @@ import {usageSeries,localActivityTime,usageRatio} from "./usage.mjs";
 localizePage();
 const sponsorEditor=createSponsorEditor();
 const profileEditor=createProfileEditor((action,name,newName)=>request(action,{name,newName}));
+const workflowPanel=createWorkflowPanel(request);
 const $=id=>document.getElementById(id);
 let items=[],packs=[],selectedTag="",selectedSource="",selectedWorkflow="",busy=false,billingEnabled=false,balanceLoaded=false,pendingTopups=false,lastReceiptCheck=0;
 let openedPlatform=null;
@@ -50,15 +52,15 @@ async function requestOne(action,args={}){
  // A closed Advance tab may have left a read request in the daemon mailbox.
  // Wait only for definite mailbox-busy responses; never resubmit an accepted
  // or ambiguous write such as a Stripe Checkout or pack installation.
- const profileAction=action.startsWith("profiles-");
+ const family=action.startsWith("profiles-")?"profiles":action.startsWith("workflows-")?"workflows":"commerce",profileAction=family!=="commerce";
  let accepted;
  for(let i=0;i<200;i++){
-  try{accepted=await rpc(profileAction?"profiles.request":"commerce.request",{action,...args});break}
+  try{accepted=await rpc(family+".request",{action,...args});break}
   catch(e){if(e.message!=="Another WebHelm operation is already running")throw e;await sleep(300)}
  }
  if(!accepted)throw Error(t("runtime_busy","Local Runtime is busy. Refresh to inspect."));
  const {id}=accepted;
- for(let i=0;i<(profileAction?420:360);i++){const s=await rpc(profileAction?"profiles.status":"commerce.status");if(s.lastResult?.id===id){if(!s.lastResult.ok)throw Error(s.lastResult.error);return s.lastResult.data}await sleep(300)}
+ for(let i=0;i<(profileAction?420:360);i++){const s=await rpc(family+".status");if(s.lastResult?.id===id){if(!s.lastResult.ok)throw Error(s.lastResult.error);return s.lastResult.data}await sleep(300)}
  throw Error(t("request_unconfirmed","Request still unconfirmed. Refresh to inspect before retrying."));
 }
 async function refresh(){
@@ -303,7 +305,7 @@ async function setupRequest(action,args={}){
  }finally{setupBusy=false;renderSetup()}
 }
 function selectTab(tab){
- for(const name of ["actions","usage","sponsor","setup","profiles"]){
+ for(const name of ["actions","usage","sponsor","setup","profiles","flows"]){
   $(name+"-panel").hidden=name!==tab;
   $(name+"-tab").setAttribute("aria-selected",String(name===tab));
  }
@@ -311,12 +313,14 @@ function selectTab(tab){
  if(tab==="sponsor")sponsorEditor.activate();
  if(tab==="setup")setupRequest("setup-status");
  if(tab==="profiles")profileEditor.refresh();
+ if(tab==="flows")workflowPanel.refresh();
 }
 $("actions-tab").onclick=()=>selectTab("actions");
 $("usage-tab").onclick=()=>selectTab("usage");
 $("sponsor-tab").onclick=()=>selectTab("sponsor");
 $("setup-tab").onclick=()=>selectTab("setup");
 $("profiles-tab").onclick=()=>selectTab("profiles");
+$("flows-tab").onclick=()=>selectTab("flows");
 $("setup-refresh").onclick=()=>setupRequest("setup-status");
 $("help-improve-actions").onchange=e=>setupRequest(e.target.checked?"setup-improve-enable":"setup-improve-disable");
 $("healagent-preset").onchange=()=>{

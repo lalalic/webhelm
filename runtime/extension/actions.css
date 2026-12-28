@@ -72,3 +72,19 @@ header{flex-wrap:wrap;column-gap:20px;row-gap:10px}
 .profile-row strong {flex:1}
 .profile-current {color:#3478df;font-weight:600}
 #profile-create {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+
+/* Workflows: one card per run, what waits on the user first, then each node. */
+#flows-list{display:grid;gap:16px;margin:16px 0}
+.flow-run{border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:18px 20px}
+.flow-head{display:flex;align-items:center;gap:10px;justify-content:space-between}.flow-head h2{font-size:17px;margin:0}
+.flow-run progress{width:100%;height:8px;margin:10px 0 2px;accent-color:var(--accent)}
+.flow-waiting{margin:14px 0;padding:12px;border-radius:10px;background:light-dark(#fff7e6,#3a2f17)}.flow-waiting h3{font-size:13px;margin:0 0 6px}
+.flow-node{border-top:1px solid var(--border);padding:8px 0}.flow-node summary{display:flex;align-items:center;gap:10px;cursor:pointer;font-weight:600}.flow-node summary span:nth-child(2){flex:1}
+.flow-step{display:flex;align-items:flex-start;gap:10px;padding:8px 0 8px 18px}.flow-step-text{flex:1;display:flex;flex-direction:column;min-width:0}
+.flow-meta,.flow-note{font-size:12px;color:var(--muted);overflow-wrap:anywhere}.flow-note{font-style:italic}
+.flow-step button{white-space:nowrap;padding:5px 12px;font-size:12px}
+.flow-chip{flex:none;font-size:11px;font-weight:600;border:1px solid var(--border);border-radius:20px;padding:2px 8px;color:var(--muted)}
+.flow-chip[data-state=done],.flow-chip[data-state=skipped]{color:light-dark(#267446,#8fd2a5);border-color:currentColor}
+.flow-chip[data-state=needs_user],.flow-chip[data-state=needs_approval]{color:light-dark(#9a5b00,#f2c46d);border-color:currentColor}
+.flow-chip[data-state=blocked],.flow-chip[data-state=failed]{color:light-dark(#b3261e,#f2a59e);border-color:currentColor}
+.flow-chip[data-state=running],.flow-chip[data-state=ready]{color:var(--accent);border-color:currentColor}
