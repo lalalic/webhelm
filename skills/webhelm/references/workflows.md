@@ -138,3 +138,4 @@ editing the file never changes a run in progress.
 | File | What it runs |
 | --- | --- |
 | `workflows/sea-tiktok-shop.yaml` | Southeast Asia TikTok Shop cross-border store, Philippines first: 14 nodes from licence to after-sales, across gsxt, the bank, TikTok Shop, FastMoss, Shopee, 1688, Xiaohongshu and WeChat |
+| `workflows/shopee-light-dropship.yaml` | Shopee light outbound, 1688 order-driven sourcing and China fulfillment warehouse: 10 nodes from actual eligibility to verified CNY settlement and returns |

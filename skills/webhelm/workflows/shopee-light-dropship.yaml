@@ -1,0 +1,386 @@
+schema: webhelm.workflow/v1
+slug: shopee-light-dropship
+title: Shopee 轻出海一件代发，从执照到第一笔回款
+description: 中国主体、1688 按单采购、店小秘 ERP、国内云仓转运，Shopee 轻出海负责海外运营。实际订单和人民币结算才算闭环。
+inputs:
+  market:
+    description: 优先研究的海外站点，不假定可以单独开通
+    default: PH
+  category:
+    description: 待核实的初始商品方向
+    default: 旅行收纳包
+  seller_profile_path:
+    description: 可选的用户授权私有商家资料文件路径；不存证件、银行账号或密钥到 workflow
+    default: ""
+nodes:
+  - id: route
+    title: 1 先核实供应链路线
+    parallel: true
+    steps:
+      - id: swarm-policy
+        kind: agent
+        title: 核实官方轻出海模式、费用与结算
+        site: https://shopee.cn/edu/article/28741
+        tools: [webhelm-session]
+        instructions: >
+          读官方当日规则，分别记录 轻出海 与普通跨境店 的主体条件、地区、平台是否负责海外定价/客服/营销/国际物流、
+          人民币结算、保证金/活动费用、发货时限及适用退货规则。与备选 TikTok SEA、AliExpress+CJ 对照实际资格、
+          一件代发和回款；不要把活动优惠视为永久，不把现有普通个人账号当作商家资格。
+        output: 规则来源、日期、资格、成本和候选路线的比较
+      - id: actual-onboarding-form
+        kind: agent
+        title: 实际打开轻出海入驻表单
+        site: https://solutions.shopee.cn/sellers/swarm/onboarding/#/
+        tools: [webhelm-session]
+        instructions: >
+          使用由用户授权的 WebHelm Profile，只读入驻页面，记录实际必填项、国内经营平台要求、ERP 选项、退货地址、
+          证件要求和提交门槛。不要填写、上传、接受条款或提交。若需已经营国内店铺，不能伪造；当前资格待验证。
+        output: 可见字段名称、资格条件、提交状态、缺项；不记录私人值
+      - id: erp-exact-flow
+        kind: agent
+        title: 验证 ERP 的订单回流、1688 采购及贴单能力
+        site: https://help.dianxiaomi.com/faq/orderFAQ/3268
+        tools: [webhelm-session]
+        instructions: >
+          阅读店小秘官方轻出海订单处理及 https://help.dianxiaomi.com/article/orderManagement/3276 的1688按单采购。
+          确认订单同步、SKU映射、国内采购、国内物流、仓库扫码打印平台面单、平台发运与回写的边界。
+          核实轻出海授权费用、站点计数、官方当前套餐及预发货/现货时限；
+          https://help.dianxiaomi.com/article/freightForwarderAuthorization/3266 与 https://help.dianxiaomi.com/article/shippingManagement/3261 是待复核入口。
+          两个功能存在不等于实际连通；没有正式授权店不宣称已联调。
+        output: 实际接口步骤、账号要求、具体收费、每日时限及未验证项
+  - id: licence
+    title: 2 合法经营主体
+    steps:
+      - id: licence-issued
+        kind: wait
+        title: 等已有公司申请审批及执照签发
+        until: 真实营业执照已签发；不重复申请
+        instructions: 只读已有代办/登记通知，记录签发日期，不提交新申请；未批准继续并行研究商品。
+      - id: licence-verified
+        kind: agent
+        title: 核实公司登记和店铺主体资格
+        site: https://www.gsxt.gov.cn
+        tools: [webhelm-session]
+        instructions: >
+          从用户明确授权的公司名称核对登记状态和签发日期；按 swarm-policy 复核轻出海实际资质。
+          不假定 TikTok 的 14 日执照要求适用于 Shopee。只记必要的事实与凭据来源，不保存证件图或完整统一信用代码。
+        output: 登记状态、签发日期、实际年龄门槛
+      - id: eligible-owner
+        kind: handoff
+        reason: other
+        title: 确认合规经营身份及税务/经营资格
+        instructions: 用户确认目前经营地、资质和适用税务要求，必要时由合资格人士核实；不把国内注册当作在海外工作权利的证明。
+  - id: market
+    title: 3 找商品而非盲目上架
+    needs: [route]
+    parallel: true
+    steps:
+      - id: competitor-research
+        kind: agent
+        title: 核实真实海外同款售价、评价与需求
+        site: https://shopee.ph/
+        tools: [webhelm-session]
+        instructions: >
+          按 {{inputs.market}} 选择实际站点，以 {{inputs.category}} 为起点。核对至少 5 个可见商品：
+          实际价格（含运费/活动区别）、尺寸、评价、销量是否显示、时效、退货；只记录已显示值，
+          不将竞品销量当成自己的销量，遇登录/CAPTCHA停下。按轻小、低许可风险、利润及差异化比较其他候选。
+        output: 币种、真实商品链接、对比价和需求证据
+      - id: supplier-public
+        kind: agent
+        title: 从1688核实一件代发货源和1个工作日时限
+        site: https://www.1688.com/
+        tools: [webhelm-session]
+        instructions: >
+          查至少 3 个真实候选 SKU 的一件价、库存、重量/包装尺寸、国内包邮条件及揽件时效；
+          不采用仅显示48h发货的货源作为普通轻出海商品，不采用已下架SKU。
+          优先核对公开24h实际揽件；无真实证据不承诺，预售资格单独查。屏蔽品牌侵权、需强许可、危险品等。
+        output: SKU、商品链接、核实时间、一件价、国内运费、尺寸、时效、资质
+      - id: warehouse-research
+        kind: agent
+        title: 查国内云仓交接和退货地址服务
+        site: https://suxiongglobal.com/services/domestic/
+        tools: [webhelm-session]
+        instructions: >
+          查义乌/东莞等仓是否按单接收1688货、验货、贴Shopee官方面单、扫码回传、送官方转运仓、
+          接受国内退件、无MOQ及无强制预充值；记录公开证据，不宣称报价已确认、不直接联系客服。
+        output: 候选服务商、服务覆盖、国内地址资格和费用缺项
+  - id: supplier
+    title: 4 选定可按单采购的供应商与云仓
+    needs: [market]
+    steps:
+      - id: supplier-inquiry-draft
+        kind: agent
+        title: 准备供应商与仓库核价询问
+        instructions: >
+          基于实际候选SKU拟定短询问：一件成本、24h履约、包材/标签、隐私面单、退件地址、云仓签收、
+          逐单发运/交接费用、异常责任、是否承接Shopee轻出海、货小易与店小秘是否能实际同步同一订单和平台物流面单。不提供用户身份、手机号、证件等资料。
+          把明确收件方及完整询问文字交用户批准。
+        output: 联系对象、准确询问内容
+      - id: supplier-inquiry
+        kind: agent
+        title: 经批准联系供应商和云仓
+        writes: true
+        approval: user
+        tools: [webhelm-session, wechat-bro]
+        instructions: >
+          只有用户明确批准上一项具体收件方和文字、并在 Workflows 中批准此步骤后才发送，不买样品、不承诺合作、
+          不提供个人信息。优先使用官方客服和用户现有联系渠道；收到回复才记证据。
+      - id: supplier-quote
+        kind: wait
+        title: 等书面一件代发及国内云仓报价
+        until: 收到供应商和云仓明确书面费用、时效、退货、异常责任
+        instructions: 只读跟踪，不把口头承诺、网站营销文案当作正式费用。
+      - id: quote-check
+        kind: agent
+        title: 确认全成本及发货SLA
+        skill: cross-border-business
+        instructions: >
+          必须有可书面验证的双ERP订单/面单交接方式（或合规可行的单ERP路线）及实际成本与服务证据：一件商品价、国内运输、云仓QC包装、贴单、入转运仓、
+          平台扣款、退件/破损和人民币结算。以平台人民币结算价而非海外零售价算利润。
+          缺项标未知；按保守退件和现金周转测算。未验证一单正贡献不得推荐。
+        output: 菜单报价、人民币单件成本、退款损失、保守净贡献、时效
+      - id: choose-sku
+        kind: handoff
+        reason: other
+        title: 用户确定一个SKU和供应/云仓组合
+        instructions: 只挑已验证时效、权利和成本的一个SKU，批准后才继续。
+  - id: onboarding
+    title: 5 正式店铺入驻与人民币收款
+    needs: [licence, route, supplier]
+    steps:
+      - id: ready-store-data
+        kind: agent
+        title: 核对真实入驻资料及国内退货地址
+        instructions: >
+          根据实际表单和供应商/云仓回执，检查公司姓名、经营平台条件、合规国内退货地址、
+          ERP选择、邮箱手机、类目和店名。已有合法资料才使用，未知留空；不读出完整证件/银行账号。
+          seller_profile_path 若未指定则只列缺项，不扫描私有目录。用户批准具体资料后再填。
+      - id: erp-account
+        kind: handoff
+        reason: account
+        title: 用户登录或新建店小秘账户
+        instructions: 仅用授权账号；确认本次入驻实际要求的ERP主账号，先确认免费试用范围、站点数量及到期收费，不购买套餐。
+      - id: store-form
+        kind: agent
+        title: 预填真实入驻表单，停在提交前
+        site: https://solutions.shopee.cn/sellers/swarm/onboarding/#/
+        tools: [webhelm-session]
+        writes: true
+        approval: user
+        instructions: >
+          只有用户对该次字段和用途明确批准后，用 WebHelm Design Mode/secure_fill 填可授权的非敏感字段；
+          不上传执照/身份证，不填银行敏感字段，不勾条款、不提交。验证每项可见回显。
+      - id: store-identity
+        kind: handoff
+        reason: identity
+        title: 用户本人上传营业执照并完成实名
+        instructions: 只在官方表单提交必要材料和验证，研究证据不保存真实证件。
+      - id: store-terms
+        kind: handoff
+        reason: terms
+        title: 用户阅读真实入驻、结算及物流协议
+        instructions: 阅读条款、核对收费和实际经营权限；有不明项先问平台，不自动接受。
+      - id: store-submit
+        kind: handoff
+        reason: submit
+        title: 用户确认并提交入驻
+        instructions: 自己检查所有字段并提交，不重复提交。
+      - id: store-review
+        kind: wait
+        title: 等待官方店铺审核
+        until: 卖家后台实际审核通过并显示可经营站点
+        instructions: 只读审核状态，要求补材料时暂停，由用户决定。
+      - id: seller-access
+        kind: handoff
+        reason: account
+        title: 激活审核通过的正式卖家账号
+        instructions: 入驻提交通过以后，按平台通知由用户本人登录或激活正式卖家中心；不要重复创建店铺。
+      - id: payout-wallet
+        kind: handoff
+        reason: account
+        title: 在官方钱包完成实名和人民币结算绑定
+        instructions: 用户本人绑定符合平台要求、匹配主体的银行账户，核对实际结算周期、提现和费率。不得使用不匹配账户。
+      - id: payout-readback
+        kind: agent
+        title: 验证店铺和收款配置有效
+        site: https://solutions.shopee.cn/
+        tools: [webhelm-session]
+        instructions: 只读卖家后台确认账户实名成功、结算方式已启用和实际扣费、可经营站点；只保存掩码/状态。
+        output: 审核状态、可用站点、结算状态与周期、真实收费
+  - id: integration
+    title: 6 ERP、供应商和国内仓实际接通
+    needs: [onboarding, supplier]
+    steps:
+      - id: erp-authorization
+        kind: handoff
+        reason: terms
+        title: 用户批准店小秘连接正式店铺的权限
+        instructions: 核对 OAuth 权限、数据范围和费用；只有用户自己授权，未选择套餐不续费。
+      - id: procurement-auth
+        kind: handoff
+        reason: terms
+        title: 用户批准1688采购账号和物流授权
+        instructions: >
+          在店小秘官方页面连接真实1688账号、确认物流授权和 Standard Express 可用权限。
+          采购、金额读取和物流操作权限分别核对；不因此授权支付或自动扣款。若平台要求另行协议，由用户本人确认。
+      - id: warehouse-account
+        kind: handoff
+        reason: account
+        title: 用户批准国内云仓账号和最小必要授权
+        instructions: >
+          依据已批准的书面仓配报价和订单交接方案，由用户开户或激活实际仓库账号，
+          若需连接货小易等独立ERP，先核对权限、费用和合同；未经验证不得假定两个系统自动同步。
+          不充值、不付费，除非用户另行批准实际金额。
+      - id: erp-connect
+        kind: agent
+        title: 只读验证店铺同步、采购和面单接口
+        site: https://www.dianxiaomi.com/
+        tools: [webhelm-session]
+        instructions: >
+          在 ERP 后台验证轻出海店铺/站点已连、1688授权、未处理订单数量、1688采购及 SKU 映射功能可访问、Standard Express物流授权和国内发运面单字段；确认云仓ERP实际连通或可验证的单ERP交接。
+          未发生买家订单时仅做配置检查，不产生假订单。
+        output: 实际授权状态、订单列表可见状态、接口和限制
+      - id: logistics-map
+        kind: agent
+        title: 配置已批准的SKU、云仓及国内退件路线
+        writes: true
+        approval: user
+        tools: [webhelm-session]
+        instructions: >
+          只写已明确批准的真实供应商SKU映射、仓库交接、退件地址、物流模板。
+          不保存虚构库存或发货承诺；每项保存后读取确认，不触发采购、扣款或发货。
+      - id: verify-ready
+        kind: agent
+        title: 检查物流与结算闭环前置条件
+        instructions: 登记真实仓配、标签、首程交接截止、平台收款及逆向退件；缺失任何一项不能上架。
+        output: 可发运、可收款、可退款、成本状态
+  - id: listing
+    title: 7 从证据生成首个合规商品草稿
+    needs: [integration]
+    steps:
+      - id: listing-draft
+        kind: agent
+        title: 准备一个SKU的商品图片、标题与结算价
+        instructions: >
+          使用有许可的供应商图片或自行创作；真实尺寸/材质/重量/规格与库存在供应商回执核对。
+          按实际平台字段和人民币结算价计算利润，海外销售价由平台管理，不虚填促销或评价。
+        output: 一件真实商品草稿、实际成本和结算价
+      - id: listing-preview
+        kind: agent
+        title: 在真实卖家后台填草稿不发布
+        writes: true
+        approval: user
+        tools: [webhelm-session]
+        instructions: 用户批准具体草稿的数据及素材后提交到草稿状态；验证商品未发布，不触发交易，不自动上传私密信息。
+      - id: listing-publish
+        kind: handoff
+        reason: submit
+        title: 用户检查并发布第一款商品
+        instructions: 核对店铺资格、成本、履约能力、内容/图片权利和价格，由用户本人确认正式发布。
+      - id: listing-live
+        kind: agent
+        title: 验证海外实际可售页面
+        tools: [webhelm-session]
+        instructions: 在卖家与海外买家视角只读验证真实商品 ID、状态与实际到手价；若被审查不通过及时标阻塞。
+        output: 实际商品ID、买家页链接、上架状态、币种、日期
+  - id: order
+    title: 8 等第一笔真实买家付款，验证订单同步
+    needs: [listing]
+    steps:
+      - id: paid-order
+        kind: wait
+        title: 等待真实买家订单
+        until: 平台后台出现实际已付款待处理订单
+        instructions: 不做自买、自评、假单；只读订单列表。无订单记未知/零根据实际后台，不制造成功。
+      - id: order-sync
+        kind: agent
+        title: 验证已付款订单回流到店小秘
+        tools: [webhelm-session]
+        instructions: 对同一真实订单检查平台、ERP SKU、数量、付款状态及承诺时限一致；只保存掩码订单号和必要字段，不输出买家个人信息。
+        output: 同一订单关联、商品SKU、数量、费用、状态和时间
+      - id: procurement-draft
+        kind: agent
+        title: 生成该真实订单对应的1688采购单，停在付款前
+        tools: [webhelm-session]
+        writes: true
+        approval: user
+        instructions: >
+          用户明确批准确切订单、SKU、价格、收货仓和数量后，从ERP实际订单进入1688采购，
+          只生成待付款采购单并读取平台返回的单号和费用；不扣款，不重复创建，发现价格或时效变化须暂停。
+        output: 真实待付款采购关联、商品数量、费用、配置状态
+      - id: procurement-payment
+        kind: handoff
+        reason: pay
+        title: 用户确认本单1688代发采购费用并付款
+        instructions: 查看真实采购单号、货品、是否送批准仓库及总费再付款。平台买家付款不等于供应商已收款，不扣款、不重复下单。
+      - id: supplier-order-confirm
+        kind: agent
+        title: 核实1688采购单与平台订单关联
+        tools: [webhelm-session]
+        instructions: 只读查看实付、SKU和实际国内物流单；错单或缺货立即暂停，不伪造物流。
+        output: 采购关联、实付成本、国内运单状态
+  - id: fulfilment
+    title: 9 云仓交接、国际运输和送达
+    needs: [order]
+    steps:
+      - id: warehouse-inbound
+        kind: wait
+        title: 等国内云仓签收验货
+        until: 云仓报告真实国内运单已签收且核对SKU数量
+        instructions: 核对验货、错误品/破损、包装和称重；不自动支付额外费用。
+      - id: label-dispatch
+        kind: agent
+        title: 核实平台面单并交接真实包裹
+        writes: true
+        approval: user
+        tools: [webhelm-session]
+        instructions: >
+          明确确认本单发运/交接后才授权 ERP 获取正确平台物流面单；由云仓实际贴单、扫码、送转运仓，
+          只回写真实渠道与运单状态，不模拟发货。另有仓库付费须用户确认。
+      - id: transit-tracking
+        kind: wait
+        title: 等官方仓揽收和跨境物流更新
+        until: Shopee后台真实显示首扫、运输、送达或异常
+        instructions: 监控实际首扫时效、国际物流、运单和最后一公里；异常记录，不自动招揽客户或改订单。
+      - id: actual-delivery
+        kind: agent
+        title: 验证送达、最终物流及费用
+        tools: [webhelm-session]
+        instructions: 核对已送达状态、物流轨迹和已知成本；未送达不能标记完成。
+        output: 实际签收/送达时间、物流费用和异常
+  - id: settlement
+    title: 10 人民币实际回款与售后验证
+    needs: [fulfilment]
+    steps:
+      - id: pending-settlement
+        kind: wait
+        title: 等待平台人民币结算
+        until: 官方钱包显示同一订单的实际结算/可提现资金
+        instructions: 只读钱包，记录结算金额/费率及实际时间，不把预计金额当成实际余额。
+      - id: actual-revenue
+        kind: agent
+        title: 核对真实人民币到账和订单利润
+        skill: cross-border-business
+        instructions: >
+          对账已收款、实付采购、国内/仓库/平台实际费用、运费扣款、退款/汇兑/额外服务；
+          只有真实到账才记收入。尚未能提现时明确状态，银行提现需用户授权。
+        output: 同一订单回款、现金周期、实际净贡献、凭据来源
+      - id: return-policy-check
+        kind: agent
+        title: 核实退款退件入口与逆向物流能力
+        tools: [webhelm-session]
+        instructions: 只读后台核实退件/退款入口、责任和金额规则，若无真实退单则记录尚未验证实际逆向流程，不制造退款。
+      - id: return-handling
+        kind: wait
+        title: 等真实售后事件或确认首单无售后
+        until: 真实退货退款事件或平台售后期结束且未发生售后
+        instructions: 发生退件时仅研究、准备真实处理方案；若退款/赔偿/支付需用户逐单确认，不自动执行。无售后时明确逆向实单未验证。
+      - id: close-loop
+        kind: agent
+        title: 收款闭环验收与下一轮运营计划
+        skill: cross-border-business
+        instructions: >
+          逐项验证同一订单链 产品->刊登->真实买家付款->1688采购->云仓贴单->平台首扫->送达->实际人民币结算。
+          报告逆向退货验证状态、实际利润及下一轮实验，不说模拟/未到账已跑通；
+          每日只读复核曝光、点击、真实订单、履约、退货和利润，禁止自动广告、改价或扩品。
+        output: 第一单完整证据链、实际回款与利润、售后状态

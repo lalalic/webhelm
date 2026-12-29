@@ -66,6 +66,32 @@ test('the bundled Southeast Asia TikTok Shop workflow is valid and keeps every u
   assert.ok(steps.some(s=>s.kind==='action'&&s.platform==='xhs'));
 });
 
+test('Shopee light workflow allows research during registration and fences real commerce',()=>{
+  const d=def.readWorkflowFile(path.join(repo,'skills/webhelm/workflows/shopee-light-dropship.yaml'));
+  const steps=def.allSteps(d).map(x=>x.step);
+  assert.equal(d.nodes.length,10);
+  assert.equal(steps.length,48);
+  for(const id of ['erp-account','store-identity','store-terms','store-submit','seller-access',
+    'payout-wallet','erp-authorization','procurement-auth','warehouse-account',
+    'choose-sku','listing-publish','procurement-payment'])
+    assert.equal(steps.find(s=>s.id===id).kind,'handoff',id);
+  for(const s of steps.filter(s=>s.writes))assert.equal(s.approval,'user',s.id);
+  assert.deepEqual(d.nodes.find(n=>n.id==='onboarding').needs,['licence','route','supplier']);
+  assert.deepEqual(d.nodes.find(n=>n.id==='integration').needs,['onboarding','supplier']);
+  assert.deepEqual(d.nodes.find(n=>n.id==='settlement').needs,['fulfilment']);
+  install(d);
+  let plan=runs.startRun(d.slug,{profile:'default'});
+  assert.deepEqual(new Set(plan.ready),new Set(['swarm-policy','actual-onboarding-form','erp-exact-flow','licence-issued']));
+  assert.equal(state(plan,'store-submit'),'locked');
+  for(const id of ['swarm-policy','actual-onboarding-form','erp-exact-flow'])
+    plan=runs.updateStep(plan.id,id,{status:'done',actor:'agent',output:{fixture:true}});
+  assert.equal(state(plan,'competitor-research'),'ready');
+  assert.equal(state(plan,'supplier-public'),'ready');
+  assert.equal(state(plan,'store-submit'),'locked');
+  assert.equal(state(plan,'procurement-payment'),'locked');
+  assert.equal(state(plan,'actual-revenue'),'locked');
+});
+
 test('a run moves node by node; hand-offs and approvals are the user\'s alone',()=>{
   install();
   let plan=runs.startRun('demo',{profile:'default'});
