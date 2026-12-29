@@ -30,7 +30,7 @@ async function readHost(){
  }catch{host=null}
  panel.render();
 }
-const panel=createWorkflowPanel(request,{currentHost:()=>host});
+const panel=createWorkflowPanel(request,{currentHost:()=>host,compact:true});
 chrome.tabs.onActivated.addListener(readHost);
 chrome.tabs.onUpdated.addListener((id,change,tab)=>{if(tab.active&&change.url)readHost()});
 await readHost();

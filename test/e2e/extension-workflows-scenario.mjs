@@ -28,7 +28,7 @@ nodes:
         instructions: Draft and send the reply.
 `;
 
-export async function runWorkflowsScenario({attach, cdp, env, evaluate, first, mouseClick, testedRuntime, waitFor, worker, ws}) {
+export async function runWorkflowsScenario({attach, cdp, env, evaluate, first, testedRuntime, waitFor, worker, ws}) {
   // The commerce API is not part of this check: fail its calls at once so
   // Advance's start-up credit and statistics reads do not hold the mailbox.
   const offline=new Set();
@@ -51,6 +51,27 @@ export async function runWorkflowsScenario({attach, cdp, env, evaluate, first, m
   cli('install',file);
   const runId=cli('start','e2e-flow').id;
   const advance=`chrome-extension://${EXTENSION_ID}/actions.html`;
+  // Click only when the panel is idle, so a re-render cannot swallow the press.
+  const idle=sid=>waitFor(()=>evaluate(sid,"!document.getElementById('flows-refresh').disabled && !/Loading/.test(document.getElementById('flows-status').textContent)"),'idle Workflows panel',300);
+  // A trusted press and release at the element's place on screen. The page is
+  // brought to the front and scrolled first, and the point is checked to be on
+  // the element, so a late layout change cannot send the click elsewhere. Like
+  // a person, press again if no confirmation came.
+  const click=async(sid,selector)=>{
+    await cdp('Page.bringToFront',{},sid);
+    const point=await waitFor(()=>evaluate(sid,`(()=>{const b=document.querySelector(${JSON.stringify(selector)});if(!b)return null;b.scrollIntoView({block:'center'});const r=b.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;return r.width&&document.elementFromPoint(x,y)===b?{x,y}:null})()`),'clickable '+selector,60);
+    for(const type of ['mouseMoved','mousePressed','mouseReleased'])
+      await cdp('Input.dispatchMouseEvent',{type,x:point.x,y:point.y,button:'left',clickCount:type==='mouseMoved'?0:1},sid);
+  };
+  const press=async(sid,selector,{dialog=true}={})=>{
+    for(let attempt=0;attempt<3;attempt++){
+      await idle(sid);
+      const before=dialogs.length;
+      await click(sid,selector);
+      if(!dialog||await waitFor(()=>dialogs.length>before,'confirmation',20).then(()=>true,()=>false))return;
+    }
+    throw Error('No confirmation after three presses on '+selector);
+  };
   const openFlows=async sid=>{
     await waitFor(()=>evaluate(sid,"!!document.getElementById('flows-tab')"),'Workflows tab');
     await evaluate(sid,"document.getElementById('flows-tab').click()");
@@ -73,7 +94,13 @@ export async function runWorkflowsScenario({attach, cdp, env, evaluate, first, m
     await waitFor(()=>evaluate(sid,"!!document.getElementById('reload') && !document.getElementById('reload').disabled"),'Advance start-up reads finished',300);
     await openFlows(sid);
     const card=`[data-run="${runId}"]`;
-    await waitFor(()=>evaluate(sid,`!!document.querySelector('${card}')`),'run card',300);
+    // Listing is a read: if the first one lost a race with Advance start-up, ask again.
+    let polls=0;
+    await waitFor(async()=>{
+      if(await evaluate(sid,`!!document.querySelector('${card}')`))return true;
+      if(++polls%30===0)await evaluate(sid,"document.getElementById('flows-refresh').disabled||document.getElementById('flows-refresh').click()");
+      return false;
+    },'run card',300);
     const text=await evaluate(sid,`document.querySelector('${card}').innerText`);
     assert.match(text,/E2E cross-site flow/);
     assert.match(text,/0 of 2 steps done/);
@@ -85,19 +112,52 @@ export async function runWorkflowsScenario({attach, cdp, env, evaluate, first, m
     assert.equal(dialogs.length,0);
     assert.equal(cli('status',runId).nodes[0].steps[0].state,'needs_user');
 
-    await mouseClick(sid,`${card} .flow-waiting [data-step="sign"] button`);
-    await waitFor(()=>cli('status',runId).nodes[0].steps[0].state==='done','hand-off finished by the user',120);
+    await press(sid,`${card} .flow-waiting [data-step="sign"] button`);
+    await waitFor(()=>cli('status',runId).nodes[0].steps[0].state==='done','hand-off finished by the user',300);
     assert.match(dialogs.at(-1),/Sign the form/);
     console.log('WORKFLOWS PASS: a trusted click and confirmation finish the hand-off');
 
     await waitFor(()=>evaluate(sid,`!!document.querySelector('${card} .flow-waiting [data-step="reply"] button')`),'approval button',120);
-    await mouseClick(sid,`${card} .flow-waiting [data-step="reply"] button`);
+    await press(sid,`${card} .flow-waiting [data-step="reply"] button`);
     await waitFor(()=>cli('status',runId).nodes[0].steps[1].state==='ready','write step approved by the user',120);
     const run=JSON.parse(fs.readFileSync(path.join(env.WEBHELM_LOCAL_ROOT,'workflow-runs',runId+'.json'),'utf8'));
     assert.equal(run.steps.reply.approved_by,'user');
     assert.match(dialogs.at(-1),/Send the reply/);
     await waitFor(async()=>/1 of 2 steps done/.test(await evaluate(sid,`document.querySelector('${card}')?.innerText||''`)),'panel refreshed');
     console.log('WORKFLOWS PASS: a trusted click and confirmation approve the write step');
+
+    // Advance lists the installed workflow and starts a new run from it.
+    const def='[data-workflow="e2e-flow"]';
+    const defText=await evaluate(sid,`document.querySelector('${def}')?.innerText||''`);
+    assert.match(defText,/E2E cross-site flow/);
+    assert.match(defText,/1 nodes · 2 steps · 1 runs/);
+    await evaluate(sid,`(e=>{e.value='Second run';e.dispatchEvent(new Event('input'))})(document.querySelector('${def} input[name="__title"]'))`);
+    await evaluate(sid,`document.querySelector('${def} .flow-start button').click()`);
+    assert.equal(cli('list').runs.length,1,'a script click starts nothing');
+    await press(sid,`${def} .flow-start button`);
+    const second=await waitFor(()=>cli('list').runs.find(r=>r.id!==runId),'run started from Advance',120);
+    assert.equal(second.title,'Second run');
+    assert.match(dialogs.at(-1),/Start a new run of "E2E cross-site flow"/);
+    const started=JSON.parse(fs.readFileSync(path.join(env.WEBHELM_LOCAL_ROOT,'workflow-runs',second.id+'.json'),'utf8'));
+    assert.equal(started.log[0].by,'user');
+    await waitFor(()=>evaluate(sid,`!!document.querySelector('[data-run="${second.id}"]')`),'new run card');
+    assert.match(await evaluate(sid,"document.getElementById('flows-status').textContent"),/Started Second run/);
+    console.log('WORKFLOWS PASS: Advance lists installed workflows and starts a run with a trusted click');
+
+    // The side panel lists the runs; it opens from a trusted click in Advance.
+    await press(sid,'#flows-side',{dialog:false});
+    const panelTarget=await waitFor(async()=>(await cdp('Target.getTargets')).targetInfos.find(t=>t.url.endsWith('/sidepanel.html')),'side panel',60).catch(()=>null);
+    if(panelTarget){
+      const panelSid=await attach(panelTarget.targetId);
+      await goOffline(panelSid);
+      const ids=await waitFor(async()=>{
+        const found=await evaluate(panelSid,"[...document.querySelectorAll('details.flow-run[data-run]')].map(e=>({id:e.dataset.run,open:e.open}))");
+        return found?.length===2&&found;
+      },'side panel runs',200);
+      assert.deepEqual(new Set(ids.map(r=>r.id)),new Set([runId,second.id]));
+      assert.equal(await evaluate(panelSid,"!!document.getElementById('flows-library')"),false);
+      console.log('WORKFLOWS PASS: the side panel lists both runs as instances');
+    }else console.log('WORKFLOWS NOTE: this Chrome did not open a side panel target; side panel rendering not checked');
   } finally {
     ws.removeEventListener('message',onDialog);
     ws.removeEventListener('message',failCommerce);

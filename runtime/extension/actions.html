@@ -64,7 +64,11 @@
 </section>
 <section id="flows-panel" role="tabpanel" aria-labelledby="flows-tab" hidden>
 <div class="usage-heading"><p data-i18n="flows_description">Cross-site workflows on this device · Steps marked for you are yours to do</p><span><button id="flows-side" type="button" data-i18n="flow_open_side_panel">Open in side panel</button> <button id="flows-refresh" data-i18n="refresh">Refresh</button></span></div>
-<p id="flows-empty" class="empty" hidden data-i18n="flows_empty">No workflows yet. An agent starts one with webhelm workflow start.</p>
+<h3 class="flow-section" data-i18n="flow_installed">Installed workflows</h3>
+<p id="flows-library-empty" class="empty" hidden data-i18n="flows_library_empty">No workflows installed. An agent installs one with webhelm workflow install FILE.</p>
+<div id="flows-library"></div>
+<h3 class="flow-section" data-i18n="flow_runs">Runs</h3>
+<p id="flows-empty" class="empty" hidden data-i18n="flows_empty_advance">No runs yet. Start one from an installed workflow above.</p>
 <div id="flows-list"></div>
 <p id="flows-status" role="status" aria-live="polite"></p>
 </section>

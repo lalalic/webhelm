@@ -90,3 +90,9 @@ header{flex-wrap:wrap;column-gap:20px;row-gap:10px}
 .flow-chip[data-state=running],.flow-chip[data-state=ready]{color:var(--accent);border-color:currentColor}
 .flow-here{margin:14px 0;padding:12px;border-radius:10px;background:light-dark(#eaf1ff,#1d2a44)}.flow-here h3{font-size:13px;margin:0 0 6px}
 #flows-panel .usage-heading>span{display:flex;gap:8px}
+.flow-section{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:18px 0 8px}
+#flows-library{display:grid;gap:12px}
+.flow-def{border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:16px 20px}.flow-def h2{font-size:16px;margin:0}
+.flow-description{margin:8px 0;color:var(--muted);font-size:13px}
+.flow-start{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;margin-top:10px}.flow-start label{display:flex;flex-direction:column;gap:4px;font-size:12px;min-width:180px;flex:1}
+.flow-start input{font:inherit;padding:6px 8px;border:1px solid var(--border);border-radius:8px}.flow-start button{white-space:nowrap}

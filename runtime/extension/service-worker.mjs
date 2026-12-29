@@ -221,7 +221,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       if(sender.tab)throw Error("Workflows require the WebHelm side panel or a user-owned Advance tab");
       const state=await control.status();
       if(request.method==="workflows.status")return state;
-      return control.requestWorkflow(request.args?.action,request.args?.runId,request.args?.stepId,request.args?.note);
+      return control.requestWorkflow(request.args?.action,request.args?.runId,request.args?.stepId,request.args?.note,request.args?.start);
     })();
     task.then(result=>sendResponse({ok:true,result}),error=>sendResponse({ok:false,error:{message:error.message}}));return true;
   }
@@ -237,7 +237,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         throw Error(refusal);
       if(request.method==="profiles.status"||request.method==="workflows.status")return state;
       if(request.method==="profiles.request")return control.requestProfile(request.args?.action,request.args?.name,request.args?.newName);
-      if(request.method==="workflows.request")return control.requestWorkflow(request.args?.action,request.args?.runId,request.args?.stepId,request.args?.note);
+      if(request.method==="workflows.request")return control.requestWorkflow(request.args?.action,request.args?.runId,request.args?.stepId,request.args?.note,request.args?.start);
       throw Error("Unknown Profile request");
     })();
     task.then(result=>sendResponse({ok:true,result}),error=>sendResponse({ok:false,error:{message:error.message}}));return true;

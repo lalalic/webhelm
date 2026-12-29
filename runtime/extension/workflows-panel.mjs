@@ -1,6 +1,7 @@
-// Advance → Workflows: progress of cross-site Workflow runs on this device.
-// The buttons here are the only way to approve a step that writes or to finish
-// a hand-off, so each one needs a trusted click and a confirmation.
+// Advance → Workflows lists the installed workflows, starts a run from one,
+// and shows every run; the side panel shows the runs as a list to open.
+// The buttons here are the only way to start a run, approve a step that
+// writes or finish a hand-off, so each needs a trusted click and confirmation.
 import {t,localizeError} from "./i18n.mjs";
 
 const FINISHED=new Set(["done","skipped"]);
@@ -32,9 +33,20 @@ export function stepsOnHost(run,host){
  }).map(step=>({node,step})));
 }
 
-export function createWorkflowPanel(request,{currentHost=()=>null}={}){
+// Only inputs the user changed are sent, so a default keeps its own type.
+export function changedInputs(workflow,values){
+ const inputs={};
+ for(const input of workflow.inputs||[]){
+  const value=String(values[input.name]??"").trim();
+  if(value&&value!==String(input.default??""))inputs[input.name]=value;
+ }
+ return inputs;
+}
+
+export function createWorkflowPanel(request,{currentHost=()=>null,library=false,compact=false}={}){
  const $=id=>document.getElementById(id);
- let busy=false,runs=null;
+ // Typed values survive a re-render until the run starts.
+ let busy=false,runs=null,workflows=null,opened=null;const drafts=new Map();
  const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
  const chip=state=>{const e=node("span",stepStateLabel(state),"flow-chip");e.dataset.state=state;return e};
  function button(label,onClick){
@@ -44,13 +56,13 @@ export function createWorkflowPanel(request,{currentHost=()=>null}={}){
  }
  function actionButton(run,step){
   if(step.state==="needs_approval")return button(t("flow_approve","Approve"),()=>{
-   if(confirm(t("flow_approve_confirm","Approve \"$1\"? The agent may then send or publish what this step describes.",step.title)))void run_("workflows-approve",run.id,step.id);
+   if(confirm(t("flow_approve_confirm","Approve \"$1\"? The agent may then send or publish what this step describes.",step.title)))void run_("workflows-approve",{runId:run.id,stepId:step.id});
   });
   if(step.state==="needs_user")return button(t("flow_done_button","I've done this"),()=>{
-   if(confirm(t("flow_done_confirm","Mark \"$1\" as done by you?",step.title)))void run_("workflows-handoff-done",run.id,step.id);
+   if(confirm(t("flow_done_confirm","Mark \"$1\" as done by you?",step.title)))void run_("workflows-handoff-done",{runId:run.id,stepId:step.id});
   });
   if(["done","skipped","blocked","failed"].includes(step.state))return button(t("flow_reopen","Reopen"),()=>{
-   if(confirm(t("flow_reopen_confirm","Reopen \"$1\"? Any approval for it is cleared.",step.title)))void run_("workflows-reopen",run.id,step.id);
+   if(confirm(t("flow_reopen_confirm","Reopen \"$1\"? Any approval for it is cleared.",step.title)))void run_("workflows-reopen",{runId:run.id,stepId:step.id});
   });
   return null;
  }
@@ -66,18 +78,56 @@ export function createWorkflowPanel(request,{currentHost=()=>null}={}){
   const b=actionButton(run,step);if(b)row.append(b);
   return row;
  }
+ function workflowCard(workflow){
+  const card=node("section",undefined,"flow-def");card.dataset.workflow=workflow.slug;
+  const head=node("div",undefined,"flow-head");head.append(node("h2",workflow.title));
+  const started=(runs||[]).filter(r=>r.workflow===workflow.slug).length;
+  card.append(head,node("span",t("flow_def_meta","$1 nodes · $2 steps · $3 runs",workflow.nodes,workflow.steps,started),"flow-meta"));
+  if(workflow.description)card.append(node("p",workflow.description,"flow-description"));
+  const form=node("div",undefined,"flow-start"),fields={};
+  const field=(name,label,value,placeholder)=>{
+   const wrap=node("label"),input=node("input"),key=`${workflow.slug}:${name}`;
+   input.name=name;input.value=drafts.has(key)?drafts.get(key):value??"";input.oninput=()=>drafts.set(key,input.value);input.placeholder=placeholder??"";input.maxLength=name==="__title"?120:2000;input.autocomplete="off";
+   wrap.append(node("span",label),input);form.append(wrap);fields[name]=input;
+  };
+  field("__title",t("flow_run_name","Run name"),"",workflow.title);
+  for(const input of workflow.inputs||[])field(input.name,input.description||input.name,input.default===undefined?"":String(input.default),input.name);
+  form.append(button(t("flow_start","Start a run"),()=>{
+   if(!confirm(t("flow_start_confirm","Start a new run of \"$1\"?",workflow.title)))return;
+   const values=Object.fromEntries(Object.entries(fields).map(([k,e])=>[k,e.value]));
+   const title=values.__title.trim();
+   void run_("workflows-start",{start:{slug:workflow.slug,...(title?{title}:{}),inputs:changedInputs(workflow,values)}});
+  }));
+  card.append(form);
+  return card;
+ }
  function render(){
   $("flows-refresh").disabled=busy;
+  if(library){
+   const shelf=$("flows-library");shelf.replaceChildren();
+   for(const workflow of workflows||[])shelf.append(workflowCard(workflow));
+   $("flows-library-empty").hidden=!workflows||workflows.length>0;
+  }
   const list=$("flows-list");list.replaceChildren();
   $("flows-empty").hidden=!runs||runs.length>0;
+  // The side panel opens the runs that need this page or the user, else the newest.
+  if(compact&&runs&&!opened){
+   opened=new Set(runs.filter(r=>stepsOnHost(r,currentHost()).length||waitingOnUser(r).length).map(r=>r.id));
+   if(!opened.size&&runs[0])opened.add(runs[0].id);
+  }
   for(const run of runs||[]){
-   const card=node("section",undefined,"flow-run");card.dataset.run=run.id;
+   const card=node(compact?"details":"section",undefined,"flow-run");card.dataset.run=run.id;
    const head=node("div",undefined,"flow-head");
    head.append(node("h2",run.title),chip(run.state));
    const bar=node("progress");bar.max=run.progress.total;bar.value=run.progress.done;
    const count=node("span",t("flow_progress","$1 of $2 steps done",run.progress.done,run.progress.total),"flow-meta");
-   card.append(head,bar,count);
-   if(run.automation?.total)card.append(node("span"," · "+t("flow_scripted","$1 of $2 steps scripted",run.automation.scripted,run.automation.total),"flow-meta"));
+   const top=compact?node("summary"):card;
+   top.append(head,bar,count);
+   if(run.automation?.total)top.append(node("span"," · "+t("flow_scripted","$1 of $2 steps scripted",run.automation.scripted,run.automation.total),"flow-meta"));
+   if(compact){
+    card.append(top);card.open=opened.has(run.id);
+    card.addEventListener("toggle",()=>{card.open?opened.add(run.id):opened.delete(run.id)});
+   }
    const here=stepsOnHost(run,currentHost());
    if(here.length){
     const box=node("div",undefined,"flow-here");
@@ -105,17 +155,22 @@ export function createWorkflowPanel(request,{currentHost=()=>null}={}){
    list.append(card);
   }
  }
- async function run_(action="workflows-list",runId,stepId,{quiet=false}={}){
+ async function run_(action="workflows-list",args={},{quiet=false}={}){
   if(busy)return;
   busy=true;if(!quiet){render();$("flows-status").textContent=t("loading","Loading…")}
+  let started=null;
   try{
-   const data=await request(action,action==="workflows-list"?{}:{runId,stepId});
+   const data=await request(action,args);
    runs=Array.isArray(data?.runs)?data.runs:[];
-   $("flows-status").textContent="";
+   workflows=Array.isArray(data?.workflows)?data.workflows:[];
+   started=data?.started||null;
+   if(started)for(const key of [...drafts.keys()])if(key.startsWith(args.start.slug+":"))drafts.delete(key);
+   $("flows-status").textContent=started?t("flow_started","Started $1",runs.find(r=>r.id===started)?.title||started):"";
   }catch(error){if(!quiet)$("flows-status").textContent=localizeError(error.message)}
   finally{busy=false;render()}
+  if(started)document.querySelector(`[data-run="${started}"]`)?.scrollIntoView({block:"start"});
  }
  $("flows-refresh").onclick=()=>run_();
  // A quiet refresh keeps what is shown and stays silent if the Runtime is busy.
- return {refresh:({quiet=false}={})=>run_("workflows-list",undefined,undefined,{quiet}),render:()=>{if(!busy)render()}};
+ return {refresh:({quiet=false}={})=>run_("workflows-list",{},{quiet}),render:()=>{if(!busy)render()}};
 }

@@ -51,7 +51,8 @@ export function listWorkflows(){
   const dir=workflowsDir(),items=[],errors=[];
   for(const name of fs.existsSync(dir)?fs.readdirSync(dir).sort():[]){
     if(!name.endsWith('.yaml'))continue;
-    try{const d=readWorkflowFile(path.join(dir,name));items.push({slug:d.slug,title:d.title,description:d.description||'',nodes:d.nodes.length,steps:allSteps(d).length})}
+    try{const d=readWorkflowFile(path.join(dir,name));items.push({slug:d.slug,title:d.title,description:d.description||'',nodes:d.nodes.length,steps:allSteps(d).length,
+      inputs:Object.entries(d.inputs||{}).map(([name,spec])=>({name,description:spec.description||'',...(spec.default!==undefined?{default:spec.default}:{})}))})}
     catch(error){errors.push({file:name,error:error.message})}
   }
   return {workflows:items,errors};
@@ -75,7 +76,7 @@ export function readRun(id){
   if(run.schema!==RUN_SCHEMA)throw Error(`Workflow run ${id} has an unknown format`);
   return run;
 }
-export function startRun(slug,{inputs={},title,profile}={}){
+export function startRun(slug,{inputs={},title,profile,by='agent'}={}){
   const definition=readWorkflow(slug);
   for(const [name,spec] of Object.entries(definition.inputs||{}))
     if(inputs[name]===undefined&&spec.default!==undefined)inputs[name]=spec.default;
@@ -83,7 +84,7 @@ export function startRun(slug,{inputs={},title,profile}={}){
   const day=new Date().toISOString().slice(0,10).replaceAll('-','');
   const id=`${slug}-${day}-${randomBytes(3).toString('hex')}`;
   const run={schema:RUN_SCHEMA,id,workflow:slug,title:title||definition.title,profile:profile||'default',
-    created_at:now(),updated_at:now(),inputs,definition,steps:{},log:[{at:now(),event:'started',by:'agent'}]};
+    created_at:now(),updated_at:now(),inputs,definition,steps:{},log:[{at:now(),event:'started',by}]};
   withLock(()=>writeJson(runFile(id),run));
   return planRun(run);
 }

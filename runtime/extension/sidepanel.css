@@ -5,3 +5,5 @@ main{padding:12px 12px 24px}
 .flow-head h2{font-size:15px}
 .flow-step{padding-left:4px;flex-wrap:wrap}
 .flow-step button{margin-left:auto}
+details.flow-run>summary{list-style:none;cursor:pointer}details.flow-run>summary::-webkit-details-marker{display:none}
+details.flow-run:not([open])>summary progress{margin-bottom:0}

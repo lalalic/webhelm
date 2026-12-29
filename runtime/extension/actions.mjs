@@ -11,7 +11,7 @@ import {usageSeries,localActivityTime,usageRatio} from "./usage.mjs";
 localizePage();
 const sponsorEditor=createSponsorEditor();
 const profileEditor=createProfileEditor((action,name,newName)=>request(action,{name,newName}));
-const workflowPanel=createWorkflowPanel(request);
+const workflowPanel=createWorkflowPanel(request,{library:true});
 const $=id=>document.getElementById(id);
 let items=[],packs=[],selectedTag="",selectedSource="",selectedWorkflow="",busy=false,billingEnabled=false,balanceLoaded=false,pendingTopups=false,lastReceiptCheck=0;
 let openedPlatform=null;
