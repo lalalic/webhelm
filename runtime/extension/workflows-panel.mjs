@@ -101,6 +101,15 @@ export function createWorkflowPanel(request,{currentHost=()=>null,library=false,
   card.append(form);
   return card;
  }
+ // An agent follows the run to the end with this command; it is the same
+ // after the user finishes a step of their own.
+ function resumeLine(run){
+  const line=node("div",undefined,"flow-resume"),command=`/webhelm workflow run ${run.id}`;
+  const copy=node("button",t("flow_copy","Copy"));copy.type="button";
+  copy.onclick=()=>navigator.clipboard.writeText(command).then(()=>{copy.textContent=t("flow_copied","Copied")},()=>{});
+  line.append(node("span",t("flow_resume","Continue with an agent"),"flow-meta"),node("code",command),copy);
+  return line;
+ }
  function render(){
   $("flows-refresh").disabled=busy;
   if(library){
@@ -128,6 +137,7 @@ export function createWorkflowPanel(request,{currentHost=()=>null,library=false,
     card.append(top);card.open=opened.has(run.id);
     card.addEventListener("toggle",()=>{card.open?opened.add(run.id):opened.delete(run.id)});
    }
+   if(run.state!=="done")card.append(resumeLine(run));
    const here=stepsOnHost(run,currentHost());
    if(here.length){
     const box=node("div",undefined,"flow-here");

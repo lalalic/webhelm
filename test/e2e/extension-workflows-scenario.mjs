@@ -58,13 +58,17 @@ export async function runWorkflowsScenario({attach, cdp, env, evaluate, first, t
   // the element, so a late layout change cannot send the click elsewhere. Like
   // a person, press again if no confirmation came.
   const click=async(sid,selector)=>{
-    await cdp('Page.bringToFront',{},sid);
     const point=await waitFor(()=>evaluate(sid,`(()=>{const b=document.querySelector(${JSON.stringify(selector)});if(!b)return null;b.scrollIntoView({block:'center'});const r=b.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;return r.width&&document.elementFromPoint(x,y)===b?{x,y}:null})()`),'clickable '+selector,60);
     for(const type of ['mouseMoved','mousePressed','mouseReleased'])
       await cdp('Input.dispatchMouseEvent',{type,x:point.x,y:point.y,button:'left',clickCount:type==='mouseMoved'?0:1},sid);
   };
   const press=async(sid,selector,{dialog=true}={})=>{
     for(let attempt=0;attempt<3;attempt++){
+      // Coming to the front fires focus handlers that can move the page, and a
+      // stray press can land on another tab; settle and go back, as a person would.
+      await cdp('Page.bringToFront',{},sid);
+      await new Promise(r=>setTimeout(r,300));
+      if(await evaluate(sid,"document.getElementById('flows-panel')?.hidden===true"))await openFlows(sid);
       await idle(sid);
       const before=dialogs.length;
       await click(sid,selector);
@@ -105,6 +109,7 @@ export async function runWorkflowsScenario({attach, cdp, env, evaluate, first, t
     assert.match(text,/E2E cross-site flow/);
     assert.match(text,/0 of 2 steps done/);
     assert.match(text,/Waiting on you/);
+    assert.ok(text.includes(`/webhelm workflow run ${runId}`),'the run card shows the command an agent continues with');
     console.log('WORKFLOWS PASS: the user-owned Advance tab lists the run');
 
     // A script click is not the user: nothing changes.

@@ -9,6 +9,9 @@ Usage:
   webhelm workflow start NAME [--title T] [--inputs FILE] [--input K=V]...
   webhelm workflow status RUN                   Every node and step with its state
   webhelm workflow next RUN                     Steps you can do now, with instructions
+  webhelm workflow run RUN [--session-id ID] [--max N]
+                                                One agent turn: run ready Action steps, then
+                                                return the one step to do or why the run stopped
   webhelm workflow run RUN STEP [--session-id ID]   Run an action step's Action
   webhelm workflow begin RUN STEP               Mark an agent step as started
   webhelm workflow done RUN STEP [--output JSON|--output-file F] [--note T]
@@ -36,8 +39,15 @@ file again and adopt the run. auto then runs the scripted steps and stops at
 anything that still needs the user or an agent. Adopting clears approvals of
 changed steps.
 
+Run to completion (the /webhelm workflow run RUN slash command): call
+webhelm workflow run RUN, do the step it returns, record it with done,
+block or skip, and call it again. Stop when it returns waiting_on_user,
+waiting, queued, blocked or done, tell the user, and give them the resume
+command. Nothing polls; the next /webhelm workflow run RUN continues.
+
 Examples:
   webhelm workflow install ./sea-tiktok-shop.yaml
   webhelm workflow start sea-tiktok-shop --input market=PH
   webhelm workflow next RUN_ID
+  webhelm workflow run RUN_ID
   webhelm workflow done RUN_ID price-research --output-file ./prices.json`;

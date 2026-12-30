@@ -96,3 +96,4 @@ header{flex-wrap:wrap;column-gap:20px;row-gap:10px}
 .flow-description{margin:8px 0;color:var(--muted);font-size:13px}
 .flow-start{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;margin-top:10px}.flow-start label{display:flex;flex-direction:column;gap:4px;font-size:12px;min-width:180px;flex:1}
 .flow-start input{font:inherit;padding:6px 8px;border:1px solid var(--border);border-radius:8px}.flow-start button{white-space:nowrap}
+.flow-resume{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}.flow-resume code{font-size:12px;padding:2px 6px;border-radius:6px;background:light-dark(#f1f2f4,#2a2c32);user-select:all}.flow-resume button{padding:3px 10px;font-size:12px}

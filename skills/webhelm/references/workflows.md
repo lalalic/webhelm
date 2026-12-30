@@ -54,6 +54,30 @@ await workflow.done(RUN,'market-prices',{output:{low:99,high:249},note:'Shopee, 
 CLI. Hand-offs and approvals are refused here too. Platform Actions and a
 HealAgent's borrowed Session do not get these helpers.
 
+## Run to completion
+
+`/webhelm workflow run RUN` (or "continue workflow RUN") asks you to follow a
+run until it needs the user. Loop on one command:
+
+1. `webhelm workflow run RUN` runs every ready action step as a script, then
+   returns one `status`.
+2. `agent_step`: do that step as its instructions say (begin it first if the
+   commands list `begin`), on its site in a WebHelm Session when it has one,
+   using `earlier_outputs` and `inputs`. Record the result with `done`
+   (output JSON), or `block`/`skip` with a note, then go back to 1. A step
+   that writes was approved by the user for exactly what it describes.
+3. `check_wait`: check the outside event its instructions name, once. Record
+   `done` if it happened, else `begin` with a note saying what you saw; it is
+   not offered again for 12 hours.
+4. `waiting_on_user`, `waiting`, `queued`, `blocked`, `session_needed` or
+   `done`: stop. Tell the user what each listed step needs from them and where
+   (WebHelm side panel or Advance → Workflows), and give them the `resume`
+   command to send when they are done.
+
+Nothing polls and no turn loops on "not yet". Stop at anything the
+instructions do not cover, or that would pay, sign, accept terms, verify
+identity, open an account or send something the user has not approved.
+
 ## From agent mode to script mode
 
 A new workflow usually starts with agent steps. Turn each step that repeats

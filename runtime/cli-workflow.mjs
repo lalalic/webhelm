@@ -8,6 +8,7 @@ import {installWorkflow,listWorkflows,readWorkflow,startRun,listRuns,readRun,pla
 import {resolveTemplates} from './workflow-definition.mjs';
 import {listPlatforms} from './platforms.mjs';
 import {graduateStep,adoptDefinition} from './workflow-graduate.mjs';
+import {driveRun} from './workflow-drive.mjs';
 import {PROFILE_NAME} from './config-paths.mjs';
 
 const arg=(items,name)=>{const i=items.indexOf(name);return i===-1?undefined:items[i+1]};
@@ -49,6 +50,12 @@ export async function workflowCommand(args,{runPlatform}){
   if(command==='remove'&&args.length===3)return removeRun(first);
   if(command==='adopt'&&args.length===3)return adoptDefinition(first);
   if(command==='auto'&&first)return autoRun(first,args,runPlatform);
+  // `run RUN` without a step: one agent turn of /webhelm workflow run RUN.
+  if(command==='run'&&first&&(!second||second.startsWith('--'))){
+    const profile=readRun(first).profile;
+    if(profile!==PROFILE_NAME)throw Error(`Run ${first} belongs to Profile ${profile}; pass --profile ${profile}`);
+    return driveRun(first,{sessionId:arg(args,'--session-id'),autoRun:()=>autoRun(first,args,runPlatform)});
+  }
   if(!first||!second)throw Error(`unknown command: ${args.join(' ')}`);
   if(command==='graduate'){
     const raw=arg(args,'--config');
