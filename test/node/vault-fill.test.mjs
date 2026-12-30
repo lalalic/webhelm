@@ -4,7 +4,7 @@ import {vaultSecureFill,assertVaultUnlocked,focusExpression} from '../../runtime
 import {ControlChannel} from '../../runtime/extension/control-channel.mjs';
 
 const DUMMY='dummy-test-value-1234';
-const ENTRY={name:'example-login',site:'https://example.com',subdomains:false,kind:'secret',value:DUMMY};
+const ENTRY={name:'example-login',sites:['https://example.com'],subdomains:false,kind:'secret',value:DUMMY};
 function fakeSession({url='https://example.com/login',focus='ok',loader='L1',insertFails=false,entry=ENTRY}={}){
   const s={targetId:'T1',targets:new Set(['T1']),session_id:'sess1'};
   const calls=[];
@@ -97,13 +97,15 @@ test('Vault mailbox: validated requests, sealed values hidden from status, daemo
   assert.equal((await c.status()).vaultKey,'UFVCTElD','a heartbeat keeps the daemon key');
   for(const [action,vault] of [
     ['vault-export',undefined],
-    ['vault-save',{name:'Bad Name',site:'https://example.com',subdomains:false,kind:'secret'}],
-    ['vault-save',{name:'a',site:'https://example.com',subdomains:false,kind:'secret',value:'plain'}],
-    ['vault-save',{name:'a',site:'https://example.com',subdomains:false,kind:'secret',sealed:{...sealed,extra:1}}],
-    ['vault-delete',{name:'a',site:'x'}],
+    ['vault-save',{name:'Bad Name',sites:['https://example.com'],subdomains:false,kind:'secret'}],
+    ['vault-save',{name:'a',sites:['https://example.com'],subdomains:false,kind:'secret',value:'plain'}],
+    ['vault-save',{name:'a',sites:['https://example.com'],subdomains:false,kind:'secret',sealed:{...sealed,extra:1}}],
+    ['vault-delete',{name:'a',sites:[]}],
+    ['vault-save',{name:'a',site:'https://example.com',subdomains:false,kind:'secret'}],
+    ['vault-save',{name:'a',sites:'https://example.com',subdomains:false,kind:'secret'}],
     ['vault-list',{name:'a'}],
   ])await assert.rejects(c.requestVault(action,vault),/Invalid Vault request/);
-  const vault={name:'example-login',site:'https://example.com',subdomains:false,kind:'secret',sealed};
+  const vault={name:'example-login',sites:['https://example.com'],subdomains:false,kind:'secret',sealed};
   await c.requestVault('vault-save',vault);
   assert.equal(JSON.stringify((await c.status()).request).includes('QUJDRA=='),false);
   const polled=await c.poll([],[],'default','UFVCTElD');

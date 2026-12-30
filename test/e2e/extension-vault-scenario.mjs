@@ -52,8 +52,8 @@ export async function runVaultScenario({attach, cdp, env, evaluate, first, reque
       await cdp('Input.dispatchMouseEvent',{type,x:point.x,y:point.y,button:'left',clickCount:type==='mouseMoved'?0:1},sid);
   };
   // Fill the form as a person would.
-  const fillForm=async({name,site,kind='secret',subdomains=false,value})=>{
-    await evaluate(sid,`(()=>{const $=id=>document.getElementById(id);if(!$('vault-name').readOnly)$('vault-name').value=${JSON.stringify(name)};$('vault-site').value=${JSON.stringify(site)};$('vault-kind').value=${JSON.stringify(kind)};$('vault-subdomains').checked=${subdomains};$('vault-value').value='';$('vault-value').focus();return true})()`);
+  const fillForm=async({name,sites=[],title='',kind='secret',subdomains=false,value})=>{
+    await evaluate(sid,`(()=>{const $=id=>document.getElementById(id);if(!$('vault-name').readOnly)$('vault-name').value=${JSON.stringify(name)};$('vault-sites').value=${JSON.stringify(sites.join('\n'))};$('vault-title').value=${JSON.stringify(title)};$('vault-kind').value=${JSON.stringify(kind)};$('vault-subdomains').checked=${subdomains};$('vault-value').value='';$('vault-value').focus();return true})()`);
     // Headless Chrome may not route key input to a background extension tab;
     // set the field as typing would. The Save press below is still trusted.
     if(value)await evaluate(sid,`(e=>{e.value=${JSON.stringify(value)};e.dispatchEvent(new InputEvent('input',{bubbles:true}));return true})(document.getElementById('vault-value'))`);
@@ -71,15 +71,15 @@ export async function runVaultScenario({attach, cdp, env, evaluate, first, reque
     },'empty Vault listed',300).catch(async error=>{throw Error(error.message+': '+await statusText())});
 
     // A script submit is not the user: nothing is saved.
-    await fillForm({name:'e2e-login',site:'https://example.com',value:DUMMY});
+    await fillForm({name:'e2e-login',sites:['https://example.com'],title:'E2E login',value:DUMMY});
     await evaluate(sid,"document.getElementById('vault-save').click()");
     await new Promise(r=>setTimeout(r,1500));
     assert.equal(fs.existsSync(vaultFile),false,'a script click saves nothing');
-    await fillForm({name:'e2e-login',site:'https://example.com',value:DUMMY});
+    await fillForm({name:'e2e-login',sites:['https://example.com'],title:'E2E login',value:DUMMY});
     await click('#vault-save');
     await waitFor(async()=>/Saved/.test(await statusText()),'entry saved',300).catch(async error=>{throw Error(error.message+': '+await statusText()+' value='+(await evaluate(sid,"document.getElementById('vault-value').value.length"))+' panel hidden='+(await evaluate(sid,"document.getElementById('vault-panel').hidden")))});
     assert.equal(await evaluate(sid,"document.getElementById('vault-value').value"),'','the typed value is cleared');
-    await fillForm({name:'e2e-text',site:'https://example.com',kind:'text',value:TEXT_DUMMY});
+    await fillForm({name:'e2e-text',kind:'text',title:'Shared email',value:TEXT_DUMMY});
     await click('#vault-save');
     await waitFor(async()=>(await evaluate(sid,"document.querySelectorAll('[data-vault]').length"))===2,'two entries listed',300);
     const page=await evaluate(sid,'document.body.innerText');
@@ -91,6 +91,7 @@ export async function runVaultScenario({attach, cdp, env, evaluate, first, reque
     assert.equal(fs.statSync(vaultFile).mode&0o777,0o600);
     const names=listed();
     assert.deepEqual(names.map(e=>e.name),['e2e-login','e2e-text']);
+    assert.deepEqual(names.map(e=>[e.title,e.anySite]),[['E2E login',false],['Shared email',true]],'agents see titles; an entry with no site is for any HTTPS site');
     assert.equal(cli('list').out.includes(DUMMY),false);
     const add=cli('add','e2e-other');
     assert.notEqual(add.status,0);
@@ -132,6 +133,12 @@ export async function runVaultScenario({attach, cdp, env, evaluate, first, reque
       // Another site gets nothing.
       assert.equal((await exec("await goto_url('https://example.org/')")).ok,true);
       assert.equal((await exec(`await js(\`(()=>{document.body.insertAdjacentHTML('beforeend','<input id="pw" type="password">');return true})()\`)`)).ok,true);
+      assert.equal((await exec(`await js(\`(()=>{document.body.insertAdjacentHTML('beforeend','<input id="mail" type="email">');document.getElementById('mail').addEventListener('input',e=>{document.title='mail:'+e.target.value.length});return true})()\`)`)).ok,true);
+      const shared=await exec("await secure_fill({vault:'e2e-text',selector:'#mail'})");
+      assert.equal(shared.ok,true,JSON.stringify(shared));
+      assert.equal((await exec('await title()')).value,'mail:'+TEXT_DUMMY.length,'an entry with no site fills on another HTTPS site');
+      assert.equal((await exec("await goto_url('https://example.org/')")).ok,true);
+      assert.equal((await exec(`await js(\`(()=>{document.body.insertAdjacentHTML('beforeend','<input id="pw" type="password">');return true})()\`)`)).ok,true);
       const elsewhere=await exec("await secure_fill({vault:'e2e-login',selector:'#pw'})");
       assert.equal(elsewhere.ok,false);
       assert.match(JSON.stringify(elsewhere),/is for https:\/\/example.com, not this page/);
@@ -142,7 +149,7 @@ export async function runVaultScenario({attach, cdp, env, evaluate, first, reque
     // Edit keeps the value when the field is left empty; delete needs a confirmation.
     await click('[data-vault="e2e-login"] [data-action="edit"]');
     assert.equal(await evaluate(sid,"document.getElementById('vault-name').readOnly"),true);
-    await fillForm({name:'e2e-login',site:'https://example.com',subdomains:true});
+    await fillForm({name:'e2e-login',sites:['https://example.com','https://example.org'],subdomains:true});
     await click('#vault-save');
     await waitFor(()=>listed().find(e=>e.name==='e2e-login')?.subdomains===true,'entry edited',300);
     const check=(await request({op:'start',url:'https://example.com/'})).session_id;

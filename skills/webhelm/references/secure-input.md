@@ -5,26 +5,30 @@ source or logs. Use one of these Helpers instead.
 
 ## secure_fill({vault, selector}): fill a Vault entry
 
-Each Profile has a Vault the user fills in Extension **Advance → Vault**.
-You can list entry names and sites, never values, and ask WebHelm to type
-one into a field on that entry's own site:
+Each Profile has a Vault the user fills in Extension **Advance → Vault**:
+named values such as an email, a phone number or a password. List the
+entries, pick the one a field needs by its name and title, and ask WebHelm
+to type it. You never see values:
 
 ```js
 const entries = await vault_entries();   // or: webhelm vault list [--profile NAME]
-// [{name:'example-login', site:'https://example.com', subdomains:false, kind:'secret'}]
-await secure_fill({vault: 'example-login', selector: '#password'});
-// {filled: true, vault: 'example-login', kind: 'secret'}
+// [{name:'work-email', title:'Work email', sites:[], anySite:true, kind:'text'},
+//  {name:'taobao-login', title:'Taobao password', sites:['https://login.taobao.com'], anySite:false, kind:'secret'}]
+await secure_fill({vault: 'work-email', selector: '#email'});
+// {filled: true, vault: 'work-email', kind: 'text'}
 ```
 
-- The page must be the entry's site (exact origin, or its subdomains when the
-  user allowed them). A `secret` goes only into a password or one-time-code
-  input; a `text` entry may also go into a plain text input.
+- An entry with sites fills only on those (and their subdomains when the
+  user allowed them); one with no sites (`anySite`) fills on any HTTPS page.
+- A `secret` goes only into a password or one-time-code input; a `text`
+  entry may also go into a plain text, email, phone or URL input.
 - The field must be one visible, enabled, empty input.
 - After the fill, `js` and `js_in_frame` are off in the Session until that
   page navigates or its tab closes. Submit with `click`, then continue on the next page.
-- If the entry you need is missing, ask the user to add it in Advance → Vault
-  of the right Profile. You cannot add, change or delete entries, and the
-  user should never paste a secret into chat.
+- If the entry you need is missing, or not for this site, ask the user to
+  add it (or the site) in Advance → Vault of the right Profile. You cannot add, change or delete entries, and the
+  user should never paste a secret into chat. Agreeing to terms is never a
+  Vault entry: use `require_user_agree` after the user's yes to that agreement.
 
 ## secure_fill(file): fill a one-time secret file
 

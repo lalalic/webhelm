@@ -1,5 +1,5 @@
 // Advance → Vault: the user's own list of secrets for this Profile, which
-// secure_fill can type into each entry's site. Only trusted clicks here add,
+// agents pick by name and title and secure_fill types in. Only trusted clicks here add,
 // change or delete an entry; agents can only list names and ask for a fill.
 // A value is sealed to the daemon before it leaves this page and is never
 // shown again; leaving it empty while editing keeps the saved value.
@@ -23,9 +23,10 @@ export function createVaultPanel(request,status){
   $("vault-empty").hidden=!data||data.entries.length>0;
   for(const entry of data?.entries||[]){
    const row=node("div",undefined,"vault-row");row.dataset.vault=entry.name;
-   row.append(node("strong",entry.name),node("span",entry.site+(entry.subdomains?" "+t("vault_and_subdomains","and subdomains"):""),"vault-site"),
-    node("span",entry.kind==="text"?t("vault_kind_text","Text"):t("vault_kind_secret","Secret"),"vault-kind"));
-   if(entry.note)row.append(node("span",entry.note,"vault-note"));
+   const sites=entry.anySite||!entry.sites?.length?t("vault_any_site","Any HTTPS site"):entry.sites.join(", ")+(entry.subdomains?" "+t("vault_and_subdomains","and subdomains"):"");
+   row.append(node("strong",entry.name));
+   if(entry.title)row.append(node("span",entry.title,"vault-note"));
+   row.append(node("span",sites,"vault-site"),node("span",entry.kind==="text"?t("vault_kind_text","Text"):t("vault_kind_secret","Secret"),"vault-kind"));
    const edit=node("button",t("vault_edit","Edit"));edit.type="button";edit.disabled=busy;edit.dataset.action="edit";
    edit.onclick=event=>{if(trusted(event))startEdit(entry)};
    const remove=node("button",t("vault_delete","Delete"));remove.type="button";remove.disabled=busy;remove.dataset.action="delete";
@@ -38,12 +39,12 @@ export function createVaultPanel(request,status){
  }
  function clearForm(){
   editing=null;
-  for(const id of ["vault-name","vault-site","vault-value","vault-note"])$(id).value="";
+  for(const id of ["vault-name","vault-title","vault-sites","vault-value"])$(id).value="";
   $("vault-subdomains").checked=false;$("vault-kind").value="secret";
  }
  function startEdit(entry){
   editing=entry.name;
-  $("vault-name").value=entry.name;$("vault-site").value=entry.site;$("vault-note").value=entry.note||"";
+  $("vault-name").value=entry.name;$("vault-sites").value=(entry.sites||[]).join("\n");$("vault-title").value=entry.title||"";
   $("vault-subdomains").checked=entry.subdomains;$("vault-kind").value=entry.kind;$("vault-value").value="";
   render();$("vault-value").focus();
  }
@@ -58,13 +59,14 @@ export function createVaultPanel(request,status){
   try{
    data=await request(action,vault);
    if(action!=="vault-list")clearForm();
-   $("vault-status").textContent=action==="vault-save"?t("vault_saved","Saved. Agents can now fill \"$1\" on its site.",data.saved):"";
+   $("vault-status").textContent=action==="vault-save"?t("vault_saved","Saved. Agents can now pick and fill \"$1\".",data.saved):"";
   }catch(error){$("vault-status").textContent=localizeError(error.message)}
   finally{busy=false;render()}
  }
  async function save(){
-  const name=$("vault-name").value.trim(),value=$("vault-value").value,note=$("vault-note").value.trim();
-  const vault={name,site:$("vault-site").value.trim(),subdomains:$("vault-subdomains").checked,kind:$("vault-kind").value,...(note?{note}:{})};
+  const name=$("vault-name").value.trim(),value=$("vault-value").value,title=$("vault-title").value.trim();
+  const sites=$("vault-sites").value.split(/[\s,]+/).map(v=>v.trim()).filter(Boolean);
+  const vault={name,sites,subdomains:$("vault-subdomains").checked,kind:$("vault-kind").value,...(title?{title}:{})};
   // Clear the typed value at once; only its sealed form goes on.
   $("vault-value").value="";
   try{

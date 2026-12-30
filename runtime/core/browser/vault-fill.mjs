@@ -7,7 +7,7 @@
 // page navigates (a submitted form, goto_url) or its tab closes. Snapshots already redact the field;
 // a text-kind field is also drawn masked so a screenshot cannot show it.
 import {openVault} from '../../vault/vault-store.mjs';
-import {ENTRY_NAME,TEXT_TYPES,entryAllowsPage} from '../../vault/vault-entry.mjs';
+import {ENTRY_NAME,TEXT_TYPES,entryAllowsPage,sitesOf} from '../../vault/vault-entry.mjs';
 
 const LOCKED='A tab of this Session holds a value secure_fill typed from the Vault; js, js_in_frame and custom Helper CDP are off until that page navigates or its tab closes';
 
@@ -63,7 +63,7 @@ export async function vaultSecureFill(s,{evaluate,cdp,layout,openVaultFn=openVau
   const pageURL=await evaluate(s,'location.href',target);
   const entry=openVaultFn(layout).entry(name);
   if(!entry)throw Error(`No Vault entry named ${name}; the user adds entries in Extension Advance → Vault`);
-  if(!entryAllowsPage(entry,pageURL))throw Error(`Vault entry ${name} is for ${entry.site}${entry.subdomains?' and its subdomains':''}, not this page`);
+  if(!entryAllowsPage(entry,pageURL))throw Error(`Vault entry ${name} is for ${entry.anySite?'HTTPS pages':sitesOf(entry).join(', ')}${entry.subdomains?' and their subdomains':''}, not this page; the user can add this site to the entry in Extension Advance → Vault`);
   const focused=await evaluate(s,focusExpression(pageURL,selector,entry.kind),target);
   if(focused!=='ok')throw Error(FIELD_ERRORS[focused]||FIELD_ERRORS.focus);
   if(!owned()||await evaluate(s,'location.href',target)!==pageURL)throw Error(FIELD_ERRORS.page);

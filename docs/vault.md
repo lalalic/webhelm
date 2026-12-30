@@ -1,11 +1,14 @@
 # Profile Vault
 
-Each WebHelm Profile has its own Vault of named secrets (passwords, one-time
-setup codes, account numbers the user chooses to keep there). The user adds,
+Each WebHelm Profile has its own Vault of named values the user keeps there,
+such as an email, a phone number or a password. The user adds,
 changes and deletes entries only in **Extension Advance → Vault** of that
-Profile's Chrome. Agents and Actions see entry names and sites, never values,
-and ask `secure_fill({vault, selector})` to type one into a field on the
-entry's own site.
+Profile's Chrome. Agents and Actions see entry names, titles and sites, never
+values, pick the entry a field needs, and ask `secure_fill({vault, selector})`
+to type it. Sites are optional: an entry with sites fills only there, one
+without fills on any HTTPS page, since the same email or phone is used on
+many sites. Listing sites is the safer choice for passwords, because a
+look-alike page cannot then receive them.
 
 ## Why an encrypted file with its key in the Keychain
 
@@ -53,14 +56,15 @@ page never shows a value again.
 ## Filling
 
 ```js
-await vault_entries();               // [{name, site, subdomains, kind, note?, ...}]
+await vault_entries();               // [{name, title?, sites, anySite, subdomains, kind, ...}]
 await secure_fill({vault: 'example-login', selector: '#password'});
 // {filled: true, vault: 'example-login', kind: 'secret'}
 ```
 
-- The page must be the entry's site: the exact origin, or with "Also its
-  subdomains", a host under it on the same scheme and port. Sites are HTTPS,
-  or http on localhost for development.
+- With sites listed (up to 20), the page must be one of them: the exact
+  origin, or with "Also their subdomains", a host under one on the same
+  scheme and port. With none, any HTTPS page. Sites are HTTPS, or http on
+  localhost for development.
 - `secret` entries go only into a password or `autocomplete="one-time-code"`
   input; `text` entries may also go into a single-line text input, which is
   then drawn masked. The field must be visible, enabled and empty.
@@ -71,5 +75,9 @@ await secure_fill({vault: 'example-login', selector: '#password'});
   another same-origin tab. Clicks, snapshots and screenshots still work.
 - An unacknowledged insert is checked by a boolean only and never retried.
 
-`webhelm vault list [--profile NAME]` prints the same names and sites. There
-is no command to add, change or delete an entry.
+`webhelm vault list [--profile NAME]` prints the same names, titles and
+sites. There is no command to add, change or delete an entry.
+
+Agreeing to terms is not a Vault entry. A stored yes would let an agent
+accept any site's terms unseen, so agreements stay a per-agreement step
+(`require_user_agree` after the user's yes).

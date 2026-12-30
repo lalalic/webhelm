@@ -47,7 +47,7 @@ Commands:
   webhelm platform sync                   Update installed site Actions
   webhelm platform publish --message MSG  Publish reviewed site Action changes
   webhelm workflow list|start|next|run|done  Chain Actions and steps across sites
-  webhelm vault list                      List this Profile's Vault entries (names and sites only)
+  webhelm vault list                      List this Profile's Vault entries (names, titles, sites)
   webhelm pack install --all              Install all official Actions at latest GitHub commit
   webhelm pack install SLUG VERSION       Verify and install an official Action Pack
   webhelm pack install-public NAME VERSION Install trusted third-party npm Action Pack
@@ -317,7 +317,7 @@ The JavaScript context persists across exec calls. Browser helpers are async:
   switch_tab, activate_tab, close_tab, upload_file, type_text, press_key,
   add_init_script, list_frames, js_in_frame, capture_screenshot, events, wait.
 secure_fill({vault:'NAME', selector:'#password'}) types a Vault entry the user saved
-in Extension Advance → Vault into one field on that entry's own site; values never
+in Extension Advance → Vault into one field (only on its sites, if it lists any); values never
 return, and js is off in the Session until that page navigates.
 helpers.workflow (next, status, here, begin, done, block, fail, skip) reads and
 records Workflow steps; hand-offs and approvals stay the user's.

@@ -17,17 +17,17 @@ function tempLayout(){
   fs.mkdirSync(layout.config,{mode:0o700});fs.mkdirSync(layout.local,{mode:0o700});
   return {root,layout,vault:(opts={})=>openVault(layout,{keys:fileKeys(vaultPaths(layout).keyFile),...opts})};
 }
-const entry=(over={})=>({name:'example-login',site:'https://example.com',subdomains:false,kind:'secret',value:DUMMY,...over});
+const entry=(over={})=>({name:'example-login',sites:['https://example.com'],subdomains:false,kind:'secret',value:DUMMY,...over});
 
 test('Vault entries: list shows names and sites, never values; file and key are private and encrypted',()=>{
   const {root,layout,vault}=tempLayout();
   try{
     assert.deepEqual(vault().list(),[]);
-    const saved=vault().save(entry({note:'test only'}));
+    const saved=vault().save(entry({title:'Test login'}));
     assert.equal(Object.hasOwn(saved,'value'),false);
     const listed=vault().list();
     assert.equal(listed.length,1);
-    assert.deepEqual(Object.keys(listed[0]).sort(),['created_at','kind','name','note','site','subdomains','updated_at']);
+    assert.deepEqual(Object.keys(listed[0]).sort(),['anySite','created_at','kind','name','sites','subdomains','title','updated_at']);
     assert.equal(JSON.stringify(listed).includes(DUMMY),false);
     assert.equal(vault().entry('example-login').value,DUMMY);
     const {dir,file,keyFile}=vaultPaths(layout);
@@ -43,9 +43,9 @@ test('Vault edit keeps the saved value unless a new one is given; delete removes
   const {root,vault}=tempLayout();
   try{
     vault().save(entry());
-    vault().save({...entry(),value:undefined,site:'https://login.example.com'});
+    vault().save({...entry(),value:undefined,sites:['https://login.example.com','https://shop.example.net']});
     assert.equal(vault().entry('example-login').value,DUMMY);
-    assert.equal(vault().entry('example-login').site,'https://login.example.com');
+    assert.deepEqual(vault().entry('example-login').sites,['https://login.example.com','https://shop.example.net']);
     vault().save(entry({value:'second-dummy-value'}));
     assert.equal(vault().entry('example-login').value,'second-dummy-value');
     assert.throws(()=>vault().save({...entry({name:'new-one'}),value:undefined}),/value/);
@@ -98,12 +98,24 @@ test('Vault entry rules: HTTPS or loopback sites, valid names and kinds',()=>{
   assert.throws(()=>validEntry(entry({name:'Bad Name'})),/name/);
   assert.throws(()=>validEntry(entry({kind:'card'})),/kind/);
   assert.throws(()=>validEntry(entry({value:''})),/value/);
-  assert.throws(()=>validEntry(entry({site:'https://10.0.0.1',subdomains:true})),/domain name/);
-  assert.equal(validEntry(entry({site:'https://example.com/path'})).site,'https://example.com');
+  assert.throws(()=>validEntry(entry({sites:['https://10.0.0.1'],subdomains:true})),/domain names/);
+  assert.deepEqual(validEntry(entry({sites:['https://example.com/path','https://example.com/']})).sites,['https://example.com']);
+  assert.deepEqual(validEntry({name:'old',site:'https://example.com',kind:'secret',value:'x'}).sites,['https://example.com'],'3.0.47 entries with one site still read');
+  assert.throws(()=>validEntry(entry({sites:Array.from({length:21},(_,i)=>'https://s'+i+'.example.com')})),/at most 20/);
+  const any=validEntry(entry({sites:[]}));
+  assert.equal(any.anySite,true,'no sites means any HTTPS site');
+  assert.deepEqual(any.sites,[]);
+  assert.equal(validEntry(entry({title:'Work email'})).title,'Work email');
 });
 
 test('Vault entry fills only on its own site',()=>{
-  const own={site:'https://example.com',subdomains:false};
+  const own={sites:['https://example.com','https://shop.example.net'],subdomains:false};
+  assert.equal(entryAllowsPage(own,'https://shop.example.net/checkout'),true,'any listed site');
+  assert.equal(entryAllowsPage({site:'https://example.com'},'https://example.com/'),true,'a 3.0.47 entry');
+  const any={sites:[],anySite:true};
+  assert.equal(entryAllowsPage(any,'https://anything.test/'),true);
+  assert.equal(entryAllowsPage(any,'http://anything.test/'),false,'any site still needs HTTPS');
+  assert.equal(entryAllowsPage(any,'http://localhost:3000/'),true);
   assert.equal(entryAllowsPage(own,'https://example.com/login?next=1'),true);
   assert.equal(entryAllowsPage(own,'https://login.example.com/'),false);
   assert.equal(entryAllowsPage(own,'https://example.com.evil.test/'),false);
