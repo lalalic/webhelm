@@ -175,9 +175,9 @@ export function createControlRpc({control, manager, design=null, activity=null, 
       case "workspace.control.queueCancel":
         return control.requestQueueCancel(args.queueId);
       case "workspace.control.heartbeat":
-        return control.heartbeat(args.sessions, args.queue,args.profile);
+        return control.heartbeat(args.sessions, args.queue,args.profile,args.vaultKey);
       case "workspace.control.poll": {
-        const result = await control.poll(args.sessions, args.queue,args.profile);
+        const result = await control.poll(args.sessions, args.queue,args.profile,args.vaultKey);
         scheduleBadge();
         // One existing poll carries both mailbox commands and a small
         // read-only activity sample; no extra Extension RPC is needed.

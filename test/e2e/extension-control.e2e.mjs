@@ -6,6 +6,7 @@ import {runSponsorScenario} from './extension-sponsor-scenario.mjs';
 import {runWorkspaceScenario} from './extension-workspace-scenario.mjs';
 import {runWorkflowsScenario} from './extension-workflows-scenario.mjs';
 import {runDesignQuickScenario} from './extension-design-quick-scenario.mjs';
+import {runVaultScenario} from './extension-vault-scenario.mjs';
 import {spawn,spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import fs from 'node:fs';
@@ -88,7 +89,7 @@ const env={...process.env,WEBHELM_CONFIG_ROOT:path.join(root,'config'),
   WEBHELM_LOCK:path.join(root,'runtime','session-node.lock'),
   WEBHELM_CDP_URL:`http://127.0.0.1:${port}`,
   WEBHELM_EXTENSION_HOME:extension.path,
-  WEBHELM_QUEUE_PAUSED:'1',
+  WEBHELM_QUEUE_PAUSED:'1',WEBHELM_VAULT_KEYSTORE:'file',
   WEBHELM_PLATFORM_DIR:mockPlatforms,WEBHELM_PACKS_HOME:path.join(root,'registry'),WEBHELM_SITE_HEARTBEAT_POLL_MS:'1000'};
 if(process.env.WEBHELM_WORKER_ONLY==='1'){
   env.WEBHELM_PLATFORM_TIMEOUT_MS='3000';
@@ -235,6 +236,8 @@ try {
     await runPublicScenario({RUNTIME_VERSION, env, first, request, testedRuntime});
   }else if(process.env.WEBHELM_WORKFLOWS_ONLY==='1'){
     await runWorkflowsScenario({attach, cdp, env, evaluate, first, request, rpc, testedRuntime, waitFor, worker, ws});
+  }else if(process.env.WEBHELM_VAULT_ONLY==='1'){
+    await runVaultScenario({attach, cdp, env, evaluate, first, request, testedRuntime, waitFor, worker, ws});
   }else if(process.env.WEBHELM_DESIGN_QUICK_ONLY==='1'){
     await runDesignQuickScenario({attach, cdp, evaluate, first, request, rpc, waitFor, worker});
   }else if(process.env.WEBHELM_SPONSOR_ONLY==='1'){

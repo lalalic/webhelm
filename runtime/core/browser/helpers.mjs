@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import {SHARED_LOCAL_ROOT} from '../../config-paths.mjs';
+import {SHARED_LOCAL_ROOT,CONFIG_ROOT,LOCAL_ROOT} from '../../config-paths.mjs';
+import {vaultSecureFill,assertVaultUnlocked} from './vault-fill.mjs';
+import {openVault} from '../../vault/vault-store.mjs';
 import {secureFillFromFile} from './secure-fill.mjs';
 import {appendOperationReceipt} from '../demo/operation-events.mjs';
 import {prepareSecureInput} from './prepare-secure-input.mjs';
@@ -13,7 +15,7 @@ import {createWebMCPNamespace,listWebMCPTools,webmcpListOptions,readWebMCPTool,w
 export function createBrowserHelpers({evaluate,cdp,connectBrowser,acquireIdentityLease,extensionCall,pendingLeaseTabIds,attach,sidFor,navigateIdle,targets,delay,leaseMutex,visibleSessions,getQueueRegistry}) {
 function makeHelpers(s){
  const h={
-  js:(expression,target_id)=>evaluate(s,expression,target_id||s.targetId),
+  async js(expression,target_id){const target=target_id||s.targetId;await assertVaultUnlocked(s,cdp,target);return evaluate(s,expression,target)},
   async goto_url(url,{wait=true}={}){
     const nav=await cdp(s,'Page.navigate',{url});
     if(nav.errorText)throw Error('Navigation failed: '+nav.errorText);
@@ -215,7 +217,11 @@ function makeHelpers(s){
       evaluate:expression=>evaluate(s,expression,target),
     });
   },
+  // Names, sites and kinds of this Profile's Vault entries; never values.
+  vault_entries(){return openVault({config:CONFIG_ROOT,local:LOCAL_ROOT}).list()},
   async secure_fill(securityInputFile){
+    if(securityInputFile&&typeof securityInputFile==='object')
+      return vaultSecureFill(s,{evaluate,cdp,layout:{config:CONFIG_ROOT,local:LOCAL_ROOT}},securityInputFile);
     const target=s.targetId;
     const current=async()=>evaluate(s,'location.href',target);
     const initial=await current();
@@ -311,6 +317,7 @@ function makeHelpers(s){
   },
   async js_in_frame(frameId,expression){
     const target=s.targetId;
+    await assertVaultUnlocked(s,cdp,target);
     if(!(await h.list_frames()).some(f=>f.id===frameId)||target!==s.targetId)
       throw Error('frame outside active Session target');
     const world=await cdp(s,'Page.createIsolatedWorld',{frameId,worldName:'webhelm-frame'},target);
@@ -395,6 +402,7 @@ async function makeExtendedHelpers(s){
     const broker=Object.freeze({
       async cdp(method,params={}){
         check();params=JSON.parse(JSON.stringify(params));validateExtensionCommand(method,params);
+        await assertVaultUnlocked(s,cdp,target);
         s.pendingEffects++;
         try {
           const result=await cdp(s,method,params,target);

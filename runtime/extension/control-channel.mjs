@@ -6,6 +6,7 @@ const EXPIRY_MS = 20_000;
 const ABANDONED_MS = 10 * 60_000;
 
 const WORKFLOW_ACTIONS=['workflows-list','workflows-start','workflows-approve','workflows-handoff-done','workflows-reopen','workflows-chat','workflows-remove'];
+const validKey=key=>typeof key==='string'&&key.length<2048&&/^[A-Za-z0-9+/=]+$/.test(key)?key:undefined;
 const RUN_ID=/^[a-z][a-z0-9-]{0,47}-\d{8}-[a-f0-9]{6}$/;
 // A run started from Advance: an installed workflow's name, an optional run
 // name and text inputs named as in the workflow definition.
@@ -16,6 +17,23 @@ function validStart(start){
   if(typeof inputs!=='object'||Array.isArray(inputs)||Object.keys(inputs).length>32)return false;
   return Object.entries(inputs).every(([k,v])=>/^[a-z][a-z0-9_]{0,47}$/.test(k)&&typeof v==='string'&&v.length<=2000);
 }
+
+// Vault requests come only from a user-owned Advance tab. A saved value is
+// sealed in the page to the daemon's in-memory key (vault-seal.mjs), so this
+// mailbox never holds it in plain text, and status() never returns it.
+const VAULT_ACTIONS=['vault-list','vault-save','vault-delete'];
+const VAULT_NAME=/^[a-z0-9][a-z0-9._-]{0,63}$/;
+function validVault(action,vault){
+  if(action==='vault-list')return vault===undefined;
+  if(!vault||typeof vault!=='object'||!VAULT_NAME.test(vault.name||''))return false;
+  if(action==='vault-delete')return Object.keys(vault).length===1;
+  const {name,site,subdomains,kind,note,sealed,...rest}=vault;
+  const b64=v=>typeof v==='string'&&v.length>0&&v.length<16384&&/^[A-Za-z0-9+/=]+$/.test(v);
+  return !Object.keys(rest).length&&typeof site==='string'&&site.length<=300&&typeof subdomains==='boolean'
+    &&['secret','text'].includes(kind)&&(note===undefined||typeof note==='string'&&note.length<=200)
+    &&(sealed===undefined||sealed?.v===1&&Object.keys(sealed).length===4&&b64(sealed.key)&&b64(sealed.iv)&&b64(sealed.data));
+}
+const withoutSecret=request=>request?.vault?.sealed?{...request,vault:{...request.vault,sealed:'[sealed]'}}:request;
 
 export class ControlChannel {
   constructor(chromeApi, now = () => Date.now(), makeId = () => crypto.randomUUID()) {
@@ -64,9 +82,10 @@ export class ControlChannel {
       profile: connected ? state.daemon.profile || 'default' : 'default',
       sessionCount: connected ? state.daemon.sessions?.length ?? 0 : null,
       sessions: connected ? state.daemon.sessions || [] : [],
-      request: state.request || null,
+      request: withoutSecret(state.request) || null,
       lastResult: state.lastResult || null,
       queue: state.queue || [],
+      vaultKey: connected ? state.daemon.vaultKey || null : null,
     };
   }
 
@@ -165,6 +184,18 @@ export class ControlChannel {
     });
   }
 
+  async requestVault(action,vault) {
+    return this.serialize(async()=>{
+      if(!VAULT_ACTIONS.includes(action)||!validVault(action,vault))throw Error('Invalid Vault request');
+      const state=this.normalize(await this.read());
+      if(state.request)throw Error('Another WebHelm operation is already running');
+      if(!Number.isFinite(state.daemon?.seenAt)||this.now()-state.daemon.seenAt>=FRESH_MS)throw Error('WebHelm daemon is not responding');
+      const request={id:this.makeId(),action,...(vault?{vault}:{}),state:'pending',createdAt:this.now()};
+      await this.save({...state,request,lastResult:null});
+      return {id:request.id,state:'pending'};
+    });
+  }
+
   async requestQueueCancel(queueId) {
     return this.serialize(async () => {
       if (typeof queueId !== 'string' || !queueId) throw new Error('Queue item is required');
@@ -203,16 +234,16 @@ export class ControlChannel {
     });
   }
 
-  async heartbeat(sessions, queue = [], profile = "default") {
+  async heartbeat(sessions, queue = [], profile = "default", vaultKey) {
     return this.serialize(async()=>{
       if (!Array.isArray(sessions)) throw new Error('Invalid sessions');
       const state=this.normalize(await this.read());
-      await this.save({...state,daemon:{seenAt:this.now(),sessions,profile},queue});
+      await this.save({...state,daemon:{seenAt:this.now(),sessions,profile,vaultKey:validKey(vaultKey)??state.daemon?.vaultKey},queue});
       return {updated:true};
     });
   }
 
-  async poll(sessions, queue = [], profile = "default") {
+  async poll(sessions, queue = [], profile = "default", vaultKey) {
     return this.serialize(async () => {
       if (!Array.isArray(sessions) || sessions.some(s =>
         typeof s?.session_id !== 'string' || typeof s?.workspace !== 'string'))
@@ -221,10 +252,10 @@ export class ControlChannel {
       const request = state.request?.state === 'pending'
         ? {...state.request, state: 'processing'}
         : state.request || null;
-      await this.save({...state, request, daemon: {seenAt: this.now(), sessions,profile}, queue});
+      await this.save({...state, request, daemon: {seenAt: this.now(), sessions,profile,vaultKey:validKey(vaultKey)??state.daemon?.vaultKey}, queue});
       return request?.state === 'processing' && state.request?.state === 'pending'
         ? {id: request.id, action: request.action, ...(request.action.startsWith("profiles-")?{name:request.name}:{}), ...(request.action.startsWith("workflows-")&&request.runId?{runId:request.runId,...(request.stepId?{stepId:request.stepId}:{}),...(request.provider?{provider:request.provider}:{}),...(request.note?{note:request.note}:{})}:{}),...(request.action==="workflows-start"?{start:request.start}:{}), ...(request.newName?{newName:request.newName}:{}), ...(request.sessionId ? {sessionId:request.sessionId} : {}),
-          ...(request.workspace ? {workspace:request.workspace} : {}), ...(request.queueId ? {queueId:request.queueId} : {}), ...(request.action==="setup-healagent"?{healagent:request.healagent}:{}),...(request.action==="design-start"?{design:request.design}:{}),...(request.action==="credits-topup"?{cents:request.cents}:{}),...(["pack-install","pack-remove"].includes(request.action)?{slug:request.slug,version:request.version,registry:request.registry,...(request.platform?{platform:request.platform}:{})}:{})}
+          ...(request.workspace ? {workspace:request.workspace} : {}), ...(request.queueId ? {queueId:request.queueId} : {}), ...(request.action==="setup-healagent"?{healagent:request.healagent}:{}),...(request.action==="design-start"?{design:request.design}:{}),...(request.action.startsWith("vault-")&&request.vault?{vault:request.vault}:{}),...(request.action==="credits-topup"?{cents:request.cents}:{}),...(["pack-install","pack-remove"].includes(request.action)?{slug:request.slug,version:request.version,registry:request.registry,...(request.platform?{platform:request.platform}:{})}:{})}
         : null;
     });
   }
@@ -237,7 +268,7 @@ export class ControlChannel {
       const errors = response?.errors || [];
       const errorText = response?.error || errors.map(e => e.error || String(e)).join('; ');
       const lastResult = response?.ok
-        ? {id, ok: errors.length === 0, stoppedCount, errors, ...(response.deleting ? {deleting:true} : {}), ...(response.queue_id ? {queue_id:response.queue_id,state:response.state} : {}), ...(errors.length ? {error: errorText} : {}), ...((state.request.action.startsWith("profiles-")||state.request.action.startsWith("workflows-")||state.request.action.startsWith("credits-")||["actions-catalog","pack-install","pack-remove","stats-status","setup-status","setup-improve-enable","setup-improve-disable","setup-healagent","design-start"].includes(state.request.action))?{data:response.data}:{})}
+        ? {id, ok: errors.length === 0, stoppedCount, errors, ...(response.deleting ? {deleting:true} : {}), ...(response.queue_id ? {queue_id:response.queue_id,state:response.state} : {}), ...(errors.length ? {error: errorText} : {}), ...((state.request.action.startsWith("profiles-")||state.request.action.startsWith("workflows-")||state.request.action.startsWith("credits-")||state.request.action.startsWith("vault-")||["actions-catalog","pack-install","pack-remove","stats-status","setup-status","setup-improve-enable","setup-improve-disable","setup-healagent","design-start"].includes(state.request.action))?{data:response.data}:{})}
         : {id, ok: false, stoppedCount, errors, error: String(errorText || 'Unable to complete WebHelm action')};
       await this.save({...state, request: null, lastResult});
       return lastResult;

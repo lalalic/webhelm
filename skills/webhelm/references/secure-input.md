@@ -3,7 +3,30 @@
 Never put a password, one-time code or key in chat, Session code, Action
 source or logs. Use one of these Helpers instead.
 
-## secure_fill(file): fill a secret without seeing it
+## secure_fill({vault, selector}): fill a Vault entry
+
+Each Profile has a Vault the user fills in Extension **Advance → Vault**.
+You can list entry names and sites, never values, and ask WebHelm to type
+one into a field on that entry's own site:
+
+```js
+const entries = await vault_entries();   // or: webhelm vault list [--profile NAME]
+// [{name:'example-login', site:'https://example.com', subdomains:false, kind:'secret'}]
+await secure_fill({vault: 'example-login', selector: '#password'});
+// {filled: true, vault: 'example-login', kind: 'secret'}
+```
+
+- The page must be the entry's site (exact origin, or its subdomains when the
+  user allowed them). A `secret` goes only into a password or one-time-code
+  input; a `text` entry may also go into a plain text input.
+- The field must be one visible, enabled, empty input.
+- After the fill, `js` and `js_in_frame` are off in the Session until that
+  page navigates or its tab closes. Submit with `click`, then continue on the next page.
+- If the entry you need is missing, ask the user to add it in Advance → Vault
+  of the right Profile. You cannot add, change or delete entries, and the
+  user should never paste a secret into chat.
+
+## secure_fill(file): fill a one-time secret file
 
 A trusted local program (Neo.app or the owner) writes a private one-time
 file `~/.local/webhelm/security-inputs/neo-<random>.json` (directory 0700,

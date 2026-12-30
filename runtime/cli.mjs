@@ -20,7 +20,8 @@ import {readNodeFootprints} from './footprint.mjs';
 import { installRegistryPack, rollbackRegistryPack, installAllOfficialActions, defaultRoot } from './registry-packs.mjs';
 import { installPublicPack } from './public-packs.mjs';
 import {linkOfficialCheckout,unlinkOfficialCheckout} from './official-dev-link.mjs';
-import {PROFILE_NAME,PROFILE_DIR,CLI_WORKSPACE} from './config-paths.mjs';
+import {PROFILE_NAME,PROFILE_DIR,CLI_WORKSPACE,CONFIG_ROOT,LOCAL_ROOT} from './config-paths.mjs';
+import {openVault} from './vault/vault-store.mjs';
 import {DEFAULT_PROFILE,listProfiles,withSharedMaintenance} from './profile-selection.mjs';
 import {setTimeout as sleep} from 'node:timers/promises';
 
@@ -392,6 +393,12 @@ async function main(args = process.argv.slice(2)) {
       render:has(args,'--render') || !has(args,'--no-render'), voice:!has(args,'--no-voice'), layers:option('--layers')||'composited',
       fps:option('--fps') === undefined ? undefined : Number(option('--fps')),
     }));
+  }
+  if(group==='vault'){
+    // Read-only: entry names, sites and kinds. Values never leave the Runtime,
+    // and only the user changes the Vault, in Extension Advance → Vault.
+    if(command==='list'&&args.length===2)return emit({profile:PROFILE_NAME,entries:openVault({config:CONFIG_ROOT,local:LOCAL_ROOT}).list()});
+    throw Error('Only you add, change or delete Vault entries, in Extension Advance → Vault. Agents can run: webhelm vault list');
   }
   if (group === 'workflow') return emit(await workflowCommand(args,{runPlatform}));
   if (group === 'platform') {

@@ -72,6 +72,14 @@ header{flex-wrap:wrap;column-gap:20px;row-gap:10px}
 .profile-row strong {flex:1}
 .profile-current {color:#3478df;font-weight:600}
 #profile-create {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#vault-list {display:grid;gap:8px;margin:16px 0}
+.vault-row {display:flex;align-items:center;gap:12px;flex-wrap:wrap;border:1px solid #8885;border-radius:8px;padding:12px}
+.vault-row strong {min-width:0;overflow-wrap:anywhere}
+.vault-row .vault-site {flex:1;min-width:0;overflow-wrap:anywhere;opacity:.8}
+.vault-row .vault-kind,.vault-row .vault-note {font-size:12px;opacity:.75}
+#vault-form {display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:8px 12px;max-width:640px}
+#vault-form .vault-check,#vault-form .vault-buttons {grid-column:2}
+.vault-buttons {display:flex;gap:8px}
 
 /* Workflows: one card per run, what waits on the user first, then each node. */
 #flows-list{display:grid;gap:16px;margin:16px 0}

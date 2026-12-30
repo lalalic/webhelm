@@ -1,5 +1,6 @@
 import {createProfileEditor} from "./profile-editor.mjs";
 import {createWorkflowPanel} from "./workflows-panel.mjs";
+import {createVaultPanel} from "./vault-panel.mjs";
 import {bindSidePanelOpener} from "./side-panel-opener.mjs";
 import {createSponsorEditor} from "./sponsor.mjs";
 import {SOURCES,WORKFLOWS,categoryTags,groupActions,matchesWorkflow,workflowPlatformCount,matchesSource} from "./action-filters.mjs";
@@ -12,6 +13,7 @@ localizePage();
 const sponsorEditor=createSponsorEditor();
 const profileEditor=createProfileEditor((action,name,newName)=>request(action,{name,newName}));
 const workflowPanel=createWorkflowPanel(request,{library:true});
+const vaultPanel=createVaultPanel((action,vault)=>request(action,vault?{vault}:{}),()=>rpc("vault.status"));
 const $=id=>document.getElementById(id);
 let items=[],packs=[],selectedTag="",selectedSource="",selectedWorkflow="",busy=false,billingEnabled=false,balanceLoaded=false,pendingTopups=false,lastReceiptCheck=0;
 let openedPlatform=null;
@@ -53,7 +55,7 @@ async function requestOne(action,args={}){
  // A closed Advance tab may have left a read request in the daemon mailbox.
  // Wait only for definite mailbox-busy responses; never resubmit an accepted
  // or ambiguous write such as a Stripe Checkout or pack installation.
- const family=action.startsWith("profiles-")?"profiles":action.startsWith("workflows-")?"workflows":"commerce",profileAction=family!=="commerce";
+ const family=action.startsWith("profiles-")?"profiles":action.startsWith("workflows-")?"workflows":action.startsWith("vault-")?"vault":"commerce",profileAction=family!=="commerce";
  let accepted;
  for(let i=0;i<200;i++){
   try{accepted=await rpc(family+".request",{action,...args});break}
@@ -306,7 +308,7 @@ async function setupRequest(action,args={}){
  }finally{setupBusy=false;renderSetup()}
 }
 function selectTab(tab){
- for(const name of ["actions","usage","sponsor","setup","profiles","flows"]){
+ for(const name of ["actions","usage","sponsor","setup","profiles","flows","vault"]){
   $(name+"-panel").hidden=name!==tab;
   $(name+"-tab").setAttribute("aria-selected",String(name===tab));
  }
@@ -315,6 +317,7 @@ function selectTab(tab){
  if(tab==="setup")setupRequest("setup-status");
  if(tab==="profiles")profileEditor.refresh();
  if(tab==="flows")workflowPanel.refresh();
+ if(tab==="vault")vaultPanel.refresh();
 }
 $("actions-tab").onclick=()=>selectTab("actions");
 $("usage-tab").onclick=()=>selectTab("usage");
@@ -322,6 +325,7 @@ $("sponsor-tab").onclick=()=>selectTab("sponsor");
 $("setup-tab").onclick=()=>selectTab("setup");
 $("profiles-tab").onclick=()=>selectTab("profiles");
 $("flows-tab").onclick=()=>selectTab("flows");
+$("vault-tab").onclick=()=>selectTab("vault");
 bindSidePanelOpener($("flows-side"));
 $("setup-refresh").onclick=()=>setupRequest("setup-status");
 $("help-improve-actions").onchange=e=>setupRequest(e.target.checked?"setup-improve-enable":"setup-improve-disable");

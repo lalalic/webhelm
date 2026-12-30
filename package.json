@@ -22,6 +22,7 @@
     "test:package": "npm pack --dry-run --json",
     "test:e2e:extension": "node test/e2e/extension-control.e2e.mjs",
     "test:e2e:workflows": "WEBHELM_WORKFLOWS_ONLY=1 node test/e2e/extension-control.e2e.mjs",
+    "test:e2e:vault": "WEBHELM_VAULT_ONLY=1 node test/e2e/extension-control.e2e.mjs",
     "test:e2e:design-quick": "WEBHELM_DESIGN_QUICK_ONLY=1 node test/e2e/extension-control.e2e.mjs",
     "test:e2e:chatgpt-mvps": "node scripts/chatgpt-three-mvps.mjs",
     "test:e2e:action-helpers": "node test/e2e/action-helpers.e2e.mjs",

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import {requireProfile,DEFAULT_PROFILE,lockSharedMaintenance} from '../../profile-selection.mjs';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {prepareRenameLayout,moveRenamedProfile,launchRenamedProfile} from './profile-rename.mjs';
+import {openVault} from '../../vault/vault-store.mjs';
 export {migrateProfileWorkspace} from './profile-rename.mjs';
 
 // Fence the Runtime before processing deletion. No arbitrary directory,
@@ -45,6 +46,8 @@ export function removeProfileDirectories(layout){
  const current=requireProfile(layout.name);
  if(layout.name===DEFAULT_PROFILE||current.config!==layout.config||current.local!==layout.local)throw Error('Invalid Profile deletion target');
  if(fs.lstatSync(current.profile_dir,{throwIfNoEntry:false})?.isSymbolicLink())throw Error('Profile Chrome directory is a symlink');
+ // Forget the Vault key too (it may live outside these folders, in the Keychain).
+ try{openVault(current).destroy()}catch{}
  fs.rmSync(current.local,{recursive:true});
  fs.rmSync(current.config,{recursive:true});
 }
