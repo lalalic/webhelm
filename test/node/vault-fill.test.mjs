@@ -4,7 +4,7 @@ import {vaultSecureFill,assertVaultUnlocked,focusExpression} from '../../runtime
 import {ControlChannel} from '../../runtime/extension/control-channel.mjs';
 
 const DUMMY='dummy-test-value-1234';
-const ENTRY={name:'example-login',sites:['https://example.com'],subdomains:false,kind:'secret',value:DUMMY};
+const ENTRY={name:'example-login',sites:['https://example.com'],value:DUMMY};
 function fakeSession({url='https://example.com/login',focus='ok',loader='L1',insertFails=false,entry=ENTRY}={}){
   const s={targetId:'T1',targets:new Set(['T1']),session_id:'sess1'};
   const calls=[];
@@ -28,7 +28,7 @@ function fakeSession({url='https://example.com/login',focus='ok',loader='L1',ins
 test('secure_fill from the Vault types the value on its own site and returns status only',async()=>{
   const {s,calls,deps}=fakeSession();
   const r=await vaultSecureFill(s,deps,{vault:'example-login',selector:'#password'});
-  assert.deepEqual(r,{filled:true,vault:'example-login',kind:'secret'});
+  assert.deepEqual(r,{filled:true,vault:'example-login'});
   assert.equal(JSON.stringify(r).includes(DUMMY),false);
   const typed=calls.filter(([m])=>m==='Input.insertText');
   assert.equal(typed.length,1);
@@ -38,11 +38,11 @@ test('secure_fill from the Vault types the value on its own site and returns sta
 
 test('secure_fill refuses another site, a missing entry and a bad field, without typing',async()=>{
   for(const [opts,input,message] of [
-    [{url:'https://evil.test/login'},{vault:'example-login',selector:'#p'},/is for https:\/\/example.com, not this page/],
-    [{url:'https://login.example.com/'},{vault:'example-login',selector:'#p'},/not this page/],
+    [{url:'https://evil.test/login'},{vault:'example-login',selector:'#p'},/is for https:\/\/example.com and their subdomains, not this page/],
+    [{url:'https://example.com.evil.test/'},{vault:'example-login',selector:'#p'},/not this page/],
     [{},{vault:'missing',selector:'#p'},/No Vault entry named missing/],
     [{focus:'count'},{vault:'example-login',selector:'#p'},/exactly one visible field/],
-    [{focus:'field'},{vault:'example-login',selector:'#p'},/password or one-time-code/],
+    [{focus:'field'},{vault:'example-login',selector:'#p'},/password, one-time-code or single-line text/],
     [{focus:'filled'},{vault:'example-login',selector:'#p'},/already has a value/],
     [{},{vault:'Bad Name',selector:'#p'},/entry name/],
     [{},{vault:'example-login'},/CSS selector/],
@@ -72,13 +72,11 @@ test('an unacknowledged insert is never retried and keeps the tab locked',async(
   assert.equal(s.vaultFilled.get('T1'),'L1');
 });
 
-test('the field check accepts text inputs only for text entries and masks them',()=>{
-  const secret=focusExpression('https://example.com/','#f','secret');
-  const text=focusExpression('https://example.com/','#f','text');
-  assert.match(secret,/"secret"==='text'/);
-  assert.match(text,/"text"==='text'/);
-  assert.match(text,/-webkit-text-security/);
-  assert.match(text,/data-webhelm-secure-input/);
+test('the field check takes password, one-time-code and text inputs and masks text',()=>{
+  const expr=focusExpression('https://example.com/','#f');
+  assert.match(expr,/"email"/);
+  assert.match(expr,/-webkit-text-security/);
+  assert.match(expr,/data-webhelm-secure-input/);
 });
 
 function channel(){
@@ -97,15 +95,15 @@ test('Vault mailbox: validated requests, sealed values hidden from status, daemo
   assert.equal((await c.status()).vaultKey,'UFVCTElD','a heartbeat keeps the daemon key');
   for(const [action,vault] of [
     ['vault-export',undefined],
-    ['vault-save',{name:'Bad Name',sites:['https://example.com'],subdomains:false,kind:'secret'}],
-    ['vault-save',{name:'a',sites:['https://example.com'],subdomains:false,kind:'secret',value:'plain'}],
-    ['vault-save',{name:'a',sites:['https://example.com'],subdomains:false,kind:'secret',sealed:{...sealed,extra:1}}],
+    ['vault-save',{name:'Bad Name',sites:['https://example.com']}],
+    ['vault-save',{name:'a',sites:['https://example.com'],value:'plain'}],
+    ['vault-save',{name:'a',sites:['https://example.com'],sealed:{...sealed,extra:1}}],
     ['vault-delete',{name:'a',sites:[]}],
-    ['vault-save',{name:'a',site:'https://example.com',subdomains:false,kind:'secret'}],
-    ['vault-save',{name:'a',sites:'https://example.com',subdomains:false,kind:'secret'}],
+    ['vault-save',{name:'a',site:'https://example.com'}],
+    ['vault-save',{name:'a',sites:'https://example.com'}],
     ['vault-list',{name:'a'}],
   ])await assert.rejects(c.requestVault(action,vault),/Invalid Vault request/);
-  const vault={name:'example-login',sites:['https://example.com'],subdomains:false,kind:'secret',sealed};
+  const vault={name:'example-login',sites:['https://example.com'],sealed};
   await c.requestVault('vault-save',vault);
   assert.equal(JSON.stringify((await c.status()).request).includes('QUJDRA=='),false);
   const polled=await c.poll([],[],'default','UFVCTElD');

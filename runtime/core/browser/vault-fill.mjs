@@ -1,11 +1,12 @@
 // secure_fill({vault, selector}): type a Vault entry into one field of the
 // Session's page. The agent names the entry; only this Runtime reads its
-// value, and only status returns. The page must be the entry's own site.
+// value, and only status returns. The page must be one of the entry's sites
+// (or any HTTPS page when it lists none).
 //
 // After a fill, the tab holds a value the agent must not read, so js,
 // js_in_frame and custom Helper CDP are refused in the Session until that
-// page navigates (a submitted form, goto_url) or its tab closes. Snapshots already redact the field;
-// a text-kind field is also drawn masked so a screenshot cannot show it.
+// page navigates (a submitted form, goto_url) or its tab closes. Snapshots redact
+// the field, and a text field is drawn masked so a screenshot cannot show it.
 import {openVault} from '../../vault/vault-store.mjs';
 import {ENTRY_NAME,TEXT_TYPES,entryAllowsPage,sitesOf} from '../../vault/vault-entry.mjs';
 
@@ -28,7 +29,7 @@ export async function assertVaultUnlocked(s,cdp,_target){
   }
 }
 
-export function focusExpression(url,selector,kind){
+export function focusExpression(url,selector){
   return `(()=>{
     if(location.href!==${JSON.stringify(url)})return 'page';
     const fields=[...document.querySelectorAll(${JSON.stringify(selector)})]
@@ -37,7 +38,7 @@ export function focusExpression(url,selector,kind){
     const f=fields[0],auto=(f.getAttribute('autocomplete')||'').split(/\\s+/);
     if(!(f instanceof HTMLInputElement)||f.disabled||f.readOnly)return 'field';
     const secret=f.type==='password'||auto.includes('one-time-code');
-    if(!secret&&!(${JSON.stringify(kind)}==='text'&&${JSON.stringify(TEXT_TYPES)}.includes(f.type)))return 'field';
+    if(!secret&&!${JSON.stringify(TEXT_TYPES)}.includes(f.type))return 'field';
     if(f.value!=='')return 'filled';
     f.setAttribute('data-webhelm-secure-input','');
     if(f.type!=='password')f.style.setProperty('-webkit-text-security','disc','important');
@@ -48,7 +49,7 @@ export function focusExpression(url,selector,kind){
 const FIELD_ERRORS={
   page:'The page changed before the Vault value could be typed',
   count:'The selector must match exactly one visible field',
-  field:'The field must be an enabled password or one-time-code input (or, for a text entry, a single-line text input)',
+  field:'The field must be an enabled password, one-time-code or single-line text input',
   filled:'The field already has a value; secure_fill types only into an empty field',
   focus:'The field could not be focused',
 };
@@ -63,8 +64,8 @@ export async function vaultSecureFill(s,{evaluate,cdp,layout,openVaultFn=openVau
   const pageURL=await evaluate(s,'location.href',target);
   const entry=openVaultFn(layout).entry(name);
   if(!entry)throw Error(`No Vault entry named ${name}; the user adds entries in Extension Advance → Vault`);
-  if(!entryAllowsPage(entry,pageURL))throw Error(`Vault entry ${name} is for ${entry.anySite?'HTTPS pages':sitesOf(entry).join(', ')}${entry.subdomains?' and their subdomains':''}, not this page; the user can add this site to the entry in Extension Advance → Vault`);
-  const focused=await evaluate(s,focusExpression(pageURL,selector,entry.kind),target);
+  if(!entryAllowsPage(entry,pageURL))throw Error(`Vault entry ${name} is for ${sitesOf(entry).length?sitesOf(entry).join(', ')+' and their subdomains':'HTTPS pages'}, not this page; the user can add this site to the entry in Extension Advance → Vault`);
+  const focused=await evaluate(s,focusExpression(pageURL,selector),target);
   if(focused!=='ok')throw Error(FIELD_ERRORS[focused]||FIELD_ERRORS.focus);
   if(!owned()||await evaluate(s,'location.href',target)!==pageURL)throw Error(FIELD_ERRORS.page);
   const held=await loaderId(cdp,s,target);
@@ -79,5 +80,5 @@ export async function vaultSecureFill(s,{evaluate,cdp,layout,openVaultFn=openVau
     const ok=await evaluate(s,`(()=>{const f=document.querySelector('[data-webhelm-secure-input]');return !!f&&f.value.length>0})()`,target).catch(()=>false);
     if(ok!==true)throw Error('The Vault value could not be typed; check the field before trying again');
   }finally{s.demoOperationSuppressed=false}
-  return {filled:true,vault:name,kind:entry.kind};
+  return {filled:true,vault:name};
 }

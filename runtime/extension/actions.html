@@ -63,16 +63,14 @@
 <p id="profiles-status" role="status" aria-live="polite"></p>
 </section>
 <section id="vault-panel" role="tabpanel" aria-labelledby="vault-tab" hidden>
-<div class="usage-heading"><div><p data-i18n="vault_description">This Profile's Vault · Only you add, change or delete entries here. Agents see names, titles and sites, never values, pick an entry and ask secure_fill to type it; an entry with sites fills only there.</p><p id="vault-profile"></p></div><button id="vault-refresh" data-i18n="refresh">Refresh</button></div>
+<div class="usage-heading"><div><p data-i18n="vault_description">This Profile's Vault · Only you add, change or delete entries here. Agents see keys, titles and sites, never values, pick an entry and ask secure_fill to type it; an entry with sites fills only on those sites and their subdomains.</p><p id="vault-profile"></p></div><button id="vault-refresh" data-i18n="refresh">Refresh</button></div>
 <div id="vault-list"></div>
 <p id="vault-empty" class="empty" hidden data-i18n="vault_empty">No entries yet.</p>
 <form id="vault-form" autocomplete="off">
-<label for="vault-name" data-i18n="vault_name">Name agents use</label><input id="vault-name" required maxlength="64" pattern="[a-z0-9][a-z0-9._\-]{0,63}" placeholder="example-login-password" spellcheck="false">
-<label for="vault-title" data-i18n="vault_title">Title agents see</label><input id="vault-title" maxlength="200" data-i18n-placeholder="vault_title_hint" placeholder="Work email">
-<label for="vault-sites" data-i18n="vault_site">Sites (optional)</label><textarea id="vault-sites" rows="2" maxlength="6000" spellcheck="false" data-i18n-placeholder="vault_sites_hint" placeholder="https://example.com, one per line. Leave empty to allow any HTTPS site."></textarea>
-<label class="vault-check"><input id="vault-subdomains" type="checkbox"> <span data-i18n="vault_subdomains">Also their subdomains</span></label>
-<label for="vault-kind" data-i18n="vault_kind">Kind</label><select id="vault-kind"><option value="secret" data-i18n="vault_kind_secret_hint">Secret: password or one-time-code fields only</option><option value="text" data-i18n="vault_kind_text_hint">Text: also plain text fields, shown masked</option></select>
+<label for="vault-name" data-i18n="vault_name">Key</label><input id="vault-name" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,63}" placeholder="email" spellcheck="false">
 <label for="vault-value" data-i18n="vault_value">Value</label><input id="vault-value" type="password" maxlength="4096" autocomplete="new-password" spellcheck="false">
+<label for="vault-title" data-i18n="vault_title">Title (optional)</label><input id="vault-title" maxlength="200" data-i18n-placeholder="vault_title_hint" placeholder="Work email, so agents know what it is">
+<label for="vault-sites" data-i18n="vault_site">Sites (optional)</label><textarea id="vault-sites" rows="2" maxlength="6000" spellcheck="false" data-i18n-placeholder="vault_sites_hint" placeholder="https://example.com, one per line, subdomains included. Leave empty for any HTTPS site."></textarea>
 <div class="vault-buttons"><button id="vault-save" data-i18n="vault_add">Add to Vault</button><button id="vault-cancel" type="button" hidden data-i18n="cancel">Cancel</button></div>
 </form>
 <p id="vault-status" role="status" aria-live="polite"></p>

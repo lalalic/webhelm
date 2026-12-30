@@ -1,11 +1,13 @@
 # Profile Vault
 
-Each WebHelm Profile has its own Vault of named values the user keeps there,
-such as an email, a phone number or a password. The user adds,
+Each WebHelm Profile has its own Vault of keys and values the user keeps
+there, such as an email, a phone number or a password. Only the key and the
+value are required; a title and sites are optional. The user adds,
 changes and deletes entries only in **Extension Advance → Vault** of that
-Profile's Chrome. Agents and Actions see entry names, titles and sites, never
+Profile's Chrome. Agents and Actions see entry keys, titles and sites, never
 values, pick the entry a field needs, and ask `secure_fill({vault, selector})`
-to type it. Sites are optional: an entry with sites fills only there, one
+to type it. Sites are optional: an entry with sites fills only on them and
+their subdomains, one
 without fills on any HTTPS page, since the same email or phone is used on
 many sites. Listing sites is the safer choice for passwords, because a
 look-alike page cannot then receive them.
@@ -56,18 +58,17 @@ page never shows a value again.
 ## Filling
 
 ```js
-await vault_entries();               // [{name, title?, sites, anySite, subdomains, kind, ...}]
+await vault_entries();               // [{name, title?, sites, anySite, ...}]
 await secure_fill({vault: 'example-login', selector: '#password'});
-// {filled: true, vault: 'example-login', kind: 'secret'}
+// {filled: true, vault: 'example-login'}
 ```
 
-- With sites listed (up to 20), the page must be one of them: the exact
-  origin, or with "Also their subdomains", a host under one on the same
-  scheme and port. With none, any HTTPS page. Sites are HTTPS, or http on
+- With sites listed (up to 20), the page must be one of them or a host
+  under one, on the same scheme and port (no subdomains for IP addresses). With none, any HTTPS page. Sites are HTTPS, or http on
   localhost for development.
-- `secret` entries go only into a password or `autocomplete="one-time-code"`
-  input; `text` entries may also go into a single-line text input, which is
-  then drawn masked. The field must be visible, enabled and empty.
+- A value goes into a password, `autocomplete="one-time-code"` or single-line
+  text input, which is then drawn masked. The field must be visible, enabled
+  and empty.
 - The field is marked so snapshots report `[value=REDACTED]`.
 - After a fill, `js`, `js_in_frame` and custom Helper CDP are refused in the
   whole Session until that page navigates (a submitted form, `goto_url`) or

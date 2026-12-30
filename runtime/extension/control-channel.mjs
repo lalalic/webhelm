@@ -27,10 +27,10 @@ function validVault(action,vault){
   if(action==='vault-list')return vault===undefined;
   if(!vault||typeof vault!=='object'||!VAULT_NAME.test(vault.name||''))return false;
   if(action==='vault-delete')return Object.keys(vault).length===1;
-  const {name,sites,subdomains,kind,title,sealed,...rest}=vault;
+  const {name,sites,title,sealed,...rest}=vault;
   const b64=v=>typeof v==='string'&&v.length>0&&v.length<16384&&/^[A-Za-z0-9+/=]+$/.test(v);
-  return !Object.keys(rest).length&&Array.isArray(sites)&&sites.length<=20&&sites.every(v=>typeof v==='string'&&v.length<=300)&&typeof subdomains==='boolean'
-    &&['secret','text'].includes(kind)&&(title===undefined||typeof title==='string'&&title.length<=200)
+  return !Object.keys(rest).length&&Array.isArray(sites)&&sites.length<=20&&sites.every(v=>typeof v==='string'&&v.length<=300)
+    &&(title===undefined||typeof title==='string'&&title.length<=200)
     &&(sealed===undefined||sealed?.v===1&&Object.keys(sealed).length===4&&b64(sealed.key)&&b64(sealed.iv)&&b64(sealed.data));
 }
 const withoutSecret=request=>request?.vault?.sealed?{...request,vault:{...request.vault,sealed:'[sealed]'}}:request;

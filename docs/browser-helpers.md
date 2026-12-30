@@ -187,14 +187,15 @@ JavaScript Helper CDP access.
 
 ## Profile Vault fill (secure_fill({vault, selector}))
 
-`secure_fill({vault:'NAME', selector})` types an entry the user saved in
-Extension Advance → Vault into one visible, enabled, empty field on one of
-the entry's sites, or on any HTTPS page when it lists none (a secret only into a password or one-time-code input, a
-text entry also into a single-line text input, drawn masked). It returns
-`{filled, vault, kind}`. `vault_entries()` and `webhelm vault list` return
-names, titles, sites and kinds only, so an agent can pick the entry a field needs. After a fill, `js`, `js_in_frame` and custom
-Helper CDP are refused in the Session until that document navigates or its tab closes. Only the
-user changes the Vault. Design and storage: [vault.md](vault.md).
+`secure_fill({vault:'KEY', selector})` types an entry the user saved in
+Extension Advance → Vault into one visible, enabled, empty password,
+one-time-code or single-line text field (text is drawn masked), on one of
+the entry's sites or their subdomains, or on any HTTPS page when it lists
+none. It returns `{filled, vault}`. `vault_entries()` and `webhelm vault
+list` return keys, titles and sites only, so an agent can pick the entry a
+field needs. After a fill, `js`, `js_in_frame` and custom Helper CDP are
+refused in the Session until that document navigates or its tab closes.
+Only the user changes the Vault. Design and storage: [vault.md](vault.md).
 
 ## Authorized agreement checkbox (require_user_agree)
 
