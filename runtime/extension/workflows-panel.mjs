@@ -49,7 +49,7 @@ const CHATS=[["chatgpt","ChatGPT","GPT"],["claude","Claude","Cl"],["gemini","Gem
 export function createWorkflowPanel(request,{currentHost=()=>null,library=false,compact=false,chats=null}={}){
  const $=id=>document.getElementById(id);
  // Typed values survive a re-render until the run starts.
- let busy=false,runs=null,workflows=null,opened=null,paired={};const drafts=new Map();
+ let busy=false,inflight=null,runs=null,workflows=null,opened=null,paired={};const drafts=new Map();
  const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
  // States are icons; their words are the tooltip and the accessible name.
  const chip=state=>{
@@ -203,8 +203,14 @@ export function createWorkflowPanel(request,{currentHost=()=>null,library=false,
    list.append(card);
   }
  }
- async function run_(action="workflows-list",args={},{quiet=false}={}){
-  if(busy)return;
+ // A press waits for a background refresh that is still running instead of being dropped.
+ async function run_(action,args,opts){
+  while(busy){if(opts?.quiet)return;await inflight}
+  inflight=runOnce(action,args,opts);
+  return inflight;
+ }
+ async function runOnce(action="workflows-list",args={},{quiet=false}={}){
+  const before=JSON.stringify(runs);
   busy=true;if(!quiet){render();$("flows-status").textContent=t("loading","Loading…")}
   let started=null;
   try{
@@ -221,7 +227,7 @@ export function createWorkflowPanel(request,{currentHost=()=>null,library=false,
     :data?.removed?t("flow_removed","Run deleted"):"";
    $("flows-status").title=$("flows-status").textContent;
   }catch(error){if(!quiet)$("flows-status").textContent=localizeError(error.message)}
-  finally{busy=false;render()}
+  finally{busy=false;if(!quiet||before!==JSON.stringify(runs))render()}
   if(started)document.querySelector(`[data-run="${started}"]`)?.scrollIntoView({block:"start"});
  }
  $("flows-refresh").onclick=()=>run_();
