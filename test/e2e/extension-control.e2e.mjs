@@ -234,7 +234,7 @@ try {
   }else if(process.env.WEBHELM_PUBLIC_USER_ONLY==='1'){
     await runPublicScenario({RUNTIME_VERSION, env, first, request, testedRuntime});
   }else if(process.env.WEBHELM_WORKFLOWS_ONLY==='1'){
-    await runWorkflowsScenario({attach, cdp, env, evaluate, first, testedRuntime, waitFor, worker, ws});
+    await runWorkflowsScenario({attach, cdp, env, evaluate, first, request, rpc, testedRuntime, waitFor, worker, ws});
   }else if(process.env.WEBHELM_DESIGN_QUICK_ONLY==='1'){
     await runDesignQuickScenario({attach, cdp, evaluate, first, request, rpc, waitFor, worker});
   }else if(process.env.WEBHELM_SPONSOR_ONLY==='1'){

@@ -1,7 +1,7 @@
 // `webhelm workflow` — the agent side of cross-site Workflows (Skill mode).
 // The agent reads `next`, does each ready step (an Action, a Session or another
-// Skill) and records the result. Hand-offs and approvals happen only in
-// Extension Advance → Workflows; this CLI refuses them.
+// Skill) and records the result. Hand-offs and approvals happen only in the
+// WebHelm side panel; this CLI refuses them.
 import fs from 'node:fs';
 import {readWorkflowFile,allSteps} from './workflow-definition.mjs';
 import {installWorkflow,listWorkflows,readWorkflow,startRun,listRuns,readRun,planRun,nextSteps,updateStep,removeRun,templateContext} from './workflow-runs.mjs';

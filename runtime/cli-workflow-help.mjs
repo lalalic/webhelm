@@ -29,8 +29,9 @@ terms, sign, identity, account, submit, in person) and wait (an outside event,
 optionally at least min_days after the previous step).
 Steps of a node run in order; in a node with parallel: true they all open at
 once, except a step's after: [earlier step ids].
-Hand-offs and approvals for steps that write are done by the user in
-Extension Advance → Workflows. This CLI cannot mark or approve them.
+Hand-offs and approvals for steps that write are done by the user in the
+WebHelm side panel (Extension menu → Workflows). This CLI cannot mark or
+approve them.
 Reopening a step clears its approval. Output: JSON.
 
 From agent mode to script mode: a step starts as an agent step. Build a Local

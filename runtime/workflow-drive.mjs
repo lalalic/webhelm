@@ -62,7 +62,7 @@ export function agenda(id,{sessionId,at=Date.now()}={}){
     next:`webhelm workflow run ${id} --session-id SESSION_ID`};
   const stuckView=x=>({id:x.step.id,title:x.step.title,state:x.state.state,note:x.state.note});
   if(user.length)return {...base,status:'waiting_on_user',steps:user.map(userView),
-    where:'WebHelm side panel or Extension Advance → Workflows',...(stuck.length?{also_stuck:stuck.map(stuckView)}:{})};
+    where:'WebHelm side panel (Extension menu → Workflows)',...(stuck.length?{also_stuck:stuck.map(stuckView)}:{})};
   const queued=steps.filter(x=>x.state.state==='running'&&x.step.kind==='action');
   if(queued.length)return {...base,status:'queued',steps:queued.map(x=>({id:x.step.id,title:x.step.title,queue_id:x.state.queue_id}))};
   if(stuck.length)return {...base,status:'blocked',steps:stuck.map(x=>({id:x.step.id,title:x.step.title,state:x.state.state,note:x.state.note}))};

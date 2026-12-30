@@ -176,13 +176,13 @@ export function updateStep(id,stepId,{status,output,note,queue_id,actor}){
     const view=plan.nodes.flatMap(n=>n.steps).find(s=>s.id===stepId);
     const record={...(run.steps[stepId]||{status:'pending'})};
     if(status==='approved'){
-      if(actor!=='user')throw Error('Only the user can approve a step, in Extension Advance → Workflows');
+      if(actor!=='user')throw Error('Only the user can approve a step, in the WebHelm side panel');
       if(!needsApproval(step))throw Error(`Step ${stepId} needs no approval`);
       if(view.state!=='needs_approval')throw Error(`Step ${stepId} is ${view.state}, not waiting for approval`);
       record.approved_at=now();record.approved_by='user';
     }else{
       if(!AGENT_STATUSES.has(status))throw Error(`Unknown step status ${status}`);
-      if(step.kind==='handoff'&&actor!=='user')throw Error(`Step ${stepId} is the user's to do (${step.reason}); only the user can mark it in Extension Advance → Workflows`);
+      if(step.kind==='handoff'&&actor!=='user')throw Error(`Step ${stepId} is the user's to do (${step.reason}); only the user can mark it in the WebHelm side panel`);
       if(actor==='user'&&!(step.kind==='handoff'||status==='pending'))throw Error('From the Extension, the user can only finish a hand-off or reopen a step');
       if(status==='pending'){
         if(record.status==='pending')throw Error(`Step ${stepId} is already open`);

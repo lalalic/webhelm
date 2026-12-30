@@ -3,6 +3,7 @@
 // daemon mailbox as Advance; the service worker accepts them only from this
 // tabless side panel document or a user-owned Advance tab.
 import {createWorkflowPanel} from "./workflows-panel.mjs";
+import {WORKFLOW_CHATS_KEY,aiSiteFor} from "./design-quick.mjs";
 import {t,localizePage} from "./i18n.mjs";
 localizePage();
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -30,7 +31,20 @@ async function readHost(){
  }catch{host=null}
  panel.render();
 }
-const panel=createWorkflowPanel(request,{currentHost:()=>host,compact:true});
+// A chat opened for a run stays offered while its Tab is still that chat.
+const chats={
+ async list(ids){
+  const saved=(await chrome.storage.session.get(WORKFLOW_CHATS_KEY))[WORKFLOW_CHATS_KEY]||{},found={};
+  for(const id of ids){
+   const chat=saved[id];if(!chat)continue;
+   const tab=await chrome.tabs.get(chat.tabId).catch(()=>null);
+   if(tab&&aiSiteFor(tab.url||tab.pendingUrl||"")?.id===chat.provider)found[id]=chat;
+  }
+  return found;
+ },
+ async open(tabId){const tab=await chrome.tabs.update(tabId,{active:true});await chrome.windows.update(tab.windowId,{focused:true})},
+};
+const panel=createWorkflowPanel(request,{currentHost:()=>host,compact:true,chats});
 chrome.tabs.onActivated.addListener(readHost);
 chrome.tabs.onUpdated.addListener((id,change,tab)=>{if(tab.active&&change.url)readHost()});
 await readHost();

@@ -9,7 +9,7 @@ import {listPublicCatalog,installPublicPack,removePublicPack,installedPublicCata
 import {installationStats} from '../../installation-stats.mjs';
 import {localCredits} from '../../local-credits.mjs';
 import {writeFootprint} from '../../footprint.mjs';
-import {workflowControl} from '../../workflow-control.mjs';
+import {workflowControl,workflowChatPage} from '../../workflow-control.mjs';
 export function createExtensionControl({state,sessions,pendingLeaseTabIds,extensionCall,heartbeatSession,stopSession,createSession,visibleSessions,getQueueRegistry,stopAllSessions,stopWorkspaceSessions,syncInstallationStats,prepareDelete}) {
 // Toolbar Design Mode quick start. The Session is owned by Design Mode: when
 // the user leaves Design Mode (Exit, Unsplit, closing a Tab) it is stopped.
@@ -147,6 +147,10 @@ async function pollExtensionControl() {
         response={ok:true,data:setupView(writeHealagent(SHARED_CONFIG_ROOT,pendingAction.healagent))};
       } else if (action === 'design-start') {
         response={ok:true,data:await startQuickDesign(pendingAction.design)};
+      } else if (action === 'workflows-chat') {
+        const {runId,provider}=pendingAction;
+        const chat=await startQuickDesign({provider,companionTabId:null,url:workflowChatPage(runId),workflow:{runId}});
+        response={ok:true,data:{...workflowControl({action:'workflows-list'}),chat:{run_id:runId,...chat}}};
       } else if (action.startsWith('workflows-')) {
         response={ok:true,data:workflowControl(pendingAction)};
       } else if (action === 'stats-status') {

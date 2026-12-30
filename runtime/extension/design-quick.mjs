@@ -50,6 +50,15 @@ export function designPrompt({sessionId,profile='default',pageUrl=null}) {
     : t("design_prompt_blank","WebHelm Design Mode is on. The left side is WebHelm Session $1, still a blank page; the right side is this chat. Work on the left only through this Session, do not start another one: `$2 session exec $1`. First open the site we are designing with `await helpers.goto_url(URL)`, then look at it with `await helpers.snapshot()`. When we finish, run `await helpers.design_mode.exit()`. What I want to do:",sessionId,cli);
 }
 
+// A chat opened from a Workflow run in the side panel: the agent follows that
+// run with the slash command, using the Session on the left for its steps.
+export const WORKFLOW_CHATS_KEY='webhelm.workflowChats.v1';
+export function workflowPrompt({sessionId,profile='default',runId}) {
+  if(!/^[a-f0-9]{16}$/.test(sessionId||''))throw Error('Invalid Design Mode Session');
+  if(!/^[a-z][a-z0-9-]{0,47}-\d{8}-[a-f0-9]{6}$/.test(runId||''))throw Error('Invalid Workflow run');
+  return t("design_prompt_workflow","WebHelm Design Mode is on. The left side is WebHelm Session $1; the right side is this chat. Use the WebHelm skill to continue the workflow run $3: run `$2 workflow run $3 --session-id $1` and do what it returns, then run it again. Do the agent steps only through this Session (`$2 session exec $1`), do not start another one, and record each step with the commands it gives. Stop and tell me when it is waiting on me, blocked or done. Never pay, sign, accept terms or send a message for me.",sessionId,cliPrefix(profile),runId);
+}
+
 // Injected into the chat Tab with chrome.scripting. Self-contained: it must
 // not use anything from this module. Appends to an existing draft.
 export async function fillComposer(text) {
@@ -157,10 +166,17 @@ export async function attachQuickDesign({chromeApi,manager,control,design},{sess
   let fill={filled:false,reason:'scripting unavailable'};
   try{
     await waitLoaded(chromeApi,chat.id);
-    const text=designPrompt({sessionId,profile,pageUrl:req.url||null});
+    const runId=req.workflow?.runId;
+    const text=runId?workflowPrompt({sessionId,profile,runId}):designPrompt({sessionId,profile,pageUrl:req.url||null});
     const [result]=await chromeApi.scripting.executeScript({target:{tabId:chat.id},func:fillComposer,args:[text]});
     fill=result?.result||{filled:false,reason:'no result'};
   }catch(error){fill={filled:false,reason:String(error?.message||error)};}
+  // The side panel offers "Open chat" for this run while the chat Tab exists.
+  if(req.workflow?.runId&&chromeApi.storage?.session){
+    const saved=(await chromeApi.storage.session.get(WORKFLOW_CHATS_KEY))[WORKFLOW_CHATS_KEY]||{};
+    saved[req.workflow.runId]={tabId:chat.id,sessionId,provider:site.id};
+    await chromeApi.storage.session.set({[WORKFLOW_CHATS_KEY]:saved});
+  }
   return {session_id:sessionId,tab1_id:session.tabId,tab2_id:chat.id,chat:site.id,
     created_chat:created,prompt_filled:Boolean(fill.filled),...(fill.filled?{}:{fill_error:fill.reason})};
 }

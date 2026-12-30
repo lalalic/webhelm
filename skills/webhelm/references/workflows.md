@@ -3,11 +3,15 @@
 A Workflow chains steps across several sites into one long-running job, such as
 opening a cross-border store: licence, bank, payout, store, products, listing,
 orders. WebHelm keeps the plan and the progress; you, the agent, do each step.
-The user follows along in the WebHelm side panel (Extension menu →
-Workflows), which lists the steps for the site they are on first, or in
-Advance → Workflows, and does their own steps there. Advance → Workflows also
-lists every installed workflow, where the user can start a run themselves; the
-side panel lists the runs, each folded to one line until opened.
+Advance → Workflows lists the installed workflows, where the user starts a
+run themselves. The WebHelm side panel (Extension menu → Workflows) lists the
+runs, each folded to one line until opened, with the steps for the site they
+are on first; the user does their own steps and deletes runs there. Each run
+there can also be continued in a ChatGPT, Claude or Gemini chat: one press
+opens Design Mode with a new Session on the left (the next agent step's site)
+and the chat on the right, its box filled, never sent, with the
+`webhelm workflow run RUN --session-id ID` loop below. If that prompt brought
+you here, use only that Session.
 
 ## Loop
 
@@ -35,7 +39,7 @@ clears its approval. Later steps can use earlier output in their config with
 `waiting_on_user` lists what the user must do. Tell them, then stop: only they
 can finish a **handoff** (pay, terms, sign, identity, account, submit, in
 person, their own decision) or **approve** a step that writes (`approval:
-user`) in Extension Advance → Workflows. The CLI refuses both, and you must
+user`) in the WebHelm side panel. The CLI refuses both, and you must
 never look for another way to do those steps.
 
 ## Inside a Session
@@ -71,7 +75,7 @@ run until it needs the user. Loop on one command:
    not offered again for 12 hours.
 4. `waiting_on_user`, `waiting`, `queued`, `blocked`, `session_needed` or
    `done`: stop. Tell the user what each listed step needs from them and where
-   (WebHelm side panel or Advance → Workflows), and give them the `resume`
+   (the WebHelm side panel), and give them the `resume`
    command to send when they are done.
 
 Nothing polls and no turn loops on "not yet". Stop at anything the

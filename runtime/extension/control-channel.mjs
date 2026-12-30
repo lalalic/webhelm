@@ -5,6 +5,8 @@ const FRESH_MS = 8_000;
 const EXPIRY_MS = 20_000;
 const ABANDONED_MS = 10 * 60_000;
 
+const WORKFLOW_ACTIONS=['workflows-list','workflows-start','workflows-approve','workflows-handoff-done','workflows-reopen','workflows-chat','workflows-remove'];
+const RUN_ID=/^[a-z][a-z0-9-]{0,47}-\d{8}-[a-f0-9]{6}$/;
 // A run started from Advance: an installed workflow's name, an optional run
 // name and text inputs named as in the workflow definition.
 function validStart(start){
@@ -141,16 +143,21 @@ export class ControlChannel {
   // Workflow requests come only from a user-owned Advance tab or the side
   // panel; the daemon records them as the user's own start, approval or
   // completed hand-off.
-  async requestWorkflow(action,runId,stepId,note,start) {
+  // workflows-chat opens a Design Mode pair for a run (a new Session and a
+  // new ChatGPT, Claude or Gemini chat); workflows-remove deletes a run.
+  async requestWorkflow(action,runId,stepId,note,start,provider) {
     return this.serialize(async()=>{
-      if(!['workflows-list','workflows-start','workflows-approve','workflows-handoff-done','workflows-reopen'].includes(action))throw Error('Invalid Workflow action');
+      if(!WORKFLOW_ACTIONS.includes(action))throw Error('Invalid Workflow action');
       if(action==='workflows-start'&&!validStart(start))throw Error('Invalid Workflow start');
-      if(!['workflows-list','workflows-start'].includes(action)&&(!/^[a-z][a-z0-9-]{0,47}-\d{8}-[a-f0-9]{6}$/.test(runId||'')||!/^[a-z][a-z0-9-]{0,47}$/.test(stepId||'')))throw Error('Invalid Workflow step');
+      const runOnly=['workflows-chat','workflows-remove'].includes(action);
+      if(!['workflows-list','workflows-start'].includes(action)&&(!RUN_ID.test(runId||'')||(runOnly?stepId!==undefined:!/^[a-z][a-z0-9-]{0,47}$/.test(stepId||''))))throw Error('Invalid Workflow step');
+      if(action==='workflows-chat'&&!['chatgpt','claude','gemini'].includes(provider))throw Error('Invalid Design Mode chat');
       if(note!==undefined&&(typeof note!=='string'||note.length>2000))throw Error('Invalid Workflow note');
       const state=this.normalize(await this.read());
       if(state.request)throw Error('Another WebHelm operation is already running');
       if(!Number.isFinite(state.daemon?.seenAt)||this.now()-state.daemon.seenAt>=FRESH_MS)throw Error('WebHelm daemon is not responding');
-      const request={id:this.makeId(),action,...(['workflows-list','workflows-start'].includes(action)?{}:{runId,stepId}),
+      const request={id:this.makeId(),action,...(['workflows-list','workflows-start'].includes(action)?{}:runOnly?{runId}:{runId,stepId}),
+        ...(action==='workflows-chat'?{provider}:{}),
         ...(action==='workflows-start'?{start:{slug:start.slug,...(start.title?{title:start.title}:{}),inputs:{...(start.inputs||{})}}}:{}),
         ...(note?{note}:{}),state:'pending',createdAt:this.now()};
       await this.save({...state,request,lastResult:null});
@@ -216,7 +223,7 @@ export class ControlChannel {
         : state.request || null;
       await this.save({...state, request, daemon: {seenAt: this.now(), sessions,profile}, queue});
       return request?.state === 'processing' && state.request?.state === 'pending'
-        ? {id: request.id, action: request.action, ...(request.action.startsWith("profiles-")?{name:request.name}:{}), ...(request.action.startsWith("workflows-")&&request.runId?{runId:request.runId,stepId:request.stepId,...(request.note?{note:request.note}:{})}:{}),...(request.action==="workflows-start"?{start:request.start}:{}), ...(request.newName?{newName:request.newName}:{}), ...(request.sessionId ? {sessionId:request.sessionId} : {}),
+        ? {id: request.id, action: request.action, ...(request.action.startsWith("profiles-")?{name:request.name}:{}), ...(request.action.startsWith("workflows-")&&request.runId?{runId:request.runId,...(request.stepId?{stepId:request.stepId}:{}),...(request.provider?{provider:request.provider}:{}),...(request.note?{note:request.note}:{})}:{}),...(request.action==="workflows-start"?{start:request.start}:{}), ...(request.newName?{newName:request.newName}:{}), ...(request.sessionId ? {sessionId:request.sessionId} : {}),
           ...(request.workspace ? {workspace:request.workspace} : {}), ...(request.queueId ? {queueId:request.queueId} : {}), ...(request.action==="setup-healagent"?{healagent:request.healagent}:{}),...(request.action==="design-start"?{design:request.design}:{}),...(request.action==="credits-topup"?{cents:request.cents}:{}),...(["pack-install","pack-remove"].includes(request.action)?{slug:request.slug,version:request.version,registry:request.registry,...(request.platform?{platform:request.platform}:{})}:{})}
         : null;
     });

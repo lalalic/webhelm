@@ -1,7 +1,8 @@
-// Advance → Workflows lists the installed workflows, starts a run from one,
-// and shows every run; the side panel shows the runs as a list to open.
-// The buttons here are the only way to start a run, approve a step that
-// writes or finish a hand-off, so each needs a trusted click and confirmation.
+// Advance → Workflows lists the installed workflows and starts a run from one;
+// the side panel shows the runs, where each can be continued in a ChatGPT,
+// Claude or Gemini chat beside a WebHelm Session, or deleted. The buttons here
+// are the only way to start, approve, finish a hand-off or delete, so each needs
+// a trusted click, and all but a chat need a confirmation.
 import {t,localizeError} from "./i18n.mjs";
 
 const FINISHED=new Set(["done","skipped"]);
@@ -43,10 +44,11 @@ export function changedInputs(workflow,values){
  return inputs;
 }
 
-export function createWorkflowPanel(request,{currentHost=()=>null,library=false,compact=false}={}){
+const CHATS=[["chatgpt","ChatGPT"],["claude","Claude"],["gemini","Gemini"]];
+export function createWorkflowPanel(request,{currentHost=()=>null,library=false,compact=false,chats=null}={}){
  const $=id=>document.getElementById(id);
  // Typed values survive a re-render until the run starts.
- let busy=false,runs=null,workflows=null,opened=null;const drafts=new Map();
+ let busy=false,runs=null,workflows=null,opened=null,paired={};const drafts=new Map();
  const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
  const chip=state=>{const e=node("span",stepStateLabel(state),"flow-chip");e.dataset.state=state;return e};
  function button(label,onClick){
@@ -110,6 +112,28 @@ export function createWorkflowPanel(request,{currentHost=()=>null,library=false,
   line.append(node("span",t("flow_resume","Continue with an agent"),"flow-meta"),node("code",command),copy);
   return line;
  }
+ // Open the chat already paired with this run, or a new Design Mode pair: a
+ // Session on the left (the next agent step's site) and a chat on the right
+ // with the prompt filled in, never sent.
+ function chatLine(run){
+  const line=node("div",undefined,"flow-chat");
+  const open=paired[run.id];
+  if(open){
+   const name=CHATS.find(([id])=>id===open.provider)?.[1]||open.provider;
+   const b=button(t("flow_open_chat","Open $1 chat",name),()=>void chats.open(open.tabId));b.dataset.chat="open";line.append(b);
+  }
+  line.append(node("span",open?t("flow_new_chat","New chat:"):t("flow_continue_in","Continue in:"),"flow-meta"));
+  for(const [id,name] of CHATS){
+   const b=button(name,()=>void run_("workflows-chat",{runId:run.id,provider:id}));b.dataset.chat=id;line.append(b);
+  }
+  return line;
+ }
+ function removeButton(run){
+  const b=button(t("flow_remove","Delete run"),()=>{
+   if(confirm(t("flow_remove_confirm","Delete the run \"$1\"? Its progress and notes are removed and cannot be restored.",run.title)))void run_("workflows-remove",{runId:run.id});
+  });
+  b.className="flow-remove";return b;
+ }
  function render(){
   $("flows-refresh").disabled=busy;
   if(library){
@@ -117,7 +141,8 @@ export function createWorkflowPanel(request,{currentHost=()=>null,library=false,
    for(const workflow of workflows||[])shelf.append(workflowCard(workflow));
    $("flows-library-empty").hidden=!workflows||workflows.length>0;
   }
-  const list=$("flows-list");list.replaceChildren();
+  // Advance lists installed workflows only; runs live in the side panel.
+  const list=$("flows-list");if(!list)return;list.replaceChildren();
   $("flows-empty").hidden=!runs||runs.length>0;
   // The side panel opens the runs that need this page or the user, else the newest.
   if(compact&&runs&&!opened){
@@ -137,7 +162,7 @@ export function createWorkflowPanel(request,{currentHost=()=>null,library=false,
     card.append(top);card.open=opened.has(run.id);
     card.addEventListener("toggle",()=>{card.open?opened.add(run.id):opened.delete(run.id)});
    }
-   if(run.state!=="done")card.append(resumeLine(run));
+   if(run.state!=="done"){card.append(resumeLine(run));if(chats)card.append(chatLine(run))}
    const here=stepsOnHost(run,currentHost());
    if(here.length){
     const box=node("div",undefined,"flow-here");
@@ -162,6 +187,7 @@ export function createWorkflowPanel(request,{currentHost=()=>null,library=false,
     for(const step of n.steps)details.append(stepRow(run,step));
     card.append(details);
    }
+   if(compact)card.append(removeButton(run));
    list.append(card);
   }
  }
@@ -174,8 +200,13 @@ export function createWorkflowPanel(request,{currentHost=()=>null,library=false,
    runs=Array.isArray(data?.runs)?data.runs:[];
    workflows=Array.isArray(data?.workflows)?data.workflows:[];
    started=data?.started||null;
+   if(chats)paired=await chats.list(runs.map(r=>r.id)).catch(()=>({}));
    if(started)for(const key of [...drafts.keys()])if(key.startsWith(args.start.slug+":"))drafts.delete(key);
-   $("flows-status").textContent=started?t("flow_started","Started $1",runs.find(r=>r.id===started)?.title||started):"";
+   const chat=data?.chat;
+   $("flows-status").textContent=started?t(library?"flow_started_side":"flow_started",library?"Started $1. Follow it in the side panel.":"Started $1",runs.find(r=>r.id===started)?.title||started)
+    :chat?(chat.prompt_filled?t("flow_chat_ready","The chat is open beside a WebHelm Session. Check the prompt there and press Enter.")
+     :t("flow_chat_nofill","The chat is open, but its box could not be filled. Tell the agent: $1",`/webhelm workflow run ${chat.run_id} --session-id ${chat.session_id}`))
+    :data?.removed?t("flow_removed","Run deleted"):"";
   }catch(error){if(!quiet)$("flows-status").textContent=localizeError(error.message)}
   finally{busy=false;render()}
   if(started)document.querySelector(`[data-run="${started}"]`)?.scrollIntoView({block:"start"});

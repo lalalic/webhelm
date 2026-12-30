@@ -164,7 +164,7 @@ test('CLI records agent steps and refuses hand-offs',()=>{
   cli('done',id,'read','--output','{"title":"A","tags":[]}');
   assert.equal(cli('done',id,'summarize','--note','ok').progress.done,2);
   assert.throws(()=>execFileSync(process.execPath,[path.join(repo,'bin/webhelm.mjs'),'workflow','done',id,'pay'],{env,stdio:'pipe'}),/user's to do/);
-  assert.match(execFileSync(process.execPath,[path.join(repo,'bin/webhelm.mjs'),'workflow','--help'],{env,encoding:'utf8'}),/Extension Advance → Workflows/);
+  assert.match(execFileSync(process.execPath,[path.join(repo,'bin/webhelm.mjs'),'workflow','--help'],{env,encoding:'utf8'}),/WebHelm side panel \(Extension menu → Workflows\)/);
   assert.equal(cli('list').runs[0].needs_user[0],'pay');
 });
 
