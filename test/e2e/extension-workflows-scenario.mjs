@@ -60,7 +60,7 @@ export async function runWorkflowsScenario({attach, cdp, env, evaluate, first, r
   // the element, so a late layout change cannot send the click elsewhere. Like
   // a person, press again if no confirmation came.
   const click=async(sid,selector)=>{
-    const point=await waitFor(()=>evaluate(sid,`(()=>{const b=document.querySelector(${JSON.stringify(selector)});if(!b)return null;b.scrollIntoView({block:'center'});const r=b.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;return r.width&&document.elementFromPoint(x,y)===b?{x,y}:null})()`),'clickable '+selector,60);
+    const point=await waitFor(()=>evaluate(sid,`(()=>{const b=document.querySelector(${JSON.stringify(selector)});if(!b)return null;b.scrollIntoView({block:'center'});const r=b.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;return r.width&&b.contains(document.elementFromPoint(x,y))?{x,y}:null})()`),'clickable '+selector,60);
     for(const type of ['mouseMoved','mousePressed','mouseReleased'])
       await cdp('Input.dispatchMouseEvent',{type,x:point.x,y:point.y,button:'left',clickCount:type==='mouseMoved'?0:1},sid);
   };
@@ -139,23 +139,56 @@ export async function runWorkflowsScenario({attach, cdp, env, evaluate, first, r
     assert.deepEqual(new Set(ids),new Set([runId,second.id]));
     assert.equal(await evaluate(panel,"!!document.getElementById('flows-library')"),false);
     await evaluate(panel,`document.querySelector('${card}').open=true`);
-    const text=await evaluate(panel,`document.querySelector('${card}').innerText`);
-    assert.match(text,/0 of 2 steps done/);
-    assert.match(text,/Waiting on you/);
-    assert.ok(text.includes(`/webhelm workflow run ${runId}`),'the run card shows the command an agent continues with');
+    const summary=await evaluate(panel,`(()=>{const c=document.querySelector('${card}');const n=c.querySelector('.flow-count');return {count:n.textContent,title:n.title,copy:c.querySelector('[data-copy]')?.dataset.copy,waiting:!!c.querySelector('.flow-waiting'),
+      head:[...c.querySelector('summary .flow-tools').children].map(b=>b.dataset.chat||(b.classList.contains('flow-remove')?'remove':b.dataset.copy?'copy':'?'))}})()`);
+    assert.equal(summary.count,'0/2');
+    assert.match(summary.title,/0 of 2 steps done/);
+    assert.equal(summary.copy,`/webhelm workflow run ${runId}`,'the run card copies the command an agent continues with');
+    assert.equal(summary.waiting,false,'no separate Waiting on you block');
+    assert.deepEqual(summary.head,['chatgpt','claude','gemini','copy','remove'],'chat, copy and delete sit together at the top');
     console.log('WORKFLOWS PASS: the side panel lists both runs');
 
+    // Every status and button is an icon with words for hover and screen readers,
+    // and nothing wraps at side-panel widths.
+    for(const width of [280,320,400]){
+      await cdp('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:2,mobile:false},panel);
+      const layout=await evaluate(panel,`(()=>{
+        const c=document.querySelector('${card}');
+        const buttons=[...c.querySelectorAll('button')];
+        const chips=[...c.querySelectorAll('.flow-chip')];
+        const texts=[...c.querySelectorAll('h2,.flow-step-text>*,.flow-node summary>span,.flow-count')];
+        const wrapped=texts.filter(e=>{const cs=getComputedStyle(e),lh=parseFloat(cs.lineHeight)||parseFloat(cs.fontSize)*1.3;return e.getBoundingClientRect().height>lh*1.5}).map(e=>e.textContent.slice(0,40));
+        return {buttons:buttons.length,iconButtons:buttons.filter(b=>b.querySelector('svg')&&b.getAttribute('aria-label')&&b.title).length,
+          chips:chips.length,iconChips:chips.filter(e=>e.querySelector('svg')&&e.getAttribute('aria-label')&&!e.textContent.trim()).length,
+          wrapped,overflow:document.documentElement.scrollWidth>innerWidth,
+          titleWidth:c.querySelector('summary h2').getBoundingClientRect().width,
+          iconSizes:[...c.querySelectorAll('summary svg')].map(e=>Math.round(e.getBoundingClientRect().width)),
+          overlap:(()=>{const h=c.querySelector('summary h2').getBoundingClientRect(),t=c.querySelector('summary .flow-tools').getBoundingClientRect();return h.right>t.left+1})()}})()`);
+      assert.ok(layout.titleWidth>=60,'the run name keeps room at '+width+': '+layout.titleWidth);
+      assert.ok(layout.iconSizes.every(w=>w>=14),'icons are drawn at '+width+': '+layout.iconSizes);
+      assert.equal(layout.overlap,false,'the name and the tools do not overlap at '+width);
+      assert.ok(layout.buttons>=6,JSON.stringify(layout));
+      assert.equal(layout.iconButtons,layout.buttons,'every button is an icon with a label at '+width);
+      assert.equal(layout.iconChips,layout.chips,'every status is an icon with a label at '+width);
+      assert.deepEqual(layout.wrapped,[],'no text wraps at '+width);
+      assert.equal(layout.overflow,false,'nothing overflows at '+width);
+      const shot=await cdp('Page.captureScreenshot',{format:'png'},panel);
+      fs.writeFileSync(path.join(process.env.WEBHELM_E2E_SHOTS||'/tmp',`side-panel-${width}.png`),Buffer.from(shot.data,'base64'));
+    }
+    await cdp('Emulation.clearDeviceMetricsOverride',{},panel);
+    console.log('WORKFLOWS PASS: icons only, no wrapping at 280, 320 and 400 px');
+
     // A script click is not the user: nothing changes.
-    await evaluate(panel,`document.querySelector('${card} .flow-waiting [data-step="sign"] button').click()`);
+    await evaluate(panel,`document.querySelector('${card} .flow-node [data-step="sign"] button').click()`);
     assert.equal(dialogs.length,1);
     assert.equal(cli('status',runId).nodes[0].steps[0].state,'needs_user');
-    await press(panel,`${card} .flow-waiting [data-step="sign"] button`);
+    await press(panel,`${card} .flow-node [data-step="sign"] button`);
     await waitFor(()=>cli('status',runId).nodes[0].steps[0].state==='done','hand-off finished by the user',300);
     assert.match(dialogs.at(-1),/Sign the form/);
     console.log('WORKFLOWS PASS: a trusted click and confirmation finish the hand-off');
 
-    await waitFor(()=>evaluate(panel,`!!document.querySelector('${card} .flow-waiting [data-step="reply"] button')`),'approval button',120);
-    await press(panel,`${card} .flow-waiting [data-step="reply"] button`);
+    await waitFor(()=>evaluate(panel,`!!document.querySelector('${card} .flow-node [data-step="reply"] button')`),'approval button',120);
+    await press(panel,`${card} .flow-node [data-step="reply"] button`);
     await waitFor(()=>cli('status',runId).nodes[0].steps[1].state==='ready','write step approved by the user',120);
     const run=JSON.parse(fs.readFileSync(path.join(env.WEBHELM_LOCAL_ROOT,'workflow-runs',runId+'.json'),'utf8'));
     assert.equal(run.steps.reply.approved_by,'user');
@@ -166,10 +199,10 @@ export async function runWorkflowsScenario({attach, cdp, env, evaluate, first, r
     // right, prompt filled in and never sent; the card then offers that chat.
     const sessionCount=async()=>((await request({op:'list'})).sessions||[]).length;
     const beforeChat=await sessionCount();
-    await evaluate(panel,`document.querySelector('${card} .flow-chat [data-chat="chatgpt"]').click()`);
+    await evaluate(panel,`document.querySelector('${card} summary [data-chat="chatgpt"]').click()`);
     await new Promise(r=>setTimeout(r,1500));
     assert.equal(await sessionCount(),beforeChat,'a script click opens no chat');
-    await press(panel,`${card} .flow-chat [data-chat="chatgpt"]`,{dialog:false});
+    await press(panel,`${card} summary [data-chat="chatgpt"]`,{dialog:false});
     const chatTab=await waitFor(async()=>{
       const saved=await evaluate(panel,"chrome.storage.session.get('webhelm.workflowChats.v1').then(r=>r['webhelm.workflowChats.v1']||{})");
       return saved?.[runId];
@@ -180,7 +213,7 @@ export async function runWorkflowsScenario({attach, cdp, env, evaluate, first, r
     const sessions=(await request({op:'list'})).sessions||[];
     assert.ok(sessions.some(s=>s.session_id===chatTab.sessionId),'the chat has its own Session');
     await waitFor(async()=>/The chat is open/.test(await evaluate(panel,"document.getElementById('flows-status').textContent")),'chat status');
-    await waitFor(()=>evaluate(panel,`!!document.querySelector('${card} .flow-chat [data-chat="open"]')`),'Open chat button');
+    await waitFor(()=>evaluate(panel,`!!document.querySelector('${card} summary [data-chat="open"]')`),'Open chat button');
     console.log('WORKFLOWS PASS: a trusted click opens a ChatGPT chat beside a new Session for the run');
     const workerSid=await attach(worker.targetId);
     await rpc(workerSid,'workspace.control.design.exit',{sessionId:chatTab.sessionId});

@@ -264,11 +264,8 @@
   "flow_start": {"message": "开始运行"},
   "flow_start_confirm": {"message": "开始一次新的“$ARG1$”运行？", "placeholders": {"arg1": {"content": "$1"}}},
   "flow_started": {"message": "已开始：$ARG1$", "placeholders": {"arg1": {"content": "$1"}}},
-  "flow_resume": {"message": "让智能体接着做"},
-  "flow_copy": {"message": "复制"},
   "flow_copied": {"message": "已复制"},
   "flow_def_meta": {"message": "$ARG1$ 个节点 · $ARG2$ 步 · 已开始 $ARG3$ 次", "placeholders": {"arg1": {"content": "$1"}, "arg2": {"content": "$2"}, "arg3": {"content": "$3"}}},
-  "flow_waiting_on_you": {"message": "等你处理"},
   "flow_approve": {"message": "批准"},
   "flow_approve_confirm": {"message": "批准“$ARG1$”？之后智能体可以按这一步的说明发送或发布。", "placeholders": {"arg1": {"content": "$1"}}},
   "flow_done_button": {"message": "我已完成"},
@@ -316,13 +313,13 @@
   "error_design_page": {"message": "先打开一个网页，再进入 Design Mode"},
   "error_design_chat_changed": {"message": "对话标签已关闭或变了，请重新打开 WebHelm 菜单"},
   "flow_open_chat": {"message": "打开 $ARG1$ 对话", "placeholders": {"arg1": {"content": "$1"}}},
-  "flow_new_chat": {"message": "新对话："},
-  "flow_continue_in": {"message": "接着跑："},
   "flow_remove": {"message": "删除这次运行"},
   "flow_remove_confirm": {"message": "删除运行“$ARG1$”？它的进度和备注会被删掉，无法恢复。", "placeholders": {"arg1": {"content": "$1"}}},
   "flow_removed": {"message": "已删除这次运行"},
   "flow_started_side": {"message": "已开始 $ARG1$，在侧边栏里跟进。", "placeholders": {"arg1": {"content": "$1"}}},
   "flow_chat_ready": {"message": "对话已在 WebHelm Session 旁边打开。看一下输入框里的内容，再按回车。"},
   "flow_chat_nofill": {"message": "对话已打开，但没能填入输入框。请告诉 agent：$ARG1$", "placeholders": {"arg1": {"content": "$1"}}},
-  "design_prompt_workflow": {"message": "WebHelm Design Mode 已开启。左边是 WebHelm Session $ARG1$，右边是这个对话。请用 WebHelm skill 接着跑工作流运行 $ARG3$：运行 `$ARG2$ workflow run $ARG3$ --session-id $ARG1$`，按它返回的内容做，做完再运行一次。agent 步骤只通过这个 Session 做（`$ARG2$ session exec $ARG1$`），不要再开新的，每一步都用它给的命令记录。等我操作、卡住或全部完成时，停下来告诉我。不要替我付款、签字、同意条款或发消息。", "placeholders": {"arg1": {"content": "$1"}, "arg2": {"content": "$2"}, "arg3": {"content": "$3"}}}
+  "design_prompt_workflow": {"message": "WebHelm Design Mode 已开启。左边是 WebHelm Session $ARG1$，右边是这个对话。请用 WebHelm skill 接着跑工作流运行 $ARG3$：运行 `$ARG2$ workflow run $ARG3$ --session-id $ARG1$`，按它返回的内容做，做完再运行一次。agent 步骤只通过这个 Session 做（`$ARG2$ session exec $ARG1$`），不要再开新的，每一步都用它给的命令记录。等我操作、卡住或全部完成时，停下来告诉我。不要替我付款、签字、同意条款或发消息。", "placeholders": {"arg1": {"content": "$1"}, "arg2": {"content": "$2"}, "arg3": {"content": "$3"}}},
+  "flow_copy_command": {"message": "复制 agent 命令：$ARG1$", "placeholders": {"arg1": {"content": "$1"}}},
+  "flow_chat_with": {"message": "在新的 $ARG1$ 对话里接着跑", "placeholders": {"arg1": {"content": "$1"}}}
 }

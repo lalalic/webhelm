@@ -4,6 +4,7 @@
 // are the only way to start, approve, finish a hand-off or delete, so each needs
 // a trusted click, and all but a chat need a confirmation.
 import {t,localizeError} from "./i18n.mjs";
+import {icon} from "./workflow-icons.mjs";
 
 const FINISHED=new Set(["done","skipped"]);
 export function stepStateLabel(state){
@@ -44,26 +45,40 @@ export function changedInputs(workflow,values){
  return inputs;
 }
 
-const CHATS=[["chatgpt","ChatGPT"],["claude","Claude"],["gemini","Gemini"]];
+const CHATS=[["chatgpt","ChatGPT","GPT"],["claude","Claude","Cl"],["gemini","Gemini","Ge"]];
 export function createWorkflowPanel(request,{currentHost=()=>null,library=false,compact=false,chats=null}={}){
  const $=id=>document.getElementById(id);
  // Typed values survive a re-render until the run starts.
  let busy=false,runs=null,workflows=null,opened=null,paired={};const drafts=new Map();
  const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
- const chip=state=>{const e=node("span",stepStateLabel(state),"flow-chip");e.dataset.state=state;return e};
+ // States are icons; their words are the tooltip and the accessible name.
+ const chip=state=>{
+  const e=node("span",undefined,"flow-chip");e.dataset.state=state;
+  const label=stepStateLabel(state);e.title=label;e.setAttribute("role","img");e.setAttribute("aria-label",label);
+  e.append(icon(state));return e;
+ };
+ // One line of text that never wraps; the full text is on hover.
+ const line=(tag,text,cls)=>{const e=node(tag,text,cls);e.title=text;return e};
  function button(label,onClick){
   const b=node("button",label);b.type="button";b.disabled=busy;
   b.onclick=event=>{if(event.isTrusted&&navigator.userActivation.isActive)onClick()};
   return b;
  }
+ // An icon button: inside a run's summary a press must not fold the card.
+ function iconButton(name,label,onClick,{mark,cls}={}){
+  const b=button("",onClick);b.classList.add("flow-icon-button");if(cls)b.classList.add(cls);
+  b.title=label;b.setAttribute("aria-label",label);b.append(icon(name,{mark}));
+  b.addEventListener("click",event=>event.preventDefault());
+  return b;
+ }
  function actionButton(run,step){
-  if(step.state==="needs_approval")return button(t("flow_approve","Approve"),()=>{
+  if(step.state==="needs_approval")return iconButton("approve",t("flow_approve","Approve"),()=>{
    if(confirm(t("flow_approve_confirm","Approve \"$1\"? The agent may then send or publish what this step describes.",step.title)))void run_("workflows-approve",{runId:run.id,stepId:step.id});
   });
-  if(step.state==="needs_user")return button(t("flow_done_button","I've done this"),()=>{
+  if(step.state==="needs_user")return iconButton("check",t("flow_done_button","I've done this"),()=>{
    if(confirm(t("flow_done_confirm","Mark \"$1\" as done by you?",step.title)))void run_("workflows-handoff-done",{runId:run.id,stepId:step.id});
   });
-  if(["done","skipped","blocked","failed"].includes(step.state))return button(t("flow_reopen","Reopen"),()=>{
+  if(["done","skipped","blocked","failed"].includes(step.state))return iconButton("reopen",t("flow_reopen","Reopen"),()=>{
    if(confirm(t("flow_reopen_confirm","Reopen \"$1\"? Any approval for it is cleared.",step.title)))void run_("workflows-reopen",{runId:run.id,stepId:step.id});
   });
   return null;
@@ -71,11 +86,11 @@ export function createWorkflowPanel(request,{currentHost=()=>null,library=false,
  function stepRow(run,step,{withNode}={}){
   const row=node("div",undefined,"flow-step");row.dataset.step=step.id;
   const text=node("div",undefined,"flow-step-text");
-  text.append(node("strong",step.title));
-  const meta=[withNode?.title,reasonLabel(step.reason),step.site?new URL(step.site).hostname:"",step.platform?`${step.platform} · ${step.action}`:""].filter(Boolean).join(" · ");
-  if(meta)text.append(node("span",meta,"flow-meta"));
-  if(step.note)text.append(node("span",step.note,"flow-note"));
-  if(step.state==="waiting"&&step.ready_at)text.append(node("span",t("flow_ready_at","Can continue from $1",new Date(step.ready_at).toLocaleDateString()),"flow-meta"));
+  text.append(line("strong",step.title));
+  const meta=[withNode?.title,reasonLabel(step.reason),step.site?new URL(step.site).hostname:"",step.platform?`${step.platform} · ${step.action}`:"",
+   step.state==="waiting"&&step.ready_at?t("flow_ready_at","Can continue from $1",new Date(step.ready_at).toLocaleDateString()):""].filter(Boolean).join(" · ");
+  if(meta)text.append(line("span",meta,"flow-meta"));
+  if(step.note)text.append(line("span",step.note,"flow-note"));
   row.append(chip(step.state),text);
   const b=actionButton(run,step);if(b)row.append(b);
   return row;
@@ -103,36 +118,31 @@ export function createWorkflowPanel(request,{currentHost=()=>null,library=false,
   card.append(form);
   return card;
  }
- // An agent follows the run to the end with this command; it is the same
- // after the user finishes a step of their own.
- function resumeLine(run){
-  const line=node("div",undefined,"flow-resume"),command=`/webhelm workflow run ${run.id}`;
-  const copy=node("button",t("flow_copy","Copy"));copy.type="button";
-  copy.onclick=()=>navigator.clipboard.writeText(command).then(()=>{copy.textContent=t("flow_copied","Copied")},()=>{});
-  line.append(node("span",t("flow_resume","Continue with an agent"),"flow-meta"),node("code",command),copy);
-  return line;
+ // Tools on a run, all icons: open the chat paired with it, continue it in a
+ // new chat (a Design Mode pair: a Session on the left at the next agent
+ // step's site and a chat on the right with the prompt filled in, never
+ // sent), copy the command an agent continues with, delete the run.
+ function copyButton(run){
+  const command=`/webhelm workflow run ${run.id}`;
+  const b=iconButton("copy",t("flow_copy_command","Copy the agent command: $1",command),()=>{});
+  b.onclick=event=>{event.preventDefault();navigator.clipboard.writeText(command).then(()=>{b.title=t("flow_copied","Copied");b.classList.add("flow-done")},()=>{})};
+  b.dataset.copy=command;return b;
  }
- // Open the chat already paired with this run, or a new Design Mode pair: a
- // Session on the left (the next agent step's site) and a chat on the right
- // with the prompt filled in, never sent.
- function chatLine(run){
-  const line=node("div",undefined,"flow-chat");
-  const open=paired[run.id];
-  if(open){
-   const name=CHATS.find(([id])=>id===open.provider)?.[1]||open.provider;
-   const b=button(t("flow_open_chat","Open $1 chat",name),()=>void chats.open(open.tabId));b.dataset.chat="open";line.append(b);
-  }
-  line.append(node("span",open?t("flow_new_chat","New chat:"):t("flow_continue_in","Continue in:"),"flow-meta"));
-  for(const [id,name] of CHATS){
-   const b=button(name,()=>void run_("workflows-chat",{runId:run.id,provider:id}));b.dataset.chat=id;line.append(b);
-  }
-  return line;
+ function openButton(run){
+  const open=paired[run.id];if(!open)return null;
+  const name=CHATS.find(([id])=>id===open.provider)?.[1]||open.provider;
+  const b=iconButton("open",t("flow_open_chat","Open $1 chat",name),()=>void chats.open(open.tabId));b.dataset.chat="open";return b;
+ }
+ function chatButtons(run){
+  return CHATS.map(([id,name,mark])=>{
+   const b=iconButton("chat",t("flow_chat_with","Continue in a new $1 chat",name),()=>void run_("workflows-chat",{runId:run.id,provider:id}),{mark,cls:"flow-chat-start"});
+   b.dataset.chat=id;return b;
+  });
  }
  function removeButton(run){
-  const b=button(t("flow_remove","Delete run"),()=>{
+  return iconButton("trash",t("flow_remove","Delete run"),()=>{
    if(confirm(t("flow_remove_confirm","Delete the run \"$1\"? Its progress and notes are removed and cannot be restored.",run.title)))void run_("workflows-remove",{runId:run.id});
-  });
-  b.className="flow-remove";return b;
+  },{cls:"flow-remove"});
  }
  function render(){
   $("flows-refresh").disabled=busy;
@@ -151,43 +161,45 @@ export function createWorkflowPanel(request,{currentHost=()=>null,library=false,
   }
   for(const run of runs||[]){
    const card=node(compact?"details":"section",undefined,"flow-run");card.dataset.run=run.id;
-   const head=node("div",undefined,"flow-head");
-   head.append(node("h2",run.title),chip(run.state));
-   const bar=node("progress");bar.max=run.progress.total;bar.value=run.progress.done;
-   const count=node("span",t("flow_progress","$1 of $2 steps done",run.progress.done,run.progress.total),"flow-meta");
    const top=compact?node("summary"):card;
-   top.append(head,bar,count);
-   if(run.automation?.total)top.append(node("span"," · "+t("flow_scripted","$1 of $2 steps scripted",run.automation.scripted,run.automation.total),"flow-meta"));
+   // First line: state, name, then the tools; delete sits beside open.
+   const head=node("div",undefined,"flow-head");
+   head.append(chip(run.state),line("h2",run.title));
+   const tools=node("span",undefined,"flow-tools");
+   if(compact&&chats&&run.state!=="done")tools.append(...[openButton(run)].filter(Boolean),...chatButtons(run));
+   if(run.state!=="done")tools.append(copyButton(run));
+   if(compact)tools.append(removeButton(run));
+   head.append(tools);
+   // Second line: progress.
+   const progress=node("div",undefined,"flow-progress");
+   const bar=node("progress");bar.max=run.progress.total;bar.value=run.progress.done;
+   const done=t("flow_progress","$1 of $2 steps done",run.progress.done,run.progress.total);
+   const scripted=run.automation?.total?t("flow_scripted","$1 of $2 steps scripted",run.automation.scripted,run.automation.total):"";
+   const count=node("span",`${run.progress.done}/${run.progress.total}`,"flow-meta flow-count");
+   count.title=[done,scripted].filter(Boolean).join(" · ");count.setAttribute("aria-label",count.title);
+   progress.append(bar,count);
+   top.append(head,progress);
    if(compact){
     card.append(top);card.open=opened.has(run.id);
     card.addEventListener("toggle",()=>{card.open?opened.add(run.id):opened.delete(run.id)});
    }
-   if(run.state!=="done"){card.append(resumeLine(run));if(chats)card.append(chatLine(run))}
    const here=stepsOnHost(run,currentHost());
    if(here.length){
     const box=node("div",undefined,"flow-here");
-    box.append(node("h3",t("flow_on_this_site","On this site")));
+    box.append(line("h3",t("flow_on_this_site","On this site")));
     for(const {node:n,step} of here)box.append(stepRow(run,step,{withNode:n}));
-    card.append(box);
-   }
-   const waiting=waitingOnUser(run);
-   if(waiting.length){
-    const box=node("div",undefined,"flow-waiting");
-    box.append(node("h3",t("flow_waiting_on_you","Waiting on you")));
-    for(const {node:n,step} of waiting)box.append(stepRow(run,step,{withNode:n}));
     card.append(box);
    }
    for(const n of run.nodes){
     const details=node("details",undefined,"flow-node");details.dataset.node=n.id;
-    if(!FINISHED.has(n.state)&&n.state!=="locked")details.open=n.steps.some(s=>["running","ready","blocked","failed"].includes(s.state));
+    if(!FINISHED.has(n.state)&&n.state!=="locked")details.open=n.steps.some(s=>["running","ready","blocked","failed","needs_user","needs_approval"].includes(s.state));
     const summary=node("summary");
     const done=n.steps.filter(s=>FINISHED.has(s.state)).length;
-    summary.append(chip(n.state),node("span",n.title),node("span",`${done}/${n.steps.length}`,"flow-meta"));
+    summary.append(chip(n.state),line("span",n.title),node("span",`${done}/${n.steps.length}`,"flow-meta"));
     details.append(summary);
     for(const step of n.steps)details.append(stepRow(run,step));
     card.append(details);
    }
-   if(compact)card.append(removeButton(run));
    list.append(card);
   }
  }
@@ -207,11 +219,16 @@ export function createWorkflowPanel(request,{currentHost=()=>null,library=false,
     :chat?(chat.prompt_filled?t("flow_chat_ready","The chat is open beside a WebHelm Session. Check the prompt there and press Enter.")
      :t("flow_chat_nofill","The chat is open, but its box could not be filled. Tell the agent: $1",`/webhelm workflow run ${chat.run_id} --session-id ${chat.session_id}`))
     :data?.removed?t("flow_removed","Run deleted"):"";
+   $("flows-status").title=$("flows-status").textContent;
   }catch(error){if(!quiet)$("flows-status").textContent=localizeError(error.message)}
   finally{busy=false;render()}
   if(started)document.querySelector(`[data-run="${started}"]`)?.scrollIntoView({block:"start"});
  }
  $("flows-refresh").onclick=()=>run_();
+ if(compact){
+  const refresh=$("flows-refresh"),label=t("refresh","Refresh");
+  refresh.replaceChildren(icon("refresh"));refresh.title=label;refresh.setAttribute("aria-label",label);refresh.classList.add("flow-icon-button");
+ }
  // A quiet refresh keeps what is shown and stays silent if the Runtime is busy.
  return {refresh:({quiet=false}={})=>run_("workflows-list",{},{quiet}),render:()=>{if(!busy)render()}};
 }

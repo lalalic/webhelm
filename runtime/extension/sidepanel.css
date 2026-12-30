@@ -1,9 +1,31 @@
-/* Side panel: the Workflows panel at side-panel width. */
-main{padding:12px 12px 24px}
+/* Side panel: the Workflows panel at side-panel width. Every status and
+   button is an icon, and no text wraps: long text ends in an ellipsis and
+   shows in full on hover. */
+main{padding:10px 10px 24px}
 #flows-panel .usage-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.flow-run{padding:12px}
-.flow-head h2{font-size:15px}
-.flow-step{padding-left:4px;flex-wrap:wrap}
-.flow-step button{margin-left:auto}
+#flows-status{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;margin:6px 0}
+#flows-list{gap:10px;margin:10px 0}
+.flow-run{padding:8px 10px;min-width:0}
 details.flow-run>summary{list-style:none;cursor:pointer}details.flow-run>summary::-webkit-details-marker{display:none}
-details.flow-run:not([open])>summary progress{margin-bottom:0}
+.flow-head{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;min-width:0}
+.flow-head h2{flex:1;min-width:0;margin:0;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flow-tools{display:flex;align-items:center;gap:1px;flex:none}
+.flow-progress{display:flex;align-items:center;gap:8px;min-width:0}
+.flow-run .flow-progress progress{flex:1;min-width:0;height:6px;margin:6px 0}
+.flow-count{flex:none;white-space:nowrap}
+.flow-chip{display:inline-flex;flex:none;border:0;border-radius:0;padding:0;color:var(--muted)}
+.flow-icon-button{display:inline-flex;align-items:center;justify-content:center;flex:none;width:26px;height:26px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--muted)}
+.flow-icon-button:hover:not(:disabled){background:light-dark(#eef0f3,#2a2c32);color:var(--text,inherit)}
+.flow-icon-button.flow-done{color:light-dark(#267446,#8fd2a5)}
+.flow-step .flow-icon-button{margin-left:auto;color:var(--accent)}
+.flow-remove{color:light-dark(#b42318,#ff8a80)}
+.flow-chat-start .flow-icon text{font-size:6px}
+.flow-node{padding:4px 0}
+.flow-node summary{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;min-width:0;font-size:13px}
+.flow-node summary span:nth-child(2){flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flow-node summary .flow-meta{flex:none}
+.flow-step{display:flex;align-items:center;flex-wrap:nowrap;gap:6px;padding:3px 0 3px 8px;min-width:0}
+.flow-step-text{flex:1;min-width:0}
+.flow-step-text>:not(fieldset){display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flow-step-text strong{font-size:13px;font-weight:500}
+.flow-here{margin:6px 0;padding:6px 8px}.flow-here h3{margin:0 0 2px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
